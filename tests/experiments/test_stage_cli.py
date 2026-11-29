@@ -89,7 +89,7 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
             runtime = path.with_name(baseline['config'])
             profile = profile_document(executor='executor', mechanisms=[{
                 'id': 'improvement-editor', 'parameters': {'settings': {'method': 'gepa-reflection'}},
-            }])
+            }, {'id': 'improvement-grouping', 'parameters': {'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline'}}}])
             runtime.write_text(yaml.safe_dump({'default_profile': 'baseline', 'profiles': {'baseline': profile}}))
             task = TaskMaterial('task', 'Produce a deliverable')
             identity = content_hash('conditions')
@@ -99,7 +99,7 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
             spec = {'research': {'id': 'gepa-study', 'output_root': '../study'}, 'baseline': baseline,
                     'next': {'stage': 'import'}, 'stages': {
                         'import': {'source': 'batch', 'path': '../import.json', 'publish_as': 'pool'},
-                        'group': {'members': [['task']], 'inputs': {'batches': [{'artifact': 'pool'}]},
+                        'group': {'inputs': {'batches': [{'artifact': 'pool'}]},
                                   'publish_as': 'grouped'},
                         'organize': {'inputs': {'batches': [{'artifact': 'grouped'}]}, 'publish_as': 'organized'},
                         'propose': {'inputs': {'batches': [{'artifact': 'grouped'}],
@@ -109,7 +109,17 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
                                     'direction': 'Require verification of the actual deliverable'},
                     }}
             organizer = FauxProvider()
-            organizer.respond_text(json.dumps({'schema_version': 2, 'sections': [], 'findings': []}))
+            def sourced_guide(view, signal=None):
+                from fruitfly_agent.core.data_model import UserMessage
+                initial = json.loads(next(m.content for m in view.messages if isinstance(m, UserMessage)))
+                page = initial['initial_evidence']['sources'][0]
+                guide = {'schema_version': 2, 'findings': [], 'sections': [{'title': 'Scope',
+                    'summary': 'One completed execution; detailed mechanism unknown.',
+                    'sources': [{'path': page['path'], 'citation_id': page['citation_id']}]}]}
+                return organizer._message_stream(AssistantMessage([TextBlock(json.dumps(guide))], 'stop'))
+            def guide_stream(view, signal=None):
+                return AssistantMessageEventStream(sourced_guide(view, signal=signal))
+            organizer.script.append(guide_stream)
             editor = FauxProvider()
             editor.respond_text('Verify that the requested deliverable exists and is usable.')
             editor.respond_text(json.dumps({'reasons': [{'component_id': 'base_prompt',
@@ -201,6 +211,7 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
             authored = {'research': {'id': 'study', 'output_root': '../study'},
                 'baseline': old['baseline'],
                 'stages': {'import': {'source': 'eval', 'path': '../archive', 'publish_as': 'baseline'},
+                    'group': {'inputs': {'batches': [{'artifact': 'baseline'}]}, 'publish_as': 'weak-group'},
                     'propose': {'direction': 'Verify actual results',
                         'optimization': {'scope': 'explicit', 'include': old['edit']}}},
                 'next': {'stage': 'import'}}
@@ -216,6 +227,16 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('observed:', path.read_text())
             self.assertTrue(Path(repeated['observations']).is_file())
             self.assertIn('# Research controls', path.read_text())
+            runtime = path.with_name(old['baseline']['config'])
+            runtime_data = yaml.safe_load(runtime.read_text())
+            runtime_data['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
+                'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
+                'parameters': {'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline'}}}}
+            runtime.write_text(yaml.safe_dump(runtime_data))
+            authored['next']['stage'] = 'group'
+            path.write_text(yaml.safe_dump(authored))
+            grouped = await invoke()
+            self.assertEqual(grouped['content_status'], 'accepted')
             provider = RoleProvider()
             def script(view, signal=None):
                 pages = [m for m in view.messages if isinstance(m, ToolResultMessage)]
@@ -239,7 +260,7 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
             for generation in (1, 2):
                 authored['next'] = {'stage': 'propose'}
                 authored['stages']['propose'].update(publish_as='candidate-' + str(generation),
-                    inputs={'batches': [{'artifact': 'baseline'}]})
+                    inputs={'batches': [{'artifact': 'weak-group'}]})
                 if generation == 2:
                     authored['stages']['propose']['inputs']['harness'] = {'candidate': 'candidate-1'}
                 path.write_text('# Research controls\n' + yaml.safe_dump(authored, sort_keys=False))

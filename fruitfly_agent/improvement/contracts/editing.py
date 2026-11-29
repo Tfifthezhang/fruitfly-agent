@@ -56,6 +56,7 @@ class ProposalDecision:
     baseline_applicability: str
     issues: tuple[dict, ...] = ()
     required_materials: tuple[str, ...] = ()
+    hypotheses: tuple[dict, ...] = ()
 
     def __post_init__(self):
         if self.kind not in {'candidate', 'retain_baseline', 'needs_evidence'}:
@@ -73,6 +74,19 @@ class ProposalDecision:
             if issue['issue_id'] in seen:
                 raise ValueError('duplicate issue decision')
             seen.add(issue['issue_id'])
+        object.__setattr__(self, 'hypotheses', tuple(self.hypotheses))
+        for hypothesis in self.hypotheses:
+            if (not isinstance(hypothesis, dict) or set(hypothesis) != {
+                    'component_id', 'trigger', 'change', 'prediction', 'refutation', 'regression_checks'}):
+                raise ValueError('invalid candidate hypothesis')
+            identifier(hypothesis['component_id'])
+            for key in ('trigger', 'change', 'prediction', 'refutation'):
+                bounded(hypothesis[key], 4000)
+            checks = hypothesis['regression_checks']
+            if not isinstance(checks, (list, tuple)) or not checks:
+                raise ValueError('hypothesis requires regression checks')
+            for check in checks:
+                bounded(check, 4000)
         for path in self.required_materials:
             relative_path(path)
         if self.kind == 'needs_evidence' and not self.required_materials:

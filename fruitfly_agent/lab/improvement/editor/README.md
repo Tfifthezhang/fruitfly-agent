@@ -152,3 +152,26 @@ remain protected.
 
 [GEPA reflective proposal](methods/gepa_reflection/README.md) is an optional
 research editor for a frozen Organizer packet and one scalar system instruction.
+
+## Propose falsifiable experiments
+
+A supported failure motivates a bounded candidate experiment without requiring
+proven causation or a recovered historical configuration. Preserve unknown
+applicability. A successful case without a policy refutes universal necessity,
+not a conditional policy's possible benefit. Explain selected, rejected and deferred
+issues rather than treating incomplete evidence as proof that no candidate exists.
+
+`decision.hypotheses` can retain one hypothesis per changed component, with
+`component_id`, `trigger`, `change`, `prediction`, `refutation` and nonempty
+`regression_checks`. Supplied hypotheses must cover actual changes exactly once.
+The built-in prompt asks for this structure. Existing third-party submissions
+without it remain explicitly unreported; acceptance does not fabricate a plan.
+Independent Propose publishes `validation-plan.json` and `failure-coverage.json`
+alongside the candidate and decision. Coverage records execution attribution and
+issue dispositions, not successful repairs. Later isolated trials must test these
+predictions and successful-boundary regressions before adoption.
+
+Standalone Propose defaults open every active owner-admitted H/S/I editable
+surface. This neither enables disabled mechanisms nor grants protected fields.
+Explicit include/exclude still controls the scope. Proposal eligibility is separate
+from an execution backend's ability to compare or activate an I candidate.

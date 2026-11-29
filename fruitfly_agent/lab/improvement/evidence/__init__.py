@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 import hashlib
 from typing import Any
 from .access import EvidenceAccess
+from .source_units import SourceUnit, read_source_unit
 
 from fruitfly_agent.improvement.contracts.components import ComponentFile, HarnessSnapshot
 from fruitfly_agent.improvement.contracts.validation import relative_path
@@ -198,4 +199,4 @@ class EvidenceWorkspace:
         return HarnessSnapshot(tuple(components))
 
 
-__all__ = ['EvidenceWorkspace', 'MemoryArtifacts']
+__all__ = ['EvidenceWorkspace', 'MemoryArtifacts', 'SourceUnit', 'read_source_unit']

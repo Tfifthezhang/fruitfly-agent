@@ -10,14 +10,18 @@ def select_default_components(components, *, roles=None, capabilities=None):
         and (capabilities is None or not spec.required_capabilities - capabilities))
 
 
-def optimization_grants(profile, catalog, component_ids=None):
+def optimization_grants(profile, catalog, component_ids=None, *, selection='owner_defaults'):
     """Expand owner-admitted fields, including conditional/protected-field checks."""
     inventory = resolve_harness(profile, catalog)
     declarations = {c.component_id: c for c in inventory.components}
-    selected = select_default_components(declarations) if component_ids is None else tuple(component_ids)
+    if selection not in {'owner_defaults', 'all_admitted'}:
+        raise ValueError('unknown optimization selection policy')
+    selected = (tuple(declarations) if selection == 'all_admitted' else select_default_components(declarations)) if component_ids is None else tuple(component_ids)
     rows = {r['id']: r for r in configuration_inventory(profile, catalog)}
     result = {}
     for name in selected:
+        if selection == 'all_admitted' and component_ids is None and (name not in rows or not rows[name]['enabled']):
+            continue
         if name not in declarations or name not in rows or not rows[name]['enabled']:
             raise ValueError('optimization component is unavailable: ' + name)
         fields = []
@@ -28,6 +32,8 @@ def optimization_grants(profile, catalog, component_ids=None):
             except ValueError:
                 continue  # This exact field is protected or inactive in the current mode.
             fields.append(path)
+        if not fields and selection == 'all_admitted' and component_ids is None:
+            continue
         if not fields:
             raise ValueError('component declares no admitted optimization fields: ' + name)
         result.update(edit_grants(profile, {name: {'fields': fields}}, catalog))

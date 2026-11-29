@@ -1,0 +1,7 @@
+id: improvement-organizer
+role: I
+implementation: improvement-organizer
+parameters:
+  settings:
+    method: contrastive
+    max_events_per_member: 16

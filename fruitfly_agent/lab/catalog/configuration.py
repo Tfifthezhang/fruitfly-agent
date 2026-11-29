@@ -38,6 +38,7 @@ class ConfigurationSurface:
     schema: str = 'text-v1'
     artifact_slot: str | None = None
     storage_scope: str = 'workspace'
+    validate_grants: Callable | None = None
 
     def __post_init__(self):
         if self.storage_scope not in {'workspace', 'user'}:
@@ -53,6 +54,8 @@ class ConfigurationSurface:
             raise ValueError('configuration binding requires an owned key')
         if any(not callable(value) for value in (self.normalize, self.encode, self.decode, self.restore)):
             raise TypeError('configuration surface operations must be callable')
+        if self.validate_grants is not None and not callable(self.validate_grants):
+            raise TypeError('configuration grant validator must be callable')
         if self.edit_options is not None and not callable(self.edit_options):
             raise TypeError('configuration edit normalizer must be callable')
         if self.default is not None and not callable(self.default):
@@ -551,6 +554,13 @@ def validate_component_options(catalog, name, options, inventory):
         if set(options) - {'editable_fields', 'bounds'}:
             raise ValueError('unsupported component options: ' + name)
         surface.edit_options(options.get('editable_fields', []), options.get('bounds', {}))
+        if surface.validate_grants is not None:
+            parameters = inventory.settings.get(surface.key)
+            if parameters is None:
+                from .defaults import read_default
+                document, _ = read_default(catalog, name)
+                parameters = dict(document.parameters)
+            surface.validate_grants(surface.normalize(parameters), options)
         return
     owner = catalog.get(dict(inventory.owners)[name])
     if owner.component_validator is None:

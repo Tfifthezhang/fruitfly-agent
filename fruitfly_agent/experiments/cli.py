@@ -21,6 +21,11 @@ def _options(parser, *, suppress=False):
     parser.add_argument('--json', action='store_true', default=argparse.SUPPRESS if suppress else False)
 
 
+def content_exit_code(result):
+    """Separate a finished invocation from usable research content."""
+    return 3 if result.get('content_status') in {'unavailable', 'rejected'} else 0
+
+
 def parser():
     root = argparse.ArgumentParser(prog='fruitfly-agent-lab',
         description='Independent fixed-version evaluation, candidate search and recursive improvement')
@@ -107,15 +112,16 @@ def dispatch(args):
                 args.command = 'eval'
             result = asyncio.run(step(args, workspace))
             print_json(result)
-            return 3 if args.command == 'check' and result.get('available') is False else 0
+            return 3 if args.command == 'check' and result.get('available') is False else content_exit_code(result)
     if args.operation == 'improvement' and args.command == 'defaults':
         from .operations.research import defaults
         print_json(defaults(args, workspace))
         return 0
     if args.operation == 'improvement' and args.command in {'import', 'group', 'organize', 'assess', 'propose', 'execute', 'compare', 'inspect', 'resume', 'fork'}:
         from .operations.research import dispatch as research
-        print_json(asyncio.run(research(args, workspace)))
-        return 0
+        result = asyncio.run(research(args, workspace))
+        print_json(result)
+        return content_exit_code(result)
     records = RunRecords(workspace)
     operation, command = args.operation, args.command
     if command == 'catalog':

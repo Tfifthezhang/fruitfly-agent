@@ -71,13 +71,14 @@ async def extract(session, mission, system, unit, workspace, task_input, service
                 row['source'] = {'path': path, 'artifact_id': identity, 'start': start, 'end': end}
                 row['source_status'] = 'granted'
         evidence.append(row)
+    from ....evidence.budget import extraction_limits
     local = UnitWorkspace(
         parent=workspace, spans=spans,
         artifacts=workspace.artifacts, baseline=workspace.baseline, writable_ids=(),
         references={'context/task.md': task_input['artifact_id']},
         files={'context/unit.json': canonical_json({'events': evidence,
             'previous_event': unit['previous_event']}).encode()},
-        access=EvidenceAccess((unit['run_id'],), record=services.record, budget=workspace.access.budget),
+        access=EvidenceAccess((unit['run_id'],), record=services.record, budget=workspace.access.budget, limits=extraction_limits(session.settings, workspace.access.budget)),
         record=services.record, max_bytes=workspace.max_bytes,
     )
     response = await session.session(mission, local, services, system=system,

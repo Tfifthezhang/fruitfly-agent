@@ -71,6 +71,7 @@ retained even if projection/alias publication needs attention.
 |---|---|---|
 | `import` | `source: eval|batch`, `path`, optional `related_records`, `task_names`, `evidence_paths` | None; offline |
 | `eval` | `tasks` | `task_seconds` |
+| `group` | `position`, fixed `members`; algorithm fields belong to the grouping component | `seconds`; offline with supplied profiles; explicit model profiling uses component request limits and an independent invocation allowance |
 | `organize` | `instruction` | `seconds`, `evidence_characters`, `evidence_responses` |
 | `assess` | Input batches | Same reading allowance |
 | `propose` | `direction`, `optimization` | Same reading allowance |
@@ -110,8 +111,7 @@ Show includes the current component configuration table; defaults expands legal
 owner edit fields. Each proposal retains `configuration/optimization.json` and
 `optimization.md` before its Editor Provider is constructed.
 
-`stages.propose.optimization` controls editing. Default scope includes enabled supported owners except File memory and the three
-I roles. Memory/Skill libraries remain included. Include grants replace that owner's
+`stages.propose.optimization` controls editing. For retained-evidence Propose, default scope includes all enabled owners with admitted editable fields, including File memory and I surfaces. Trial backend availability remains a separate requirement. Include grants replace that owner's
 field scope; explicit scope starts empty; exclude removes an owner. Protected and
 mode-dependent fields still use owner validators. Permission to edit a mechanism
 does not enable it or authorize production activation.
@@ -187,3 +187,30 @@ An explicit `artifact: "sha256:<hash>"` input resolves directly in the selected
 research artifact store; it is validated by its typed stage consumer. This also
 allows an unsubmitted draft to be granted through proposal `context` for explicit
 [owner-validated restoration](../lab/improvement/editor/README.md).
+
+Group accepts `stages.group.allowance.seconds` for its whole profiling invocation.
+It maps to the existing organizer role clock for this invocation; it does not
+change a later Organize stage allowance. Omission retains the shared default.
+
+In explicit model mode, `stages.group.context` may grant one analysis checkpoint
+instead of a frozen profile table. Checkpoint reuse requires the same pool; pending
+requests require `--retry-unresolved`. See the [Grouping owner](../lab/improvement/grouping/README.md#stage-execution-and-context-handoff)
+for output artifacts and cache identity. Analysis request limits count unresolved
+object opportunities, not executions. The experiment CLI returns 3 for unavailable
+or rejected content, 2 for invocation failures and 0 for accepted content.
+
+Research Group methods publish every execution in an automatic primary partition.
+`position` selects one plan group. Contrastive/version-space and execution controls
+use `batch_size` as a size target. Identifiability uses positive marginal evidence
+utility with `max_group_executions` and `max_group_characters` as caps, and rejects
+`batch_size`. It can explicitly reuse successful supporting anchors across groups. Missing mechanism evidence lowers reported quality without suppressing
+`batch.json`. Reuse frozen observations for later positions. See the
+[Grouping owner](../lab/improvement/grouping/README.md).
+
+Group preparation reports classify conditional versus required supplements.
+Explicit `stages.import.evidence_paths` remains the only archive supplementation
+operation. New pool identities require fresh checkpoints; Group never starts an
+Import automatically. Reused source profiles retain historical costs separately
+from new inference and expose effective observations in the analysis receipt.
+
+For identifiable grouping, select the algorithm through the grouping component and bind models.roles.grouping in the system configuration. Reuse frozen profiles across positions. Organizer and editor model roles resolve independently; selecting the grouping model does not select either downstream model.

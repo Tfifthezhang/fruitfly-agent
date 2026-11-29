@@ -94,3 +94,48 @@ class OrganizerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record.output, '\n'.join(c.files[0].text for c in baseline.components))
         self.assertTrue(all('write_file' not in row['tools'] for row in provider.calls))
 
+
+    def test_extraction_budget_is_cumulative_and_preserves_synthesis_reserve(self):
+        from fruitfly_agent.lab.improvement.evidence.access import EvidenceAccess
+        from fruitfly_agent.lab.improvement.evidence.budget import extraction_limits
+        from fruitfly_agent.lab.improvement.evidence.configuration import EvidenceSettings
+        settings = EvidenceSettings.from_dict({'supply': {'max_characters': 100, 'max_pages': 10}})
+        parent = EvidenceAccess()
+        for _ in range(2):
+            child = EvidenceAccess(budget=parent.budget, limits=extraction_limits(settings, parent.budget))
+            count = min(30, child.remaining_characters(100))
+            child.supply_characters += count
+            child.supply_responses += min(3, child.remaining_responses(10))
+        self.assertEqual(50, parent.supply_characters)
+        self.assertEqual(5, parent.supply_responses)
+        child = EvidenceAccess(budget=parent.budget, limits=extraction_limits(settings, parent.budget))
+        self.assertEqual(0, child.remaining_characters(100))
+        self.assertEqual(50, parent.remaining_characters(100))
+        self.assertEqual(5, parent.remaining_responses(10))
+
+    async def test_seed_sources_have_real_citations_and_empty_guide_is_rejected(self):
+        _, plan, baseline, _ = proposal_fixture()
+        task = TaskMaterial('task', 'Inspect retained evidence')
+        record = await Runner().execute(plan, task, baseline)
+        provider = FauxProvider()
+        provider.respond_text(json.dumps({'schema_version': 2, 'sections': [], 'findings': []}))
+        def answer(view, signal=None):
+            # The initial source delivery is retained across the rejected final handoff.
+            initial = next(m.content for m in view.messages if getattr(m, 'role', '') == 'user')
+            packet = json.loads(initial)['initial_evidence']
+            page = packet['sources'][0]
+            source = {'path': page['path'], 'citation_id': page['citation_id']}
+            self.assertIn('nonempty evidence', view.messages[-1].content)
+            guide = {'schema_version': 2, 'sections': [{'title': 'Scope',
+                'summary': 'One retained case; fault attribution remains unknown.', 'sources': [source]}], 'findings': []}
+            async def events():
+                yield StreamDone(AssistantMessage([TextBlock(json.dumps(guide))], stop_reason='stop'))
+            return AssistantMessageEventStream(events())
+        provider.script.append(answer)
+        artifacts = MemoryArtifacts()
+        async with StageServices(plan) as services:
+            result = await LayeredOrganizer(AgentLoopConfig(provider), artifacts).organize(
+                OrganizationRequest((task,), (record,)), services)
+        guide = next(r for r in result.resources if r.path == 'organization/guide.json')
+        self.assertTrue(json.loads(artifacts.read(guide.artifact_id))['sections'])
+        self.assertEqual(2, len(provider.calls))

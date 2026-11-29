@@ -115,17 +115,15 @@ class ResearchGroupingTests(TestCase):
             candidate_group(self.pool, self.source, baseline,
                             with_component_parameters(document, authored), **arguments)
 
-    def test_all_contrast_methods_share_an_explicit_table(self):
+    def test_text_baseline_uses_frozen_feature_table(self):
         from fruitfly_agent.lab.improvement.grouping.features import frozen_features
 
         table = frozen_features(self.pool, lambda _: self.fail('no event index was granted'))
-        for method in ('failure', 'text', 'trajectory', 'matched', 'diverse'):
-            with self.subTest(method=method):
-                policy = {'method': method, 'batch_size': 3, 'seed': 5}
-                selected, decision = compose(self.pool, self.source, policy, 0, None, features=table)
-                self.assertEqual(len(selected.tasks), 3)
-                self.assertEqual(decision['settings']['method'], method)
-                self.assertNotIn('features', selected.to_dict())
+        policy = {'method': 'text', 'batch_size': 3, 'seed': 5}
+        selected, decision = compose(self.pool, self.source, policy, 0, None, features=table)
+        self.assertEqual(len(selected.tasks), 3)
+        self.assertEqual(decision['settings']['method'], 'text')
+        self.assertNotIn('features', selected.to_dict())
 
 
 class GroupExtractionTests(IsolatedAsyncioTestCase):
@@ -172,7 +170,8 @@ class GroupExtractionTests(IsolatedAsyncioTestCase):
                 await read.execute(SimpleNamespace(args={'path': source_path}))
             return json.dumps([{'event_id': user_event, 'observation': 'A tool was called'}])
 
-        session = SimpleNamespace(session=run)
+        from fruitfly_agent.lab.improvement.evidence.configuration import EvidenceSettings
+        session = SimpleNamespace(session=run, settings=EvidenceSettings())
         services = SimpleNamespace(record=lambda *args, **kwargs: None)
         accepted = await extract(session, 'Inspect metadata', 'Read only', unit, workspace, task_input, services)
         self.assertEqual(accepted[0]['event_id'], 'local')
@@ -191,7 +190,7 @@ class GroupExtractionTests(IsolatedAsyncioTestCase):
             self.assertEqual(event['source_status'], 'shared_with_other_unit')
             return '[]'
 
-        accepted = await extract(SimpleNamespace(session=read_shared), 'Inspect metadata', 'Read only',
+        accepted = await extract(SimpleNamespace(session=read_shared, settings=EvidenceSettings()), 'Inspect metadata', 'Read only',
                                  unit, workspace, task_input, services)
         self.assertEqual(accepted, [])
 

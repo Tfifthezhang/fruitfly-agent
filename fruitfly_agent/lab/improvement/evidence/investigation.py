@@ -35,4 +35,7 @@ def selected_materials(request, artifacts, receipt):
     paths = case['material_paths']
     if len(paths) != len(set(paths)) or set(paths) - {r.path for r in receipt.artifacts}:
         raise ValueError('selected materials exceed execution grant')
+    from ..grouping import required_material_paths
+    if required_material_paths(receipt, artifacts.read) - set(paths):
+        raise ValueError('material selection omitted required mechanism evidence')
     return tuple(r for r in receipt.artifacts if r.path in paths)

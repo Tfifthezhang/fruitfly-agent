@@ -1,0 +1,18 @@
+id: improvement-grouping
+role: I
+implementation: improvement-grouping
+parameters:
+  settings:
+    method: stage_contrastive
+    seed: 0
+    sizing_mode: fixed
+    failures_per_group: 2
+    max_failures: 3
+    max_anchors: 2
+    min_marginal_gain: 0.15
+    allow_anchor_reuse: true
+    similarity_weight: 2
+    anchor_weight: 4
+    profile_mode: offline
+    profile_max_requests: 100
+    profile_max_characters: 6500

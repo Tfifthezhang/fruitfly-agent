@@ -25,6 +25,7 @@ class SearchSettings:
 
 @dataclass(frozen=True)
 class SupplySettings:
+    synthesis_reserve_percent: int = field(default_factory=lambda: parameter_default(__package__, 'defaults.yaml', 'supply.synthesis_reserve_percent'))
     repeated_error_limit: int = field(default_factory=lambda: parameter_default(__package__, 'defaults.yaml', 'supply.repeated_error_limit'))
     max_characters: int = field(default_factory=lambda: parameter_default(__package__, 'defaults.yaml', 'supply.max_characters'))
     max_pages: int = field(default_factory=lambda: parameter_default(__package__, 'defaults.yaml', 'supply.max_pages'))
@@ -107,6 +108,8 @@ class EvidenceSettings:
                 raise ValueError('invalid evidence.' + name)
             if name not in {'delegation', 'instructions', 'retention'} and any(type(v) is not int or v < 1 for v in asdict(value).values()):
                 raise ValueError('evidence limits must be positive integers')
+        if not 1 <= self.supply.synthesis_reserve_percent <= 90:
+            raise ValueError('synthesis reserve must be between 1 and 90 percent')
         if self.retention.enabled and not self.delegation.enabled:
             raise ValueError('incremental retention requires explicit delegation')
         if not self.read.default_characters <= self.read.max_characters <= 24000:

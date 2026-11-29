@@ -50,4 +50,16 @@ async def propose(ports, spec, inputs):
         return ActivityResult((ports.put('proposal.json', asdict(result)),
             ports.put('decision.json', asdict(result.decision) if result.decision is not None else
                 {'kind': 'not_reported', 'explanation': 'The registered generator supplied no decision.'}),
+            ports.put('validation-plan.json', {
+                'hypotheses': list(result.decision.hypotheses) if result.decision else [],
+                'scope': 'Predictions for later isolated trials; no effectiveness or activation claim.',
+                'reported': bool(result.decision and result.decision.hypotheses)}),
+            ports.put('failure-coverage.json', {
+                'executions': [{'run_id': record.run_id, 'status': record.status,
+                    'candidate_ids': [candidate.candidate_id for candidate in result.candidates
+                        if any(record.run_id in reason.evidence_ids for reason in candidate.reasons)]}
+                    for record in request.records],
+                'decision': result.decision.kind if result.decision else 'not_reported',
+                'issues': list(result.decision.issues) if result.decision else [],
+                'scope': 'Evidence attribution, not proof that every fault is repaired.'}),
             *(r for r in context if r.path == 'selection.json')))

@@ -17,9 +17,21 @@ class OrganizerInstructions:
             bounded(value, 16000)
 
 
-def instruction_target(instructions=None, *, text=None):
-    return InstructionTarget('improvement-organizer', instructions or OrganizerInstructions(),
-        defaults=OrganizerInstructions(), label='Improvement evidence organizer', text=text,
+def default_instructions(method: str = 'layered') -> OrganizerInstructions:
+    if method not in {'layered', 'contrastive'}:
+        raise ValueError('organizer method must be layered or contrastive')
+    pkg = __package__ + '.methods.' + method
+    return OrganizerInstructions(
+        system=parameter_default(pkg, 'defaults.yaml', 'instructions.system'),
+        organize=parameter_default(pkg, 'defaults.yaml', 'instructions.organize'),
+        extract=parameter_default(pkg, 'defaults.yaml', 'instructions.extract'),
+    )
+
+
+def instruction_target(instructions=None, *, text=None, defaults=None):
+    resolved_defaults = defaults or OrganizerInstructions()
+    return InstructionTarget('improvement-organizer', instructions or resolved_defaults,
+        defaults=resolved_defaults, label='Improvement evidence organizer', text=text,
         descriptions={'system': 'Role boundary and faithful use of original evidence.',
             'extract': 'Task-local interpretation of event metadata.',
             'organize': 'Readable structure, summaries, navigation and source attribution.'})

@@ -1,4 +1,5 @@
-"""Grant bounded group-size changes and run the same frozen composition."""
+"""Grant bounded group-size or contrastive-weight changes over frozen pools."""
+from copy import deepcopy
 import json
 
 from fruitfly_agent.improvement.contracts.optimization import (
@@ -8,6 +9,7 @@ from fruitfly_agent.improvement.contracts.versions import canonical_json
 
 _COMPONENT = 'improvement-grouping'
 _FIELD = 'parameters.settings.batch_size'
+_SIMILARITY = 'parameters.settings.similarity_weight'
 _SCHEMA = 'group-settings-v1'
 MAX_BATCH_SIZE = 100_000
 
@@ -27,7 +29,7 @@ class GroupingTarget:
     def parse(self, text):
         from .registration import normalize
         values = json.loads(text)
-        if (not isinstance(values, dict) or set(values) != {'settings'}
+        if (not isinstance(values, dict) or set(values) != set(self.parameters)
                 or not isinstance(values['settings'], dict)
                 or set(values['settings']) != set(self.parameters['settings'])):
             raise ValueError('candidate must preserve all grouping settings')
@@ -39,13 +41,25 @@ class GroupingTarget:
 
     def describe_fields(self, text=None):
         settings = self.parameters if text is None else self.parse(text)
-        return (OptimizationField(_FIELD, 'integer', 'Maximum number of tasks per group',
-                                  settings['settings']['batch_size'], GroupingTarget().parameters['settings']['batch_size'],
-                                  minimum=1, maximum=MAX_BATCH_SIZE),)
+        if settings['settings']['method'] == 'stage_contrastive':
+            return (OptimizationField(
+                _SIMILARITY, 'integer', 'Cross-domain background similarity penalty weight',
+                settings['settings']['similarity_weight'],
+                GroupingTarget({'settings': {'method': 'stage_contrastive'}}).parameters['settings']['similarity_weight'],
+                minimum=0, maximum=16,
+            ),)
+        return (OptimizationField(
+            _FIELD, 'integer', 'Maximum number of tasks per group',
+            settings['settings']['batch_size'], GroupingTarget().parameters['settings']['batch_size'],
+            minimum=1, maximum=MAX_BATCH_SIZE,
+        ),)
 
     def validate_options(self, options):
+        field = _SIMILARITY if self.parameters['settings']['method'] == 'stage_contrastive' else _FIELD
         if (not isinstance(options, dict) or set(options) - {'editable_fields'}
-                or options.get('editable_fields', [_FIELD]) != [_FIELD]):
+                or options.get('editable_fields', [field]) != [field]):
+            if self.parameters['settings']['method'] == 'stage_contrastive':
+                raise ValueError('stage_contrastive grants only similarity_weight')
             raise ValueError('grouping grants select the bounded batch size')
 
     def validate(self, text):
@@ -53,16 +67,20 @@ class GroupingTarget:
 
     def validate_change(self, text, options):
         self.validate_options(options)
-        authored = self.parse(text)['settings']
+        authored = self.parse(text)
         prior = self.parameters['settings']
-        if any(authored[key] != prior[key] for key in ('method', 'seed')):
+        editable = 'similarity_weight' if prior['method'] == 'stage_contrastive' else 'batch_size'
+        expected = deepcopy(self.parameters)
+        expected['settings'][editable] = authored['settings'][editable]
+        if authored != expected:
             raise ValueError('candidate changed protected grouping fields')
 
     def prepare_trial(self, config, text):
         raise ValueError('grouping requires an independent frozen-pool comparison')
 
 
-def candidate_group(pool, source, baseline, document, *, options, position, members=None, features=None):
+def candidate_group(pool, source, baseline, document, *, options, position, members=None, features=None,
+                    read_bytes=None, stage_profiles=None):
     from ..components.text import TextComponentAdapter
     from .publication import compose
 
@@ -71,4 +89,5 @@ def candidate_group(pool, source, baseline, document, *, options, position, memb
     adapter.validate(document)
     text = adapter.to_text(document)
     target.validate_change(text, options)
-    return compose(pool, source, target.parse(text)['settings'], position, members, features=features)
+    return compose(pool, source, target.parse(text)['settings'], position, members, features=features,
+                   read_bytes=read_bytes, stage_profiles=stage_profiles)

@@ -1,0 +1,27 @@
+default_profile: baseline
+profiles:
+  baseline:
+    models:
+      # Replace with your catalog and executor alias before model execution.
+      catalog: ../../configuration/models.example.yaml
+      roles:
+        executor: deepseek-flash-openai
+        grouping: {inherit: executor}
+        organizer: {inherit: executor}
+        editor: {inherit: executor}
+    H:
+      base_prompt: {default: true}
+      context-budget: {default: true}
+      local-env: {default: true}
+      read-tool: {default: true}
+      bash-tool: {default: true}
+      write-tool: {default: true}
+      edit-tool: {default: true}
+      layered-compaction: {default: true}
+      work-products: {default: true}
+    S: {}
+    I:
+      improvement-grouping: {file: grouping.example.yaml}
+      improvement-evidence-selection: {default: true}
+      improvement-organizer: {default: true}
+      improvement-editor: {default: true}

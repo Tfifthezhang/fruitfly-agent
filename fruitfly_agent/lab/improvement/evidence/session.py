@@ -104,7 +104,16 @@ class EvidenceSession:
                     tools.append(saved_submission_tool(runtime.work_products, final_submit))
                     role_config = replace(role_config, tools=tuple(tools))
                     runtime = replace(runtime, config=role_config)
-            messages = [UserMessage(initial_content or self.settings.instructions.initial)]
+            from .cases import initial_evidence
+            entry = initial_evidence(workspace, self.settings)
+            initial = initial_content or self.settings.instructions.initial
+            try:
+                payload = json.loads(initial)
+            except (ValueError, TypeError):
+                payload = {'instruction': initial}
+            if not isinstance(payload, dict):
+                payload = {'input': payload}
+            messages = [UserMessage(json.dumps({**payload, 'initial_evidence': entry}, ensure_ascii=False))]
             while True:
                 services.check()
                 result=await AgentRunner(role_config, runtime=runtime).run(messages,

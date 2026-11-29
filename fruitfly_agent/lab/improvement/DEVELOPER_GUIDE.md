@@ -616,3 +616,20 @@ For complete retained batches and larger worker budgets, use the
 Use `check_candidate` or `check_organization` before final submission.
 Saved blocks and organization parts retain attribution; they do not authorize
 activation or automatic replay of failed work.
+
+## Prepare mechanism evidence before organization
+
+Use the independent [Group stage](grouping/README.md) on one frozen pool before
+Organize. Its offline compiler separates execution termination, official outcomes
+and local mechanism opportunities. Explicit model mode resolves bounded questions
+with short evidence IDs; the program binds source spans. Errors remain diagnosable
+and local membership requires a supported deviation. Analysis/checkpoint receipts
+support explicit reuse; missing supplements go through Import. Neither a judgment
+nor a group authorizes proposal execution or activation. Both workspace proposals
+and GEPA Reflection consume the same retained observations and original witnesses.
+
+Research grouping retains unknown, abnormal and isolated executions cleanly.
+`grouping/context.json` carries role alignment and evidence uncertainty to
+Organize and both proposal backends (`workspace` and `gepa-reflection`). A weak
+or failure-only group can propose a bounded, testable candidate without claiming
+a confirmed fault or safe activation. See [Grouping](grouping/README.md).

@@ -226,6 +226,10 @@ replaceable I policy over full compact batch summaries. Organize/propose expose
 only selected detailed cases and materials; structured findings separate facts,
 hypotheses, counterevidence and unknowns. Candidate reasons retain issue and
 original-execution attribution. Archive scope and reading coverage stay distinct.
+The separate [group stage](lab/improvement/grouping/README.md) selects exact
+mechanism-aligned failure/control executions before material selection. Random and
+simple similarity controls remain offline. Explicit bounded profiling may use the
+grouping model role; it never executes tasks or activates a Harness candidate.
 
 Restricted research roles now assemble effective owner-admitted context mechanisms
 through Catalog, including when delegation is disabled. The same reduction

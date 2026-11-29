@@ -1,0 +1,39 @@
+research:
+  id: composition-study
+  output_root: ./research-output
+  branch: main
+baseline:
+  config: runtime.example.yaml
+  profile: baseline
+stages:
+  import:
+    source: eval
+    # Placeholder: completed archive with native identities and key evidence.
+    path: /path/to/completed-eval
+    publish_as: pool
+  group:
+    inputs:
+      batches: [{artifact: pool}]
+    # Reuse a profiles.json hash in the same store after a profiling run:
+    # context: [{artifact: "sha256:<profiles-hash>"}]
+    allowance:
+      seconds: 1200
+    position: 0
+    publish_as: feedback-group
+  organize:
+    inputs:
+      batches: [{artifact: feedback-group}]
+    publish_as: grouped-evidence
+    instruction: Compare sourced mechanism observations and preserve unknowns.
+  propose:
+    inputs:
+      batches: [{artifact: feedback-group}]
+      evidence: [{artifact: grouped-evidence}]
+    optimization:
+      scope: explicit
+      include:
+        base_prompt:
+          fields: [parameters.instructions.system]
+    publish_as: shared-candidate
+next:
+  stage: import

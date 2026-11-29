@@ -11,6 +11,37 @@ from fruitfly_eval.improvement.history import import_history
 
 
 class ReadingMaterialsTests(unittest.TestCase):
+    def test_explicit_key_outputs_and_native_identity_survive_source_removal(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'run'
+            trial = root / 'artifacts/harbor/job/trial'
+            agent = trial / 'agent'; agent.mkdir(parents=True)
+            (agent / 'session.jsonl').write_text('\n'.join(json.dumps(row) for row in (
+                {'kind': 'runtimeManifest', 'manifest': {'model': 'recorded-model', 'permissions': {'cwd': '/app'}}},
+                {'type': 'message', 'message': {'role': 'user', 'content': 'Write the output'}},
+                {'kind': 'runRecord', 'event': 'end', 'data': {}},
+            )))
+            (agent / 'installation.json').write_text('{"sha256":"source-identity"}')
+            (agent / 'runtime.json').write_text('{"model_catalog_hash":"actual-models"}')
+            captured = agent / 'evidence-capture'; captured.mkdir()
+            output = captured / 'files/stage-1/output.toml'; output.parent.mkdir(parents=True)
+            output.write_text('result = 7\n')
+            digest = hashlib.sha256(output.read_bytes()).hexdigest()
+            (captured / 'manifest.json').write_text(json.dumps({'phase': 'final', 'workspace': '/app',
+                'policy': {'extra_paths': ['/app/output.toml']}, 'files': [
+                    {'path': '/app/output.toml', 'status': 'collected', 'stage': 1,
+                     'archive_path': 'files/stage-1/output.toml', 'sha256': digest}]}))
+            artifacts = MemoryArtifacts()
+            resources, _ = collect(root, artifacts, interrupted=True)
+            identity = next(r for r in resources if r.path == 'diagnostics/execution-identity.json')
+            key = next(r for r in resources if r.kind == 'deliverable')
+            trajectory = next(r for r in resources if r.kind == 'trajectory')
+            self.assertTrue(any(json.loads(row).get('event') == 'end' for row in artifacts.read(trajectory.artifact_id).splitlines()))
+            shutil.rmtree(root)
+            self.assertEqual(artifacts.read(key.artifact_id), b'result = 7\n')
+            self.assertTrue(json.loads(artifacts.read(identity.artifact_id))['harness'].startswith('sha256:'))
+
     def test_recorded_agent_time_reaches_facts_and_compact_batch_without_changing_outcome(self):
         from fruitfly_agent.improvement.execution.facts import read_facts
         from fruitfly_agent.lab.improvement.evidence.batch import batch_view

@@ -67,6 +67,8 @@ class ResearchOutputs:
             if bundle.kind != 'organize':
                 selected = tuple(resource for resource in bundle.outputs if resource.path == bundle.primary_path)
                 if len(selected) != 1:
+                    if bundle.kind == 'group':
+                        raise ValueError('group needs_evidence: no supported feedback batch was published')
                     raise ValueError('bundle is missing its typed primary output: ' + bundle.primary_path)
             for resource in selected:
                 self.artifacts.put_bytes(source.read_bytes(resource.artifact_id))

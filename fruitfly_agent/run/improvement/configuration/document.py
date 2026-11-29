@@ -136,7 +136,7 @@ class ResearchDocument:
         allowance = settings.get('allowance', {})
         timeouts = StageTimeouts()
         execution, evaluation = {}, {'scope': 'task'}
-        field = {'organize': 'organizer_seconds', 'propose': 'editor_seconds'}.get(stage)
+        field = {'group': 'organizer_seconds', 'organize': 'organizer_seconds', 'propose': 'editor_seconds'}.get(stage)
         if field:
             execution[field] = allowance.get('seconds', getattr(timeouts, field))
         if stage in {'assess', 'compare'}:

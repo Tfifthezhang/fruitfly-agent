@@ -7,6 +7,14 @@ position. Internal helper classes do not need their own configuration entry.
 Use the [component document grammar](../../runtime_spec/COMPONENTS.md); do not add
 algorithm-specific parsing to Run, the terminal or Eval.
 
+Feedback composition is an I surface owned by
+[Grouping](../improvement/grouping/README.md). `random`, `text` and `trajectory`
+remain offline baselines; `contrastive` and `version_space` partition all trajectories with a positive target batch size. Model profiling is explicit through `profile_mode: model`
+and the lazy `grouping` role. Configuration visibility does not authorize changing
+evidence or the finite hypothesis library. The protected `failure_scope` setting
+selects official-failure or supported-local-deviation evidence roles; see the owning
+Grouping guide for exact admission and current profiling limits.
+
 ## Choose the owner
 
 | Capability | Owner and registration |
@@ -354,9 +362,11 @@ no editing authority. See the [large batch recipe](../../../examples/experiments
 
 
 Standalone Improvement settings include `improvement-grouping` for frozen-pool
-composition and `improvement-comparison` for method selection. Their default
-component resources own the method names and defaults. See
-[Grouping](../improvement/grouping/README.md) and
+composition, `improvement-scheduling` for multi-group generation scheduling
+(`sequential_stratum` vs `parallel_tournament`), and `improvement-comparison`
+for method selection. Their default component resources own the method names
+and defaults. See [Grouping](../improvement/grouping/README.md),
+[Scheduling](../improvement/scheduling/README.md) and
 [Comparison](../improvement/assessment/README.md#compare-explicitly-paired-measurements).
 
 
@@ -380,3 +390,25 @@ The `improvement-comparison` owner defaults to `settings.method: measured`.
 protected from candidate editing; declared gain/regression thresholds retain their
 existing I grants. Native batches need no manual pair manifest. See
 [metric and provenance contracts](../improvement/assessment/methods/measured/README.md).
+
+Grouping's protected profiling settings include `profile_order`, request limits
+and whole-packet bounds. Owner YAML supplies defaults; the grouping role is bound
+only through `models.roles`. These controls are research conditions, not editable
+fields in grouping candidates. See the [Grouping owner](../improvement/grouping/README.md).
+
+Grouping prompt defaults declare the complete object-obligation judgment grammar.
+Semantic effect rules and finite hypotheses remain protected; new grammar or proof
+changes invalidate affected judgment identities. Research model limits stay in
+model catalogs, never algorithm parameters. Source/proof validation is distinct
+from model semantic accuracy.
+
+The `identifiability` grouping method declares template loss and search defaults in its owner resource. Only its background loss weight is editable through an explicit Improvement grant. Execution-level random/text controls use the same exhaustive membership contract. See [Grouping](../improvement/grouping/README.md).
+
+Retained-evidence proposal scope uses `optimization_grants(..., selection="all_admitted")`. Owner defaults remain available to other execution contexts. Field admission, active-mode checks and explicit exclusions still apply. A proposal grant does not establish a comparison or activation backend.
+
+Owners with mode-dependent legal fields can declare `ConfigurationSurface.validate_grants`.
+It receives normalized effective parameters and field options during offline
+`validate_component_options`. Discovery uses the same check before selecting default
+proposal grants. Syntax-level grant normalization alone cannot admit a field that
+belongs to a different selected algorithm. The grouping owner uses this contract
+for size, diversity and adaptive background-weight grants.

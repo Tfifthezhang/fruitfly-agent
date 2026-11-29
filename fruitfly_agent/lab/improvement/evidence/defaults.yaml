@@ -14,6 +14,7 @@ parameters:
     max_matches: 50
     max_characters: 12000
   supply:
+    synthesis_reserve_percent: 50
     max_characters: 256000
     max_pages: 64
     completion_requests: 32

@@ -330,3 +330,29 @@ class ReliabilityTests(unittest.IsolatedAsyncioTestCase):
         errors = [m for m in provider.calls[1]['messages'] if getattr(m, 'is_error', False)]
         self.assertEqual(4, len(errors))
         self.assertEqual(3, len(provider.calls))
+
+    async def test_structured_hypothesis_survives_validated_candidate_submission(self):
+        flow, plan, baseline, runner = proposal_fixture()
+        task = TaskMaterial('task', 'Work')
+        record = await runner.execute(plan, task, baseline)
+        provider = FauxProvider()
+        provider.respond_tool_call('read', {'path': 'context/executions.json'})
+        provider.respond_tool_call('write_file', {'path': 'harness/prompt/instructions.txt', 'content': 'Inspect first.'})
+        hypothesis = {'component_id': 'prompt', 'trigger': 'Before producing an answer',
+            'change': 'Inspect supplied task evidence', 'prediction': 'Fewer unsupported conclusions',
+            'refutation': 'Unsupported conclusions persist in held-out trials',
+            'regression_checks': ['Preserve correct answers and avoid redundant reads']}
+        provider.respond_tool_call('submit_candidate', {'reasons': [{'component_id': 'prompt',
+            'explanation': 'A bounded inspection experiment.', 'evidence_ids': [record.run_id],
+            'expected_effect': hypothesis['prediction']}], 'decision': {'kind': 'candidate',
+                'explanation': 'Test the conditional policy.', 'baseline_applicability': 'Historical state unknown.',
+                'hypotheses': [hypothesis]}})
+        editor = AgentEditor(AgentLoopConfig(provider), MemoryArtifacts(), flow.components)
+        async with StageServices(plan) as services:
+            candidate = await editor.edit('propose', ProposalRequest(plan, task, baseline, (record,), 'invariant', 0), services)
+            self.assertEqual((hypothesis,), services.proposal_decision.hypotheses)
+        self.assertEqual(('prompt',), candidate.changed_ids)
+        from fruitfly_agent.lab.improvement.editor.decision import validate_decision
+        with self.assertRaisesRegex(ValueError, 'each changed component'):
+            validate_decision({'kind': 'candidate', 'explanation': 'Test', 'baseline_applicability': 'Unknown',
+                'hypotheses': [{**hypothesis, 'component_id': 'memory'}]}, candidate, {})

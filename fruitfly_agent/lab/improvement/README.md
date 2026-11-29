@@ -46,10 +46,7 @@ Editor or task execution to fill missing evidence.
 
 ## Select editable surfaces
 
-Defaults include every enabled supported owner except `file-memory`, the three
-I instruction roles and the I evidence-selection policy. Native tool instructions/parameters, `base_prompt`, current
-context-policy fields, Skills and retained memory/skill libraries participate.
-`stages.propose.optimization.include` sets an owner's field grant; `exclude` removes owners;
+Retained-evidence Propose defaults include every enabled owner with admitted editable fields, including H, S and I surfaces. `stages.propose.optimization.include` sets an owner's field grant; `exclude` removes owners;
 `scope: explicit` starts empty. Mechanism activation and edit permission remain
 separate. Owner validators protect schemas, implementations, credentials and
 inactive mode fields. A proposal is not independent verification or activation.
@@ -84,4 +81,4 @@ intent independently of workflow stopping. See [organizer](organizer/README.md),
 No additional stage runs automatically.
 
 [Group one frozen feedback batch](grouping/README.md) before organizing evidence
-for a shared candidate.
+for a shared candidate, or select across multiple groups through [scheduling](scheduling/README.md).

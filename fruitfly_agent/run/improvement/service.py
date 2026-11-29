@@ -24,6 +24,7 @@ class ResearchService:
         self.services_factory = services_factory
         self.role_identity = dict(role_identity or {})
         self.evidence_selector = evidence_selector
+        self.group_profiler = None
         self.source_id = None
         self.run_id = research_id
         self.diagnostic_events = []
@@ -34,7 +35,8 @@ class ResearchService:
     def build_controller(self):
         from fruitfly_agent.lab.improvement.api import StageContext, builtin_stage_handlers
         context = StageContext(self.plan, self.proposal, self.organizer, self.assessor, self.executor,
-            self.put, self.read, self.read_batch, self.input_batch, self.create_services, self.select_evidence, self.put_text)
+            self.put, self.read, self.read_batch, self.input_batch, self.create_services, self.select_evidence, self.put_text,
+            self.artifacts.read, self.artifacts.put, self.group_profiler)
         implementations = {('import', 'research-import-v1'): self._import,
             **builtin_stage_handlers(context)}
         for name, implementation in self.external_stages.items():
@@ -54,6 +56,8 @@ class ResearchService:
     def select_evidence(self, batch):
         if self.evidence_selector is None:
             return ()
+        if hasattr(self.evidence_selector, 'read') and self.evidence_selector.read is None:
+            self.evidence_selector.read = self.artifacts.read
         from fruitfly_agent.lab.improvement.api import batch_view
         rows = batch_view(batch.tasks, batch.records, batch.observations, self.artifacts)['executions.json']
         selection = self.evidence_selector.select(tuple(rows),

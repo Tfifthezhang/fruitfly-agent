@@ -14,7 +14,7 @@ from fruitfly_agent.runtime_spec.documents import parameter_default
 from ...schema import SUBMISSION
 from ...submission import submission
 from ....evidence import EvidenceWorkspace
-from ..workspace.algorithm import model_completion
+from ....evidence.completion import model_completion
 from . import compat
 from .dataset import dataset
 

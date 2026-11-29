@@ -210,3 +210,44 @@ class EvidenceIndexTests(unittest.IsolatedAsyncioTestCase):
         request.args['event_id'] = 'outside-group'
         with self.assertRaisesRegex(ValueError, 'outside the selected index'):
             await read.execute(request)
+
+    async def test_organize_evidence_builds_five_dimension_digest_and_import_health(self):
+        from fruitfly_agent.lab.improvement.evidence.digest import DIGEST_PATH, build_import_health
+        _, plan, baseline, _ = proposal_fixture()
+        artifacts = MemoryArtifacts()
+        t_good = TaskMaterial('t-good', 'Write and check output')
+        t_empty = TaskMaterial('t-empty', 'Empty failure')
+        rows = [
+            json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': 'w1', 'name': 'write', 'input': json.dumps({'path': '/app/out.txt', 'content': 'ok'})},
+            ]}}),
+            json.dumps({'message': {'role': 'toolResult', 'toolCallId': 'w1', 'content': [{'type': 'text', 'text': 'wrote'}]}}),
+            json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': 'v1', 'name': 'bash', 'input': json.dumps({'command': 'pytest -q'})},
+            ]}}),
+            json.dumps({'message': {'role': 'toolResult', 'toolCallId': 'v1', 'isError': True,
+                                    'content': [{'type': 'text', 'text': 'exit code 1'}]}}),
+        ]
+        raw_trace = '\n'.join(rows).encode('utf-8')
+        rec_good = await Runner().execute(plan, t_good, baseline)
+        rec_good = replace(rec_good, artifacts=(
+            Resource('agent/0/reading-trajectory.jsonl', artifacts.put(raw_trace), 'application/x-ndjson', 'trajectory'),
+        ))
+        rec_good = organize_evidence(t_good, ensure_facts(rec_good, artifacts), artifacts)
+        dig_res = next(r for r in rec_good.artifacts if r.path == DIGEST_PATH)
+        dig = json.loads(artifacts.read(dig_res.artifact_id))
+        self.assertEqual(dig['kind'], 'execution-digest-v1')
+        self.assertTrue(dig['usable_for_grouping'])
+        self.assertEqual(
+            set(dig['harness_signals']),
+            {'prompt_discipline', 'tool_friction', 'context_pressure', 'delegation_signals', 'termination_budget'},
+        )
+        self.assertTrue(dig['harness_signals']['prompt_discipline']['has_post_write_check'])
+        self.assertEqual(dig['harness_signals']['tool_friction']['error_count'], 1)
+        self.assertIn('agent/0/reading-trajectory.jsonl', dig['locators'])
+
+        rec_empty = replace(await Runner().execute(plan, t_empty, baseline), status='error', artifacts=())
+        rec_empty = organize_evidence(t_empty, ensure_facts(rec_empty, artifacts), artifacts)
+        health = build_import_health((t_good, t_empty), (rec_good, rec_empty), (), artifacts.read)
+        self.assertEqual(health['usable_for_grouping'], 1)
+        self.assertEqual(health['low_signal_or_empty'], 1)

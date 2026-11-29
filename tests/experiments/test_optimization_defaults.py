@@ -32,7 +32,7 @@ class OptimizationDefaultsTests(unittest.IsolatedAsyncioTestCase):
         config.write_text(yaml.safe_dump(document))
         return config
 
-    def test_same_owner_defaults_and_mode_protection_in_both_entries(self):
+    def test_proposal_preview_opens_all_fields_while_continuous_search_keeps_owner_defaults(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);config=self.prepare_files(root)
             definition=builtin_executions().get('agent-task')
@@ -44,8 +44,7 @@ class OptimizationDefaultsTests(unittest.IsolatedAsyncioTestCase):
                 args=parser().parse_args(['improvement','defaults','--config',str(config)])
                 preview=defaults(args,root)
             self.assertEqual(set(prepared.request.component_ids),EXPECTED - {'subagent', 'work-products'})
-            self.assertEqual(set(preview['components']),EXPECTED)
-            self.assertFalse(set(preview['components']) & EXCLUDED)
+            self.assertTrue(EXPECTED | EXCLUDED <= set(preview['components']))
             rows={r['component_id']:r for r in preview['optimization_table']}
             self.assertTrue(all(not rows[name]['default_selected'] for name in EXCLUDED))
             self.assertIn('parameters.instructions.description',rows['bash-tool']['editable_fields'])
@@ -58,6 +57,22 @@ class OptimizationDefaultsTests(unittest.IsolatedAsyncioTestCase):
             table=records.directory(record['id'])/'configuration/optimization.json'
             self.assertEqual({r['component_id'] for r in json.loads(table.read_text()) if r['selected']},EXPECTED - {'subagent', 'work-products'})
             self.assertTrue(table.with_suffix('.md').exists())
+
+    def test_proposal_defaults_open_all_owner_admitted_roles_without_enabling_modules(self):
+        from fruitfly_agent.run.improvement.configuration.resolution import resolve_optimization
+        class Document:
+            def settings(self, stage):
+                return {}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); self.prepare_files(root)
+            catalog = builtin_catalog()
+            profile = load_system_config(root/'.fruitfly/default-config.yaml', catalog=catalog).select()
+            grants = resolve_optimization(Document(), profile, catalog)
+            self.assertTrue(EXPECTED <= set(grants))
+            self.assertTrue(EXCLUDED <= set(grants))
+            self.assertIn('improvement-grouping', grants)
+            self.assertNotIn('parameters.settings.mode', grants['layered-compaction']['editable_fields'])
+            self.assertTrue(all(value['editable_fields'] for value in grants.values()))
 
     def test_explicit_scope_replaces_defaults_and_excluded_roles_can_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -95,7 +110,7 @@ class OptimizationDefaultsTests(unittest.IsolatedAsyncioTestCase):
                 tables=list(out.glob('runs/propose-*/configuration/optimization.json'))
                 self.assertEqual(len(tables),1)
                 rows=json.loads(tables[0].read_text())
-                self.assertEqual({r['component_id'] for r in rows if r['selected']},EXPECTED)
+                self.assertTrue((EXPECTED | EXCLUDED | {'improvement-grouping', 'improvement-evidence-selection', 'improvement-comparison'}) <= {r['component_id'] for r in rows if r['selected']})
                 return AgentLoopConfig(provider,context_window=64000)
             def reply(view,signal=None):
                 pages=[m for m in view.messages if isinstance(m,ToolResultMessage)]
@@ -125,3 +140,20 @@ class OptimizationDefaultsTests(unittest.IsolatedAsyncioTestCase):
             after={c['component_id']:c for c in candidate['harness']['components']}
             self.assertEqual({name for name in before if before[name]!=after[name]}, {'bash-tool'})
             self.assertTrue(list(Path(result['bundle']).parent.glob('*/candidate/config.yaml')))
+
+    def test_default_grouping_grant_follows_current_algorithm_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); self.prepare_files(root)
+            path = root / '.fruitfly/default-config.yaml'
+            raw = yaml.safe_load(path.read_text())
+            catalog = builtin_catalog()
+            for method, field in (('fixed', 'batch_size'), ('random', 'batch_size'), ('text', 'batch_size'),
+                                  ('stage_contrastive', 'similarity_weight')):
+                raw['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
+                    'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
+                    'parameters': {'settings': {'method': method}}}}
+                path.write_text(yaml.safe_dump(raw))
+                profile = load_system_config(path, catalog=catalog).select()
+                grants = optimization_grants(profile, catalog, selection='all_admitted')
+                self.assertEqual(['parameters.settings.' + field],
+                                 grants['improvement-grouping']['editable_fields'])

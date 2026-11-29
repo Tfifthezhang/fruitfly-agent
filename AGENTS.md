@@ -42,6 +42,7 @@ Follow the dependency table in [Runtime architecture](fruitfly_agent/README.md#m
 | Restore a session using configuration alone | Validate history and required artifacts, use current configuration, and record its environment through [Run recovery](fruitfly_agent/run/README.md#recovery). |
 | Add configuration versions or fallback readers | Keep one current configuration grammar; reject unknown fields and update callers, fixtures and guides together. |
 | Leave shadow packages after a directory move | Update imports, examples, and tests; add compatibility only when explicitly chosen. |
+| Import another module's `methods/` or branch on `method` inside hosts/stages | Share common helpers in lower shared layers (e.g., `evidence/`), bind interchangeable methods to shared stage I/O contracts (`EvidenceView`, `reflection-packet`, `ScheduleDecision`), and dispatch through each owner's public `factory.py`. |
 
 ## Own configuration and optimization surfaces
 
@@ -59,6 +60,8 @@ These rules apply to every new or changed selectable module before delivery.
 | Candidate proof | Test that an authorized edit changes actual isolated execution and identity, forbidden edits fail, and source configuration remains unchanged. Protected/shared infrastructure must explain its coverage through the existing contract. |
 | Research controls | `.fruitfly/improvement.yaml` owns study inputs, directions, phase allowances and field grants. Algorithm prompts/defaults stay with their component; generated observations never authorize execution. |
 | Shared discovery | Configuration inspection, menus and Improvement consume the same Catalog declarations. Do not add another parameter registry, optimization taxonomy or algorithm-specific terminal branch. |
+| Multi-method `I` components | Reject cross-method parameters explicitly in `normalize`, and resolve editable fields and defaults dynamically for the active `method` in `validate_grants` and `target_factory`. |
+| Progressive evidence funnel | Filter noise deterministically starting at `import` (`evidence/digest.json`, `import_health`) while retaining compact multi-component signals and hash-checked raw locators so single-shot (`gepa-reflection`) and multi-component (`workspace`) proposers stay complete without context overload. |
 
 Update [Catalog configuration](fruitfly_agent/lab/catalog/CONFIGURATION.md) and the
 owning guide with any contract change. Cover these rules through registration,
@@ -72,7 +75,7 @@ configuration round-trip and candidate-execution checks before admitting a modul
 | Make real model requests without an explicit request | Use fake Providers and validate configuration or construction offline. |
 | Run paid examples merely to check documentation | Check example syntax and public validators; use the explicit [integration entry](tests/integration/README.md) only when requested. |
 | Print or store real keys in source, docs, tests, prompts, sessions, or reports | Follow [Configuration](CONFIGURATION.md): key values in the secret environment, variable names in the model catalog. Never repeat a user-provided key. |
-| Treat local state as source | Exclude secrets, caches, bytecode, sessions, results, and build products using the [release checks](CONTRIBUTING.md#build-and-publish). |
+| Treat local state as source | Exclude secrets, caches, bytecode, sessions, results, and build products using the [release checks](CONTRIBUTING.md#build-and-publish). Clean empty shadow directories and obsolete experiment folders under `.fruitfly/`, while never deleting `.fruitfly/sessions/`, credentials, or base user config automatically. |
 
 ## Update documentation with the change
 
@@ -106,6 +109,7 @@ Update affected pages in the same change. Do not rewrite unrelated pages or dupl
 | Packaged or frozen execution | Include declared runtime resources in validation, hashing and copying. Test imports and resource loading from the frozen material in an isolated process, without checkout fallback. |
 | Test growth or reorganization | Follow [test design rules](tests/README.md#design-and-maintain-tests): assign a behavior owner, reuse existing support, preserve distinct failure paths, and keep discovery unique. |
 | Contract failure | Determine whether implementation drifted or an assertion encodes an obsolete assumption. Fix drift; use the authorized contract-change path for a reviewed correction. Do not regenerate baselines, widen dependency allowances, delete behavior coverage, or skip tests to pass. |
+| Real-pool signal check | For new trajectory extraction or grouping algorithms, verify non-zero effective signal coverage and non-empty group yield on a real benchmark pool alongside synthetic unit tests. |
 | Explicitly authorized contract change | Review callers and compatibility/rejection behavior; synchronize implementation, tests, and docs; explain the impact. |
 | Documentation, comments, or formatting only | Check links, examples, and consistency. New behavior tests and the full suite may be omitted; explain why. |
 | Main CLI or entry-point change | Run `.venv/bin/python -m fruitfly_agent --help`. |

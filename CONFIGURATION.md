@@ -18,6 +18,7 @@ Configuration overview (this page)
 |---|---|
 | Write a system config or H/S/I document | [Component documents](fruitfly_agent/runtime_spec/COMPONENTS.md) |
 | Register a component and expose its fields | [Catalog configuration](fruitfly_agent/lab/catalog/CONFIGURATION.md) |
+| Select feedback grouping and its analysis role | [Grouping](fruitfly_agent/lab/improvement/grouping/README.md) and [composition recipe](examples/experiments/grouping/README.md) |
 | Write an experiment and authorize changes | [Experiment configuration](fruitfly_agent/experiments/CONFIGURATION.md) |
 | Start from installed templates | [Configuration examples](examples/configuration/README.md) and [experiment recipes](examples/experiments/README.md) |
 | Inspect or export an existing system | [Run configuration](fruitfly_agent/run/configuration/README.md) |

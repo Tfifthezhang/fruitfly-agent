@@ -9,6 +9,7 @@ See the [field guide](../../fruitfly_agent/experiments/CONFIGURATION.md) and
 | Recipe | Required material |
 |---|---|
 | [Selected-task validation](small-batch/README.md) | Exact prepared names, repeated baseline/candidate execution and offline comparison |
+| [Feedback composition](grouping/README.md) | Frozen pool, source-bound profiles, random/similarity/contrastive/finite-space controls |
 | [Large retained batch](large-batch/README.md) | Explicit retained source; expanded stage and worker budgets; model stages incur charges |
 | [Independent research](research-stage.example.yaml) | Replace historical source paths; model stages need credentials |
 | [Default optimization scope](improvement-defaults.example.yaml) | Offline preview or explicit portable batch inputs |

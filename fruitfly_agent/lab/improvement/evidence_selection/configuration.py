@@ -4,7 +4,7 @@ from fruitfly_agent.runtime_spec.documents import parameter_default, mapping
 
 PACKAGE = __package__ + '.methods.representative'
 OPTIONAL_CATEGORIES = ('outputs', 'termination', 'usage', 'capture')
-MATERIAL_POLICIES = ('trajectory-only', 'focused', 'all-granted')
+MATERIAL_POLICIES = ('trajectory-only', 'focused', 'all-granted', 'mechanism')
 LIMITS = {'max_cases': (1, 4096), 'controls': (0, 4096), 'max_per_task': (1, 16),
           'slow_seconds': (1, 86400), 'many_calls': (1, 10000), 'many_tools': (1, 100000), 'high_tokens': (1, 100000000)}
 

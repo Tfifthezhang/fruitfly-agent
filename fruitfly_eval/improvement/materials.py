@@ -57,13 +57,15 @@ def collect_materials(root, artifacts, *, interrupted=False, trial=None, origins
                 entry['status'] = 'retained'
                 matched.add(relative)
             return entry
-        def retain(path, logical):
-            entry = locate(path, logical)
+        def retain(path, logical, kind='diagnostic', expected=None):
+            entry = locate(path, logical, kind, expected)
             if entry is not None:
+                if entry['status'] == 'invalid':
+                    raise ValueError('retained material hash mismatch')
                 data = path.read_bytes()
                 if 'sha256:' + hashlib.sha256(data).hexdigest() != entry['artifact_id']:
                     raise ValueError('evidence changed during collection')
-                resources.append(Resource(logical, artifacts.put(data), entry['media_type'], 'diagnostic'))
+                resources.append(Resource(logical, artifacts.put(data), entry['media_type'], kind))
                 entry['status'] = 'retained'
                 if origins is not None:
                     origins[logical] = path
@@ -79,6 +81,7 @@ def collect_materials(root, artifacts, *, interrupted=False, trial=None, origins
         projected: list[dict[str, Any]] = []
         extensions = dict.fromkeys(('thinking', 'compaction', 'image'), 0)
         locator = None
+        manifests = []
         def body_reference(value, field):
             if len(value) <= 2000:
                 return {}
@@ -99,6 +102,13 @@ def collect_materials(root, artifacts, *, interrupted=False, trial=None, origins
                 gaps.append({'reason': 'invalid UTF-8; projection contains replacement characters'})
             for row in rows:
                 raw = row.value
+                if raw.get('kind') == 'runtimeManifest' and isinstance(raw.get('manifest'), dict):
+                    manifests.append(raw['manifest'])
+                if raw.get('kind') == 'runRecord' and raw.get('event') == 'end':
+                    projected.append({'type': 'meta', 'kind': 'runRecord', 'event': 'end',
+                                      'data': {'diagnostics': raw.get('data', {}).get('diagnostics')},
+                                      'source': {'path': locator['path'], 'artifact_id': locator['artifact_id'],
+                                                 'start': row.start, 'end': row.end}})
                 if raw.get('type') == 'compaction':
                     extensions['compaction'] += 1
                 message = raw.get('message')
@@ -153,8 +163,19 @@ def collect_materials(root, artifacts, *, interrupted=False, trial=None, origins
                 ('\n'.join(canonical_json(v) for v in projected)).encode()), 'application/jsonl', 'trajectory'))
         else:
             gaps.append({'reason': 'native Session and converted trajectory unavailable'})
-        for name in ('model-usage.json', 'process.json', 'trajectory-status.json'):
+        for name in ('model-usage.json', 'process.json', 'trajectory-status.json', 'installation.json', 'runtime.json'):
             retain(agent / name, prefix + name)
+        installation, runtime_receipt = agent / 'installation.json', agent / 'runtime.json'
+        if (manifests and all(safe_path(p, root) and p.is_file() for p in (installation, runtime_receipt))):
+            normalized = [{k: v for k, v in m.items() if k not in {'digest', 'permissions'}} for m in manifests]
+            if len({canonical_json(m) for m in normalized}) == 1:
+                from fruitfly_agent.improvement.contracts.versions import content_hash
+                identity = {'harness': content_hash(canonical_json({'manifest': normalized[0],
+                    'installation': json.loads(installation.read_bytes())})),
+                    'conditions': content_hash(canonical_json(json.loads(runtime_receipt.read_bytes()))),
+                    'source': 'Native runtime manifest plus retained installation and host runtime receipts'}
+                resources.append(Resource('diagnostics/execution-identity.json',
+                    artifacts.put(canonical_json(identity).encode()), 'application/json', 'diagnostic'))
         usage = agent / 'model-usage.json'
         try:
             value = json.loads(usage.read_bytes()) if safe_path(usage, root) else {}
@@ -173,6 +194,9 @@ def collect_materials(root, artifacts, *, interrupted=False, trial=None, origins
         if manifest.is_file() and safe_path(manifest, root):
             try:
                 capture = json.loads(manifest.read_bytes())
+                workspace = Path(capture.get('workspace', '/app'))
+                explicit = {str(Path(p) if Path(p).is_absolute() else workspace / p)
+                            for p in capture.get('policy', {}).get('extra_paths', [])}
                 for entry in capture['files']:
                     if entry.get('status') != 'collected':
                         continue
@@ -180,7 +204,11 @@ def collect_materials(root, artifacts, *, interrupted=False, trial=None, origins
                     if relative.is_absolute() or '..' in relative.parts:
                         raise ValueError('unsafe capture entry')
                     kind = 'diagnostic' if relative.parts[0] == 'tool-output' else 'deliverable'
-                    locate(captured / relative, 'captured/' + relative.as_posix(), kind, entry['sha256'])
+                    logical = 'captured/' + relative.as_posix()
+                    if entry.get('path') in explicit:
+                        retain(captured / relative, logical, kind, entry['sha256'])
+                    else:
+                        locate(captured / relative, logical, kind, entry['sha256'])
             except (OSError, ValueError, KeyError, TypeError):
                 if not interrupted:
                     raise

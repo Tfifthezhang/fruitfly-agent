@@ -5,6 +5,7 @@ from fruitfly_agent.improvement.contracts.tasks import Resource
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
 from fruitfly_agent.improvement.execution.facts import read_facts
 from .decoding import decode_rows
+from .digest import DIGEST_PATH, build_execution_digest
 from .events import extract_events, correlate_events
 from .coverage import build_coverage
 
@@ -12,7 +13,7 @@ OVERVIEW_PATH = 'evidence/overview.json'
 EVENTS_PATH = 'evidence/events.json'
 COVERAGE_PATH = 'evidence/coverage.json'
 SOURCES_PATH = 'evidence/sources.json'
-DERIVED_PATHS = frozenset((OVERVIEW_PATH, EVENTS_PATH, COVERAGE_PATH, SOURCES_PATH))
+DERIVED_PATHS = frozenset((OVERVIEW_PATH, EVENTS_PATH, COVERAGE_PATH, SOURCES_PATH, DIGEST_PATH))
 
 
 def organize_evidence(task, record, artifacts):
@@ -44,6 +45,14 @@ def organize_evidence(task, record, artifacts):
                    'sources': sources, 'complete': coverage['evidence_complete'],
                    'execution_diagnostics_complete': coverage['execution_diagnostics_complete'],
                    'note': 'Events are source navigation. Derived views are not additional executions; use execution facts for counts.'}
+    trajectories = [s for s in sources if s['kind'] == 'trajectory']
+    terminals = [e for e in events if e.get('terminal_record')]
+    tools = [e for e in events if e['kind'] in {'toolCall', 'toolResult'}]
+    event_index['chronology_complete'] = (
+        record.status == 'completed' and len(trajectories) == 1
+        and trajectories[0].get('status') == 'indexed'
+        and any(all(tool['artifact_id'] == terminal['artifact_id'] and tool['end'] <= terminal['end']
+                    for tool in tools) for terminal in terminals))
     overview = {'run_id': record.run_id, 'task': task.instruction, 'status': record.status,
         'source_identity': identity, 'output_id': artifacts.put(record.output.encode()),
         'output_characters': len(record.output), 'output_excerpt': record.output[:2000],
@@ -62,4 +71,7 @@ def organize_evidence(task, record, artifacts):
               (COVERAGE_PATH, coverage), (SOURCES_PATH, {'sources': sources, 'source_identity': identity}))
     resources = tuple(Resource(path, artifacts.put(canonical_json(value).encode()), 'application/json', 'diagnostic')
                       for path, value in values)
-    return replace(record, artifacts=(*originals, *resources))
+    with_views = replace(record, artifacts=(*originals, *resources))
+    digest = build_execution_digest(task, with_views, artifacts.read, facts=facts)
+    digest_res = Resource(DIGEST_PATH, artifacts.put(canonical_json(digest).encode()), 'application/json', 'diagnostic')
+    return replace(with_views, artifacts=(*with_views.artifacts, digest_res))

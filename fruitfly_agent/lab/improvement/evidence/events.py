@@ -37,6 +37,8 @@ def extract_events(resource, rows, source_format):
                 'tool_call_id': message.get('toolCallId', payload.get('tool_call_id')),
                 'tool_name': payload.get('tool_name', message.get('toolName', message.get('tool_name'))),
                 'is_error': message.get('isError', message.get('is_error', payload.get('is_error')))}
+        if raw.get('kind') == 'runRecord' and raw.get('event') == 'end':
+            base['terminal_record'] = True
         def emit(kind, locator, **values):
             event = {**base, 'kind': kind, 'locator': row.locator + locator, **values}
             event['event_id'] = content_hash(canonical_json([resource.artifact_id, row.start, row.end, event['locator']]))

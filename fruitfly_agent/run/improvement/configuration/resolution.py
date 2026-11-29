@@ -8,7 +8,7 @@ def resolve_optimization(document, profile, catalog):
     scope = settings.get('scope', 'defaults')
     if scope not in {'defaults', 'explicit'}:
         raise ValueError('optimization.scope must be defaults or explicit')
-    grants = optimization_grants(profile, catalog) if scope == 'defaults' else {}
+    grants = optimization_grants(profile, catalog, selection='all_admitted') if scope == 'defaults' else {}
     include = settings.get('include', {})
     if not isinstance(include, dict):
         raise ValueError('optimization.include must map components to field grants')

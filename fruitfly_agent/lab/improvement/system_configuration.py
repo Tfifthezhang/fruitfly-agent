@@ -36,7 +36,8 @@ def configuration_surfaces():
     from .evidence_selection.registration import surface as selection_surface
     from .assessment.registration import surface as comparison_surface
     from .grouping.registration import surface as grouping_surface
-    return (surface(), selection_surface(), comparison_surface(), grouping_surface(),
+    from .scheduling.registration import surface as scheduling_surface
+    return (surface(), selection_surface(), comparison_surface(), grouping_surface(), scheduling_surface(),
         ConfigurationSurface('improvement-editor', 'I', 'settings', 'editor', editor_parameters,
                              edit_options=editor_edit_options, restore=restore_editor, default_resource=('fruitfly_agent.lab.improvement.editor.methods.workspace', 'defaults.yaml'),
                              standalone=True, optimization=EditorInstructionTarget.optimization,
@@ -95,6 +96,8 @@ def validate_component_options(name, options, inventory):
     targets['improvement-evidence-selection'] = lambda: MaterialTarget(MaterialSettings.from_parameters(inventory.settings.get('evidence_selection', {})))
     from .grouping.improvement import GroupingTarget
     targets['improvement-grouping'] = lambda: GroupingTarget(inventory.settings.get('grouping', {}))
+    from .scheduling.improvement import SchedulingTarget
+    targets['improvement-scheduling'] = lambda: SchedulingTarget(inventory.settings.get('scheduling', {}))
     from .assessment.improvement import ComparisonTarget
     targets['improvement-comparison'] = lambda: ComparisonTarget(inventory.settings.get('comparison', {}))
     if name not in targets:

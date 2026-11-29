@@ -220,10 +220,25 @@ async def _dispatch(args, workspace, outputs, reporting):
     _capture_configuration(outputs, reporting)
     if args.command == 'group':
         try:
-            settings = roles.profile.component_settings['grouping']['settings']
+            from fruitfly_agent.lab.improvement.grouping.registration import RESEARCH_METHODS
+            grouping = roles.profile.component_settings['grouping']
+            settings = grouping['settings']
+            if settings['method'] in RESEARCH_METHODS and settings['profile_mode'] == 'model':
+                from functools import partial
+                from fruitfly_agent.lab.improvement.grouping.factory import create_profiler
+                from fruitfly_agent.run.improvement.research_runtime import completion_session
+                sessions = partial(completion_session, outputs.root / 'runs' / reporting['run_id'] /
+                                   'roles' / 'grouping', outputs.artifacts)
+                service.group_profiler = create_profiler(roles.configuration('grouping', tools=False), artifacts,
+                    instruction=grouping['instructions']['profile'], settings=settings, identity=roles.identity('grouping'),
+                    sessions=sessions)
+                service.role_identity['group'] = {'model': roles.identity('grouping'),
+                                                'instructions': grouping['instructions'], 'settings': settings}
             return await service.perform_named('group', named, parameters={
                 'grouping': settings, 'position': getattr(args, 'position', 0),
                 'members': getattr(args, 'members', None),
+                'retry_pending': bool(args.retry_unresolved),
+                **({'profile_instructions': grouping['instructions']} if 'instructions' in grouping else {}),
             }, fresh=args.fresh, retry_unresolved=args.retry_unresolved)
         finally:
             await roles.aclose()
@@ -258,14 +273,11 @@ async def _dispatch(args, workspace, outputs, reporting):
         if manifest_path:
             raise ValueError('measured policy requires the measured comparison method')
     role_name = {'organize': 'organizer', 'propose': 'editor', 'assess': 'assessor', 'compare': comparison_role if args.command == 'compare' else None}[args.command]
-    from fruitfly_agent.lab.improvement.evidence_selection.configuration import MaterialSettings
-    from fruitfly_agent.lab.improvement.evidence_selection.methods.focused import FocusedGroupSelector
+    from fruitfly_agent.lab.improvement.evidence_selection import create_evidence_selector
     selector_factory = roles.extensions.bindings().evidence_selector
     group_bundles = [producer for producer in producers if producer['kind'] == 'group']
-    material_settings = MaterialSettings.from_parameters(roles.profile.component_settings.get('evidence_selection', {}))
     service.evidence_selector = (selector_factory(roles.profile.component_settings) if selector_factory else
-        FocusedGroupSelector(material_settings.material_policy, material_settings.optional_categories,
-                             bounded=bool(group_bundles)))
+        create_evidence_selector(roles.profile.component_settings, bounded=bool(group_bundles), read=artifacts.read))
     if args.command in {'organize', 'propose'} and group_bundles:
         if len(group_bundles) != 1 or len(named.batches) != 1:
             raise ValueError('a grouped research invocation accepts exactly one feedback batch')
@@ -281,15 +293,20 @@ async def _dispatch(args, workspace, outputs, reporting):
         outputs.artifacts, config.evidence_settings, parts=part_store)
     try:
         if args.command == 'organize':
-            from fruitfly_agent.lab.improvement.organizer import LayeredOrganizer, OrganizerInstructions
+            from fruitfly_agent.lab.improvement.organizer import create_organizer, organizer_uses_tools
             organizer_config = roles.profile.component_settings.get('organizer', {})
             instructions = organizer_config.get('instructions', {})
-            service.organizer = LayeredOrganizer(roles.configuration('organizer'), artifacts,
-                instructions=OrganizerInstructions(**instructions), settings=config.evidence_settings,
-                runtime_factory=runtime_factory, options=organizer_config.get('settings'))
+            org_settings = organizer_config.get('settings') or {}
+            uses_tools = organizer_uses_tools(org_settings)
+            role_config = roles.configuration('organizer') if uses_tools else roles.configuration('organizer', tools=False)
+            service.organizer = create_organizer(
+                role_config, artifacts,
+                instructions=instructions, settings=config.evidence_settings,
+                runtime_factory=runtime_factory if uses_tools else None, options=org_settings,
+            )
             service.role_identity['organize'] = {'model': roles.identity('organizer'), 'instructions': instructions,
-                'settings': organizer_config.get('settings'), 'evidence': config.evidence_settings,
-                'delegation': runtime_factory.identity if runtime_factory else None}
+                'settings': org_settings, 'evidence': config.evidence_settings,
+                'delegation': runtime_factory.identity if (uses_tools and runtime_factory) else None}
         elif args.command in {'assess', 'compare'}:
             from fruitfly_agent.lab.improvement.assessment.completed import CompletedAssessmentService
             role_config = roles.configuration('assessor')
@@ -312,11 +329,13 @@ async def _dispatch(args, workspace, outputs, reporting):
             full = load_configuration(workspace, args.config, stage=args.command)
             options = full.improvement.component_options
             if not full.improvement.components:
-                options = optimization_grants(roles.profile, roles.catalog)
+                options = optimization_grants(roles.profile, roles.catalog, selection='all_admitted')
             if 'research' in yaml.safe_load(full.path.read_text()):
                 from fruitfly_agent.run.improvement.configuration import ResearchDocument
                 from fruitfly_agent.run.improvement.configuration.resolution import resolve_optimization
                 options = resolve_optimization(ResearchDocument(full.path), roles.profile, roles.catalog)
+            from fruitfly_agent.lab.improvement.editor.factory import validate_proposal_scope
+            validate_proposal_scope(editor_options, tuple(options), options)
             table = optimization_table(roles.profile, roles.catalog, tuple(options), options)
             reporting['configuration']['optimization_table'] = table
             reporting['configuration']['experiment']['improvement']['components'] = list(options)
@@ -473,7 +492,7 @@ def defaults(args, workspace):
     extensions = configured_extensions(path, profile_id=config.runtime.get('profile'))
     catalog = extensions.catalog(builtin_catalog()) if extensions.registrations else builtin_catalog()
     profile = load_system_config(path, catalog=catalog).select(config.runtime.get('profile'))
-    grants = config.improvement.component_options if config.improvement.components else optimization_grants(profile, catalog)
+    grants = config.improvement.component_options if config.improvement.components else optimization_grants(profile, catalog, selection='all_admitted')
     if 'research' in yaml.safe_load(config.path.read_text()):
         from fruitfly_agent.run.improvement.configuration import ResearchDocument
         from fruitfly_agent.run.improvement.configuration.resolution import resolve_optimization

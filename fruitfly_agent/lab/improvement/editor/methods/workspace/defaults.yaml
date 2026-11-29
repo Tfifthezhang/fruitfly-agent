@@ -18,13 +18,21 @@ parameters:
       otherwise JSON {"cue":"situation shape","lesson":"component operation","evidence_ids":["run-id","run-id"],"limitations":"limits
       and confounders"}. A lesson must cite completed runs with different harnesses.
     propose: Inspect the task requirements and supplied execution evidence. Propose a supported
-      change to the granted components, or retain the baseline when evidence is insufficient.
+      falsifiable change to granted components. A known failure motivates a bounded experiment;
+      proven causation and a historical configuration mapping are not prerequisites.
+      Keep unknown applicability explicit. Inspect each failed or abnormal focus case and
+      record why its issue is selected, rejected or deferred. Retain the baseline only
+      with a specific reason; do not equate unproven benefit with absence of a candidate.
     component_context: 'Authorized component descriptions and current values:'
     navigation: |-
       Use list_targets and describe_target to load parameter semantics on demand. Read context/edit-grants.json for this experiment’s scope.
       list_targets returns candidate_files under harness/<component_id>/. Read the actual candidate file, preserve its format and protected values, then write_file to that exact path. details_path describes fields; it is not editable. Never guess candidate paths.
       Read context/extensions/selection.json when present. Full compact summaries describe the distribution; only selected cases grant detailed materials.
       Read context/statistics.json for deterministic distributions and known/unknown denominators.
+      context/material-index.json lists exact file paths. Directory prefixes are not
+      files: use catalog to expand them before search. Start with supplied source cards.
+      Compare a conditional policy against successful boundary cases; a success without
+      the policy refutes universal necessity, not conditional usefulness.
       Use catalog with context/extensions/ to discover organization/index.json and per-issue details.
       Prefer one bounded question and its matched control before a broad search.
       Use context/extensions/ for organizer findings when present. Check their facts, hypotheses, counterevidence and unknowns. Link each change explanation to a supported issue_id when available, and name its scope and exceptions; derived findings are not verified causes.
@@ -41,7 +49,8 @@ parameters:
       Submit JSON with reasons and decision. Each changed component requires component_id,
       explanation, expected_effect, evidence_ids and issue_ids when findings exist. Decision
       contains kind (candidate, retain_baseline or needs_evidence), explanation,
-      baseline_applicability, issues (issue_id, disposition selected/rejected/deferred,
+      baseline_applicability, hypotheses (one per changed component: component_id,
+      trigger, change, prediction, refutation, regression_checks), issues (issue_id, disposition selected/rejected/deferred,
       explanation), and required_materials. Select every issue used by a change reason.
       No changes requires an explicit retain_baseline or needs_evidence explanation;
       needs_evidence requires exact requested material paths. Tool/runtime errors are not

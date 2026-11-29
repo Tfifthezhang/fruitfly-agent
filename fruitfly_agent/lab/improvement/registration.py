@@ -26,15 +26,17 @@ def definition():
         default_enabled=False,
         parameters=(P('editor_profile', 'string', 'Editor model', 'Model catalog profile; empty reuses the active model.', ''),
             P('organizer_profile', 'string', 'Organizer model', 'Model catalog profile; empty reuses executor.', ''),
+            P('grouping_profile', 'string', 'Grouping model', 'Model role for bounded mechanism analysis.', ''),
             P('assessor_profile', 'string', 'Assessment model', 'Model catalog profile; empty reuses the active model.', '')),
         install_order=76, effects=MechanismEffects(uses_provider=True, uses_network=True, writes_files=True,
             cost_notice="Explicit improvement runs call models and execute tasks; registration makes no requests.")),
         _install, visible=False, configurable=False, feature_path=(IMPROVEMENT,), implementation_id='component-workflow-v1', configuration_role='I',
         configuration_surfaces=configuration_surfaces(),
         model_role_parameters={'organizer': ModelRoleRequirement('organizer_profile', 'Organize experiment records for reading.', fallback_role='executor', lazy=True), 'editor': ModelRoleRequirement('editor_profile', 'Generate candidates.', fallback_role='executor', lazy=True),
+            'grouping': ModelRoleRequirement('grouping_profile', 'Extract bounded mechanism evidence for grouping.', fallback_role='executor', lazy=True),
             'assessor': ModelRoleRequirement('assessor_profile', 'Assess candidate evidence.', fallback_role='executor', lazy=True)},
         component_validator=validate_component_options,
-        artifact_slots=frozenset({'improvement-editor', 'improvement-evaluator', 'improvement-organizer', 'improvement-evidence-selection', 'improvement-grouping', 'improvement-comparison'}), prepare_targets=_prepare_targets,
+        artifact_slots=frozenset({'improvement-editor', 'improvement-evaluator', 'improvement-organizer', 'improvement-evidence-selection', 'improvement-grouping', 'improvement-comparison', 'improvement-scheduling'}), prepare_targets=_prepare_targets,
         implementation_path='fruitfly_agent/lab/improvement/registration.py',
         documentation_path='fruitfly_agent/lab/improvement/README.md')
 
@@ -55,7 +57,8 @@ def _prepare_targets(state, context):
     settings = {'editor': {'model_role': 'editor', 'instructions': asdict(editor), 'settings': asdict(state.components[TEXT_TARGET_PREFIX + 'improvement-editor'].settings)},
         'evaluator': {'instructions': asdict(evaluator), 'settings': asdict(state.components[TEXT_TARGET_PREFIX + 'improvement-evaluator'].settings)}}
     organizer = state.components[TEXT_TARGET_PREFIX + 'improvement-organizer'].instructions
-    settings['organizer'] = {'instructions': asdict(organizer)}
+    organizer_settings = getattr(context, 'component_settings', {}).get('organizer', {}).get('settings', {})
+    settings['organizer'] = {'instructions': asdict(organizer), **({'settings': dict(organizer_settings)} if organizer_settings else {})}
     settings['evidence_selection'] = {'settings': asdict(state.components[TEXT_TARGET_PREFIX + 'improvement-evidence-selection'].settings)}
     for role, key in (('organizer', ORGANIZER_CONFIG), ('editor', EDITOR_CONFIG), ('assessor', ASSESSOR_CONFIG)):
         state = state.with_component(key, _lazy_role_config(state.config, context, role))

@@ -28,6 +28,9 @@ match the declared activity grant before invoking a handler.
 | `extensions.py` | Bind extension hooks through the existing runtime contracts |
 | `control.py` | Declare execution controls independently of stage scheduling |
 
+The group handler accepts an optional injected profiler and immutable byte access.
+Existing methods remain offline; model profiling never invokes another stage.
+
 Import and fixed Eval are declared in the shared vocabulary but implemented by
 the outer host/source adapters. They are not extra handlers in this package.
 Execution rejects a missing executor. Measured comparison requires exactly two

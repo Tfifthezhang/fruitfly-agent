@@ -1,0 +1,9 @@
+id: improvement-scheduling
+role: I
+implementation: improvement-scheduling
+parameters:
+  settings:
+    method: parallel_tournament
+    max_parallel_groups: 3
+    cooldown_decay: 0.5
+    min_net_gain: 0.0

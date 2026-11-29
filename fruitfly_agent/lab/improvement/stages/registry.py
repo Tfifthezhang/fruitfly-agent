@@ -30,7 +30,7 @@ def stage_definitions():
                 allowance_fields=('task_seconds',), effects='Task backends and model requests'),
             StageDefinition('import', 'Freeze retained permitted records',
                 frozenset({'source', 'path', 'related_records', 'task_names', 'evidence_paths'})),
-            StageDefinition('group', 'Select one feedback batch', frozenset({'position', 'members'}), ('batches',)),
+            StageDefinition('group', 'Select one feedback batch', frozenset({'position', 'members'}), ('batches',), ('seconds',)),
             StageDefinition('organize', 'Build an attributable reading guide', frozenset({'instruction', 'delegation', 'incremental'}),
                 ('batches',), ('seconds', 'evidence_characters', 'evidence_responses'), 'organizer', 'Model requests'),
             StageDefinition('assess', 'Assess retained execution evidence', frozenset({'delegation'}),
@@ -58,6 +58,9 @@ class StageContext:
     create_services: Callable
     select_evidence: Callable | None = None
     put_text: Callable | None = None
+    read_bytes: Callable | None = None
+    put_bytes: Callable | None = None
+    group_profiler: Any = None
 
 
 def builtin_stage_handlers(context):

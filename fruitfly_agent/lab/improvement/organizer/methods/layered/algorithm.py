@@ -2,6 +2,8 @@
 from dataclasses import asdict
 from typing import Any
 import json
+import asyncio
+import time
 from fruitfly_agent.core.data_model import AgentToolResult, TextBlock
 from fruitfly_agent.core.tool_runtime import AgentTool
 from fruitfly_agent.improvement.contracts.organization import EvidenceView
@@ -12,7 +14,7 @@ from ...workspace import build_workspace
 from ...findings import validate_findings, FINDING_FIELDS, finding_sources
 from ....evidence.session import EvidenceSession
 from ....evidence.packets import reflection_packet
-from .scheduling import schedule
+from .scheduling import schedule, fair_order
 from .extraction import extract
 from ...publication import publish_investigation
 
@@ -24,6 +26,7 @@ class LayeredOrganizer:
         from ...registration import normalize
         options = normalize({'settings': options or {}})['settings']
         self.events_per_unit = options['events_per_unit']
+        self.extraction_policy = options['extraction_policy']
         self.extraction_model_requests = options['extraction_model_requests']
         self.artifacts = artifacts
         self.instructions = instructions or OrganizerInstructions()
@@ -33,29 +36,43 @@ class LayeredOrganizer:
         return await services.operation(self._organize(request, services), stage='organizer')
 
     async def _organize(self, request, services):
+        started = time.monotonic()
+        extraction_deadline = started + services.plan.timeouts.organizer_seconds * (
+            100 - self.session.settings.supply.synthesis_reserve_percent) / 100
         workspace, batch = build_workspace(request, self.artifacts, record=services.record)
         packet = reflection_packet(request, workspace, batch, {'findings': []})
         organized_queue = {}
         selection = next((resource for resource in request.context if resource.path == 'selection.json'), None)
         plan = json.loads(self.artifacts.read(selection.artifact_id)) if selection else {}
         if plan.get('implementation_id') == 'focused-group-material-v1' and plan.get('bounded', True):
-            units = schedule(packet, workspace, self.events_per_unit)
+            units = fair_order(schedule(packet, workspace, self.events_per_unit))
             queue_receipt = self.artifacts.put(canonical_json({'units': units}).encode())
             services.record('organization-unit-queue', artifact_id=queue_receipt, count=len(units))
             paths = {}
             task_inputs = {card['task_id']: card['input'] for card in packet['cards']}
-            extraction_ceiling = min(self.extraction_model_requests, self.session.settings.supply.max_pages)
+            extraction_ceiling = min(self.extraction_model_requests,
+                (self.session.settings.supply.max_pages + self.session.settings.supply.completion_requests) *
+                (100 - self.session.settings.supply.synthesis_reserve_percent) // 100)
             for unit in units:
+                prefix = 'context/executions/' + str(unit['run_id']) + '/grouping/'
+                if (unit['state'] == 'pending' and self.extraction_policy == 'auto'
+                        and prefix + 'context.json' in workspace.paths()):
+                    unit = {**unit, 'state': 'deferred_to_synthesis'}
                 if unit['state'] == 'pending':
-                    if workspace.access.budget['model_requests'] >= extraction_ceiling:
+                    if time.monotonic() >= extraction_deadline:
+                        unit = {**unit, 'state': 'deferred_time'}
+                    elif workspace.access.budget['model_requests'] >= extraction_ceiling:
                         unit = {**unit, 'state': 'deferred_budget'}
                     else:
                         services.check()
                         try:
-                            observations = await extract(self.session, self.instructions.extract, self.instructions.system,
-                                                         unit, workspace, task_inputs[unit['task_id']], services,
-                                                         model_request_ceiling=extraction_ceiling)
+                            async with asyncio.timeout(max(0, extraction_deadline - time.monotonic())):
+                                observations = await extract(self.session, self.instructions.extract, self.instructions.system,
+                                                             unit, workspace, task_inputs[unit['task_id']], services,
+                                                             model_request_ceiling=extraction_ceiling)
                             unit = {**unit, 'state': 'processed', 'observations': observations}
+                        except TimeoutError:
+                            unit = {**unit, 'state': 'deferred_time'}
                         except (ValueError, RuntimeError) as exc:
                             state = ('deferred_budget' if 'evidence_request_budget_exhausted' in str(exc)
                                      else 'unavailable')
@@ -78,7 +95,7 @@ class LayeredOrganizer:
                 for state in sorted({unit['state'] for unit in paths.values()})}
         accepted = None
         source_rows: list[dict[str, Any]] = []
-        def accept(value):
+        def accept(value, *, partial=False):
             nonlocal accepted, source_rows
             raw = value if isinstance(value, str) else canonical_json(value)
             reference = self.artifacts.put(raw.encode())
@@ -86,6 +103,8 @@ class LayeredOrganizer:
             data = json.loads(raw)
             if not isinstance(data, dict) or set(data) != {'schema_version', 'sections', 'findings'} or data.get('schema_version') != 2 or not isinstance(data['sections'], list):
                 raise ValueError('organizer must submit sections and findings arrays')
+            if request.records and not partial and not data['sections']:
+                raise ValueError('nonempty evidence requires a sourced scope or findings section')
             validate_findings(data['findings'])
             source_rows = []
             for index, section in enumerate(data['sections']):
@@ -146,7 +165,7 @@ class LayeredOrganizer:
                     for index, item in enumerate(ctx.args[key]):
                         value = {**ctx.args, 'sections': [], 'findings': [], key: [item]}
                         try:
-                            accept(value)
+                            accept(value, partial=True)
                         except (ValueError, TypeError, KeyError) as exc:
                             errors.append({'path': f'{key}[{index}]', 'error': str(exc)[:4000]})
                 if not errors:

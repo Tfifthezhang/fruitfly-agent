@@ -36,6 +36,11 @@ async def dispatch(args, workspace):
             profile = load_system_config(system_path, catalog=catalog).select(config.runtime.get('profile'))
             from fruitfly_agent.lab.improvement.api import EvidenceSettings, EvidenceDelegation
             definition = context.preview()['definition']
+            if context.stage == 'group':
+                from fruitfly_agent.lab.improvement.grouping.registration import RESEARCH_METHODS
+                settings = profile.component_settings['grouping']['settings']
+                if settings['method'] in RESEARCH_METHODS and settings['profile_mode'] == 'model':
+                    definition.update(model_role='grouping', effects='Bounded model requests for mechanism evidence')
             if context.stage == 'compare':
                 from fruitfly_agent.lab.improvement.assessment.registration import method_and_role
                 method, role = method_and_role(profile.component_settings)

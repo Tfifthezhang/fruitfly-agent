@@ -221,3 +221,12 @@ assurance unknown even when descriptive outcome metrics are available.
 
 See [measured metrics](../../fruitfly_agent/lab/improvement/assessment/methods/measured/README.md)
 and the [selected-task recipe](../../examples/experiments/small-batch/README.md).
+
+## Resolve retained archive roots
+
+`archive.archive_root` resolves direct Eval roots and experiment exports under
+`run/`, preserving nested symlink rejection. Historical Import builds
+deterministic `evidence/digest.json` summaries per trial and records pool-level
+`import_health` eligibility counts while never reconstructing missing verifier/source
+conditions. Lost, empty or binary files cannot be reconstructed from a manifest.
+See the [Grouping recipe](../../examples/experiments/grouping/README.md).

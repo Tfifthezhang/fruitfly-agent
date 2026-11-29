@@ -123,6 +123,11 @@ from fruitfly_agent.lab.context_manager.augmentation.skills.library import built
 assert len(builtin_entries()) == 4
 assert read_default(builtin_catalog(), 'file-memory')[0].role == 'H'
 assert read_default(builtin_catalog(), 'improvement-editor')[0].role == 'I'
+from fruitfly_agent.lab.improvement.grouping.registration import normalize as grouping_parameters
+from fruitfly_agent.lab.improvement.grouping.methods.stage_contrastive import plan_stage_contrastive
+assert grouping_parameters({'settings': {'method': 'text'}})['settings']['batch_size'] == 1
+assert grouping_parameters({'settings': {'method': 'stage_contrastive'}})['instructions']['profile']
+assert Path(sys.modules[plan_stage_contrastive.__module__].__file__).is_relative_to(root)
 assert Path(__import__('fruitfly_agent.lab.context_manager.reduction', fromlist=['']).__file__).is_relative_to(root)
 assert 'experiment.yaml' not in templates
 assert 'experiment.yaml' in workspace_templates(source='task-set', benchmark='terminal-bench-4')

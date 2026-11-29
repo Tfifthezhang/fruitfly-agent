@@ -60,3 +60,148 @@ class GEPAReflectionTests(IsolatedAsyncioTestCase):
         with patch.object(compat, 'signature', side_effect=AssertionError('GEPA dependency loaded')):
             editor = create_editor(AgentLoopConfig(provider=FauxProvider()), MemoryArtifacts(), None)
         self.assertEqual(editor.implementation_id, 'workspace-editor-v1')
+
+    def test_multicomponent_scope_fails_before_optional_dependency_or_model_construction(self):
+        from fruitfly_agent.lab.improvement.editor.factory import validate_proposal_scope
+        with patch.object(compat, 'signature', side_effect=AssertionError('Dependency loaded')):
+            with self.assertRaisesRegex(ValueError, 'exactly the authorized base_prompt'):
+                validate_proposal_scope({'method': 'gepa-reflection'}, ('base_prompt', 'improvement-editor'), {})
+            validate_proposal_scope({'method': 'gepa-reflection'}, ('base_prompt',),
+                {'base_prompt': {'editable_fields': ['parameters.instructions.system']}})
+
+    async def test_funnel_from_digest_and_contrastive_organizer_to_gepa_reflection(self):
+        from fruitfly_agent.core.data_model import AssistantMessage, TextBlock
+        from fruitfly_agent.core.model_stream import AssistantMessageEventStream, StreamDone
+        from fruitfly_agent.improvement.contracts.organization import OrganizationRequest
+        from fruitfly_agent.improvement.execution.facts import ensure_facts
+        from fruitfly_agent.lab.improvement.evidence.digest import DIGEST_PATH
+        from fruitfly_agent.lab.improvement.evidence.indexing import organize_evidence
+        from fruitfly_agent.lab.improvement.grouping.eligibility import attach_group_context
+        from fruitfly_agent.lab.improvement.organizer import ContrastiveOrganizer, OrganizerInstructions
+        from fruitfly_agent.lab.improvement.organizer.registration import normalize as normalize_org
+        from fruitfly_agent.improvement.contracts.research import ResearchBatch
+
+        artifacts = MemoryArtifacts()
+        components = ComponentRegistry((TextComponentAdapter(BasePromptTarget('Verify output.'), 'system-prompt'),))
+        plan = RunPlan('gepa-funnel', version(), ('base_prompt',),
+                       component_options={'base_prompt': {'editable_fields': ['parameters.instructions.system']}})
+        components.configure(plan.component_options)
+        baseline = components.snapshot()
+
+        t_fail = TaskMaterial('t-fail', 'Build extension and run verification')
+        t_pass = TaskMaterial('t-pass', 'Convert CSV to JSON and verify')
+        r_fail = await Runner().execute(plan, t_fail, baseline)
+        r_pass = await Runner().execute(plan, t_pass, baseline)
+        f_trace = '\n'.join([
+            json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': 'c1', 'name': 'write', 'input': json.dumps({'path': '/app/ext.c', 'content': 'int x;'})},
+            ]}}),
+            json.dumps({'message': {'role': 'toolResult', 'toolCallId': 'c1', 'content': [{'type': 'text', 'text': 'wrote'}]}}),
+        ]).encode('utf-8')
+        p_trace = '\n'.join([
+            json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': 'c2', 'name': 'write', 'input': json.dumps({'path': '/app/out.json', 'content': '{}'})},
+            ]}}),
+            json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': 'c3', 'name': 'bash', 'input': json.dumps({'command': 'python3 -c "import json; json.load(open(\'/app/out.json\'))"'})},
+            ]}}),
+        ]).encode('utf-8')
+        from dataclasses import replace as dc_replace
+        r_fail = organize_evidence(t_fail, ensure_facts(dc_replace(r_fail, run_id='run-fail', artifacts=(
+            Resource('agent/0/reading-trajectory.jsonl', artifacts.put(f_trace), 'application/x-ndjson', 'trajectory'),
+        )), artifacts), artifacts)
+        r_pass = organize_evidence(t_pass, ensure_facts(dc_replace(r_pass, run_id='run-pass', artifacts=(
+            Resource('agent/0/reading-trajectory.jsonl', artifacts.put(p_trace), 'application/x-ndjson', 'trajectory'),
+        )), artifacts), artifacts)
+        # Attach grouping/context.json just as stage_contrastive compose() does.
+        batch = ResearchBatch((t_fail, t_pass), (r_fail, r_pass), ())
+        batch = attach_group_context(batch, {
+            'quality': {'members': 2, 'failure_evidence': 1, 'normal_anchors': 1},
+            'members': [{'task_id': t_fail.task_id, 'run_ids': [r_fail.run_id]},
+                        {'task_id': t_pass.task_id, 'run_ids': [r_pass.run_id]}],
+            'parent': {'assurance': 'unknown'},
+            'stage': 'mod_verification',
+            'evidence_purpose': 'complete_contrast',
+            'anchor_missing': False,
+            'anchor_reused': False,
+            'members_detail': [
+                {'run_id': r_fail.run_id, 'role': 'failure', 'primary_stage': 'mod_verification'},
+                {'run_id': r_pass.run_id, 'role': 'success_anchor', 'primary_stage': 'mod_verification'},
+            ],
+        }, artifacts.put)
+
+        # Verify persisted evidence/digest.json exists on both records.
+        self.assertTrue(all(any(a.path == DIGEST_PATH for a in r.artifacts) for r in batch.records))
+
+        # Step 1: ContrastiveOrganizer produces unified reflection-packet.json (v2).
+        org_provider = FauxProvider()
+        def org_reply(view, signal=None):
+            dossier = json.loads(view.messages[-1].content.split('Contrastive batch dossier JSON:\n', 1)[1])
+            cmap = {row['role']: {'path': row['path'], 'citation_id': row['citation_id']} for row in dossier['citation_map']}
+            guide = {
+                'schema_version': 2,
+                'sections': [{'title': 'mod_verification fork', 'summary': 'Anchor verified after write.', 'sources': [cmap['dossier']]}],
+                'findings': [{
+                    'issue_id': 'F1-verify-after-write',
+                    'signal': 'Failure stopped after write while anchor verified output.',
+                    'facts': [{'text': 'Failure wrote ext.c without verify.', 'sources': [cmap['failure']]}],
+                    'hypotheses': ['Require post-edit verification.'],
+                    'counterevidence': ['Anchor ran verification script after write.'],
+                    'unknowns': [],
+                    'run_ids': [r_fail.run_id],
+                    'control_ids': [r_pass.run_id],
+                    'status': 'ready_for_proposal',
+                }],
+            }
+            async def evs():
+                yield StreamDone(AssistantMessage([TextBlock(json.dumps(guide))], stop_reason='stop'))
+            return AssistantMessageEventStream(evs())
+
+        org_provider.script.append(org_reply)
+        org_cfg = normalize_org({'settings': {'method': 'contrastive'}})
+        org = ContrastiveOrganizer(AgentLoopConfig(org_provider), artifacts,
+                                   instructions=OrganizerInstructions(**org_cfg['instructions']),
+                                   options=org_cfg['settings'])
+        async with StageServices(plan) as services:
+            view = await org.organize(OrganizationRequest(batch.tasks, batch.records), services)
+
+        packet_res = next(r for r in view.resources if r.path == 'organization/reflection-packet.json')
+        packet_data = json.loads(artifacts.read(packet_res.artifact_id))
+        self.assertEqual(packet_data['packet_version'], 2)
+        self.assertEqual(packet_data['group_context']['stage'], 'mod_verification')
+
+        # Step 2: GEPAReflectionEditor seamlessly consumes the ContrastiveOrganizer packet.
+        captured_examples = []
+        gepa_provider = FauxProvider()
+        gepa_provider.respond_text('Always verify edited files before finishing.')
+        gepa_provider.respond_text(json.dumps({
+            'reasons': [{'component_id': 'base_prompt', 'explanation': 'Add post-write verification.',
+                         'expected_effect': 'Prevent unverified edits.', 'evidence_ids': [r_fail.run_id]}],
+            'decision': {'kind': 'candidate', 'explanation': 'Post-write verification rule.',
+                         'baseline_applicability': 'Compared against anchor.'},
+        }))
+
+        def fake_render(adapter, instruction, examples, template):
+            captured_examples.extend(examples)
+            return canonical_json({'instruction': instruction, 'examples': examples})
+
+        with patch.object(compat, 'signature', return_value=FixtureSignature), \
+             patch.object(compat, 'render', side_effect=fake_render), \
+             patch.object(compat, 'parse', side_effect=lambda _a, raw: raw):
+            editor = create_editor(AgentLoopConfig(provider=gepa_provider), artifacts, components,
+                                   options={'method': 'gepa-reflection'})
+            async with StageServices(plan) as services:
+                candidate = await editor.edit(
+                    'propose',
+                    ResearchProposalRequest(plan, batch.tasks, baseline, batch.records, (packet_res,)),
+                    services,
+                )
+        self.assertEqual(candidate.changed_ids, ('base_prompt',))
+        self.assertEqual(len(captured_examples), 2)
+        for ex in captured_examples:
+            self.assertIn('contrastive_slice', ex['Generated Outputs'])
+            self.assertEqual(ex['Feedback']['group_stage'], 'mod_verification')
+            self.assertIn('group_role', ex['Feedback'])
+            self.assertIn('execution_digest', ex['Feedback'])
+            self.assertEqual(set(ex['Feedback']['execution_digest']['harness_signals']),
+                             {'prompt_discipline', 'tool_friction', 'context_pressure', 'delegation_signals', 'termination_budget'})

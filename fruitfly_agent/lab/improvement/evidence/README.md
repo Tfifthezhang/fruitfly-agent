@@ -12,9 +12,12 @@ share the same granted evidence service.
 | Event directory | Source spans, event kinds, timestamps and reported durations/status |
 | Originals | Complete messages, commands, outputs, files and execution facts |
 
-`organize_evidence` derives immutable `evidence/overview.json` and
-`evidence/events.json` resources after collection. They are rebuildable views;
-originals remain authoritative. Incomplete or unindexed sources are explicit.
+`organize_evidence` derives immutable `evidence/overview.json`,
+`evidence/events.json`, `evidence/digest.json` (5-dimension Harness component
+signals and raw artifact locators for the progressive evidence funnel),
+`evidence/coverage.json`, and `evidence/sources.json` after collection. They
+are rebuildable views; originals remain authoritative. Incomplete or unindexed
+sources are explicit.
 A successful tool status does not establish success of every command it contains.
 
 | Operation | Behavior |
@@ -273,3 +276,26 @@ Use `catalog(kind="executions", run_id="<exact-run-id>")` to locate a complete
 execution record and its observations without paging the observations extension.
 Read its summary path for citations. Organizer `context/material-scope.json`
 provides compact authorization counts and the full selection receipt reference.
+
+## Decode complete event units
+
+`read_source_unit(record, event, read)` resolves a granted event into an immutable
+`SourceUnit`. It reads the complete argument/result body when the event declares
+one, or decodes the inline projected message. Citation coordinates continue to
+address the retained resource, never its original-source locator. Missing grants,
+changed bytes, invalid ranges and truncated inline content fail explicitly. The
+semantic text excludes projected provenance wrappers. This reader performs no
+mechanism inference or model request.
+
+Offline checks: `tests.lab.test_evidence_source_units`.
+
+Grouping eligibility, 4-stage contrastive batching, and context attachment belong to
+[Grouping](../grouping/README.md). Evidence continues to own exact granted body
+decoding and deterministic 5-dimension `digest.json` summaries; it does not infer
+task correctness.
+
+Initial role messages remain single JSON objects. `initial_evidence` contains
+bounded source pages returned by the ordinary reader, including citation IDs,
+source intervals and charged supply. `context/material-index.json` provides exact
+file navigation; it is not a reading receipt. Organizer extraction reserves the
+configured `supply.synthesis_reserve_percent` for parent synthesis cumulatively.

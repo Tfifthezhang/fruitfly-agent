@@ -90,7 +90,7 @@ def load_configuration(workspace, path=None, *, overrides=None, material_only=Fa
         raw[section] = {**raw.get(section, {}), **values}
         sources.update({section + '.' + name: 'command line' for name in values})
     runtime = mapping(raw.get('runtime', {}), {'config', 'profile'}, 'runtime')
-    models = mapping(raw.get('models', {}), {'executor', 'editor', 'assessor', 'organizer'}, 'models')
+    models = mapping(raw.get('models', {}), {'executor', 'editor', 'assessor', 'organizer', 'grouping'}, 'models')
     if any(not isinstance(v, str) or not v.strip() for v in (*runtime.values(), *models.values())):
         raise ValueError('runtime and model selections must be nonempty strings')
     task = raw.get('task', {})

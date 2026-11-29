@@ -101,6 +101,10 @@ Supply one imported or executed batch to `stages.group.inputs.batches`. The
 [grouping component](../lab/improvement/grouping/README.md) selects a position
 from the frozen pool. Give the group a `publish_as` alias and supply that alias
 in the Organizer or Proposer batch slot. Each invocation performs one stage.
+See the [composition recipe](../../examples/experiments/grouping/README.md) for
+random and similarity controls, explicit Flash profiling, profile reuse and
+weak-group coverage and disjoint research plan positions. Group settings belong to the grouping I component; the
+evidence selector preserves the selected members.
 
 ### Compare planned attempts offline
 
@@ -116,3 +120,9 @@ The run report includes elapsed wall time. When role receipts are available,
 it reports observed calls, completed responses and reported token subtotals.
 Totals cover the receipts collected for that invocation. Billed cost remains
 unknown.
+
+Group analysis publishes separate coverage, missing-material and checkpoint
+receipts. Reusing a checkpoint does not repeat pending requests without explicit
+retry. A completed invocation may still have unavailable content (CLI exit 3).
+See [Grouping recovery](../lab/improvement/grouping/README.md#stage-execution-and-context-handoff)
+for exact artifact grants and limits.

@@ -21,4 +21,8 @@ def validate_decision(value, candidate, findings):
         raise ValueError('decision must select every issue supporting a component change')
     if decision.kind != 'candidate' and selected:
         raise ValueError('a decision without changes cannot select an issue for editing')
+    described = {h['component_id'] for h in decision.hypotheses}
+    if decision.hypotheses and (described != set(candidate.changed_ids)
+            or len(described) != len(decision.hypotheses)):
+        raise ValueError('hypotheses must cover each changed component exactly once')
     return decision

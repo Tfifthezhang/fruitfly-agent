@@ -10,26 +10,10 @@ from ....evidence import EvidenceWorkspace
 from ....evidence.access import EvidenceUnavailable
 from ...instructions import EditorInstructions
 from ...configuration import EditorSettings
+from ....evidence.completion import model_completion
 from ....evidence.session import EvidenceSession
 from ...submission import submission
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
-
-
-def model_completion(config):
-    """One tool-free request for non-Agent generators; the caller owns accounting."""
-    async def complete(system, prompt, *, signal, on_response=None):
-        stream = config.provider(ProviderView(system, [UserMessage(content=prompt)], [],
-            config.model, config.max_tokens), signal=signal)
-        try:
-            result = await stream.result()
-        finally:
-            await stream.aclose()
-        if on_response is not None:
-            on_response(result)
-        if result.stop_reason != 'stop' or result.tool_calls:
-            raise ValueError('generator model completion did not finish')
-        return result.text
-    return complete
 
 
 class AgentEditor:

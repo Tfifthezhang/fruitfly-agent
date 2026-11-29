@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from fruitfly_agent.lab.catalog import builtin_catalog, load_system_config, configuration_inventory
+from fruitfly_agent.lab.catalog import builtin_catalog, load_system_config, configuration_inventory, component_profile
 from fruitfly_agent.providers.registry import load_model_specs
 from fruitfly_agent.lab.catalog import role_alias
 
@@ -19,6 +19,7 @@ def inspect_configuration(path, *, profile_id=None, catalog=None):
             raise ValueError('select one executor model catalog profile')
         executor = next(iter(models))
     roles = catalog.resolve_model_roles(profile.mechanisms, profile.resolved_model_roles(executor))
+    bindings = component_profile(profile, catalog).model_roles
     for alias in roles.values():
         if alias not in models:
             raise ValueError('unknown model catalog profile: ' + alias)
@@ -32,7 +33,7 @@ def inspect_configuration(path, *, profile_id=None, catalog=None):
                 'fallback_role': requirement.fallback_role, 'lazy': requirement.lazy})
     artifact_root = path.parent / 'artifacts' if path.parent.name == '.fruitfly' else path.parent / '.fruitfly/artifacts'
     return {'configuration': str(path), 'profile': profile.profile_id,
-            'models': {role: {'alias': alias, 'binding': profile.model_roles.get(role, alias), 'model': models[alias].model,
+            'models': {role: {'alias': alias, 'binding': bindings.get(role, alias), 'model': models[alias].model,
                 'sdk': models[alias].provider.sdk, 'protocol': models[alias].provider.protocol,
                 'service': models[alias].service,
                 'parameters': dict(models[alias].parameters), 'transport': dict(models[alias].transport)}

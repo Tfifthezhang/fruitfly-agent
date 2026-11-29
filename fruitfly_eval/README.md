@@ -241,6 +241,12 @@ included. Original reports and scores remain unchanged when organizing history.
 Organization cannot recover files that were never archived. An active or
 unconfirmed-retirement record is rejected. Partial evidence is a successful
 organization result with explicit gaps; per-trial organization errors return 1.
+Captured files explicitly named in capture-policy `extra_paths` are retained as
+material bytes during collection. Other captured files remain external unless
+supplemented by exact identity. This supports task-specific evidence sets without
+importing dependency trees. Retained native manifests, installation and host-runtime
+receipts provide execution identity when they describe one normalized configuration.
+Missing historical identity remains unknown; report labels cannot replace it.
 
 [Capture settings and limits](harbor/README.md#capture-task-evidence) own remote
 collection. [Improvement evidence](../fruitfly_agent/lab/improvement/evidence/README.md)

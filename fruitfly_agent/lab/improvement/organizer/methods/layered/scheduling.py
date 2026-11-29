@@ -28,6 +28,16 @@ def schedule(packet, workspace, events_per_unit):
     return units
 
 
+def fair_order(units):
+    """One unit per member before any member consumes its second unit."""
+    from collections import OrderedDict
+    queues: OrderedDict[tuple, list] = OrderedDict()
+    for unit in units:
+        queues.setdefault((unit['task_id'], unit['run_id']), []).append(unit)
+    return [queue[index] for index in range(max((len(q) for q in queues.values()), default=0))
+            for queue in queues.values() if index < len(queue)]
+
+
 def _unit(task_id, run_id, index, event_ids, previous_event, state):
     fields = {'task_id': task_id, 'run_id': run_id, 'event_index': index,
               'event_ids': event_ids, 'previous_event': previous_event, 'state': state}

@@ -3,6 +3,7 @@ role: I
 implementation: improvement-organizer
 parameters:
   settings:
+    extraction_policy: auto
     events_per_unit: 24
     extraction_model_requests: 24
   instructions:

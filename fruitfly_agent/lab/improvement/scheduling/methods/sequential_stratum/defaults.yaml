@@ -1,0 +1,9 @@
+id: improvement-scheduling
+role: I
+implementation: improvement-scheduling
+parameters:
+  settings:
+    method: sequential_stratum
+    cooldown_decay: 0.5
+    exploration_bonus: 1.5
+    min_net_gain: 0.0

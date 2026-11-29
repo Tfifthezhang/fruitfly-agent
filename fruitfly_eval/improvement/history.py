@@ -6,6 +6,7 @@ from fruitfly_agent.improvement.contracts.research import ResearchBatch
 from fruitfly_agent.improvement.contracts.tasks import TaskMaterial, Resource
 from fruitfly_agent.improvement.contracts.execution import ExecutionRecord
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
+from fruitfly_agent.lab.improvement.evidence.digest import build_import_health
 from fruitfly_agent.lab.improvement.evidence.indexing import organize_evidence
 from .evidence import collect, answer_evidence, trial_directories, safe_path
 from .facts import attach_benchmark_facts
@@ -15,13 +16,8 @@ from fruitfly_eval.results import trial_outcome, public_trial_outcome
 def import_history(run, artifacts, *, task_names=(), related_records=None, evidence_paths=None):
     from fruitfly_agent.improvement.contracts.observations import BatchManifest, PlannedAttempt
     from .observations import official_observation
-    root = Path(run).resolve(strict=True)
-    # Experiment exports place the completed Eval directory under run/.
-    nested = root / 'run'
-    if not (root / 'artifacts/harbor').is_dir() and (nested / 'artifacts/harbor').is_dir():
-        if not safe_path(nested, root):
-            raise ValueError('nested Eval evidence must not traverse symlinks')
-        root = nested
+    from .archive import archive_root
+    root = archive_root(run)
     configurations = []
     for base in (root, root.parent, *((Path(related_records).resolve(),) if related_records else ())):
         for relative in ('report.json', 'request.json', 'config/default-config.yaml', 'config/models.yaml',
@@ -155,6 +151,13 @@ def import_history(run, artifacts, *, task_names=(), related_records=None, evide
         raise ValueError('requested historical task records are unavailable')
     observations.append({'name': 'historical_configuration', 'sources': configurations,
         'scope': 'Retained declarations and receipts; unknown state is not inferred.'})
+    health = build_import_health(tasks.values(), records, observations, artifacts.read)
+    observations.append({
+        'name': 'import_health',
+        'artifact_id': artifacts.put(canonical_json(health).encode()),
+        'scope': 'Pool-level funnel health summary derived deterministically at import.',
+        'summary': {k: v for k, v in health.items() if k != 'low_signal_runs'},
+    })
     declared = declared_attempts is not None and attributed
     observations.append(BatchManifest(tuple(planned), origins=tuple(origins.items()),
         selection_reason=('Retained selected preparation and controller-attributed original attempts.' if declared else

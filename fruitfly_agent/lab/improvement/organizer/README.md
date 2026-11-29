@@ -18,7 +18,8 @@ visible. A source citation is not a certificate that a downstream editor read it
 | `instructions.py`, `registration.py` | Owner-validated I instructions and Catalog configuration |
 | `improvement.py` | Construct isolated authorized organizer candidates |
 | `workspace.py` | Batch/task navigation over immutable references |
-| [Layered method](methods/layered/README.md) | Concrete model role and default instructions |
+| [Layered method](methods/layered/README.md) | Multi-turn reading method for large raw batches |
+| [Contrastive method](methods/contrastive/README.md) | Single-shot Contrastive Fork Card extractor for small grouped batches |
 
 System `models.roles.organizer` selects the model or inherits executor. The
 `improvement-organizer` I component exposes `instructions.system` and
@@ -113,6 +114,10 @@ observations. The synthesis Agent can consult the unit index and retrieve
 granted source spans. Deferred, missing and unavailable units remain visible.
 The backend-neutral reflection packet records task and execution identities,
 exact references, source-declared observations and the synthesized findings.
+Extraction visits units round-robin by execution. A long trajectory cannot consume
+every extraction request before another member receives its first unit.
+Mechanism-group packets preserve independently source-checked local observations
+and original witness text for both proposal backends.
 
 Set `parameters.settings.extraction_model_requests` to bound all local extraction
 requests for one grouped invocation, including retries and follow-up reads.
@@ -126,3 +131,26 @@ compact material scope. Use execution navigation with `compact=true`; use an
 exact `run_id` for a complete observation row. Read the linked summary for a
 citation. The model instructions converge after the first bounded investigation
 round and preserve unresolved questions as `needs_evidence`.
+
+Grouped inputs supply only the selected batch. The mechanism material policy retains sourced facts, member-owned signals and explicit gaps. Group plan scores and template recommendations are audit data, not semantic task facts.
+
+## Reserve synthesis capacity
+
+`extraction_policy: auto` defers broad event-unit extraction when member-owned
+`grouping/context.json` is available. Synthesis then investigates the supplied
+mechanism witnesses and gaps on demand. `all` explicitly requests unit extraction;
+`extraction_model_requests: 0` disables it. Deferred units remain in the coverage
+receipt and never imply that their source was read.
+
+Shared evidence `supply.synthesis_reserve_percent` (default 50) reserves cumulative
+characters, response pages, model requests and invocation time for synthesis.
+Successive extraction units share the same consumed budget; a new unit does not
+renew its allowance. Time-limited units become `deferred_time`. The parent must
+submit a sourced partial guide and explicit gaps. A nonempty execution batch cannot
+submit both an empty guide and empty findings. Draft checks validate individual
+findings independently before validating the whole guide.
+
+The initial message supplies a bounded selection of overview/statistics and case
+summaries through the ordinary source reader. Their citations and supply costs
+are real. `context/material-index.json` lists exact authorized file paths; it does
+not establish reading. Original witnesses still require explicit reads.

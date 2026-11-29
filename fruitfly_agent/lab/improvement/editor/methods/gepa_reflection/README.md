@@ -21,9 +21,15 @@ output and feedback into the GEPA example structure without fetching
 outside the batch. The rendered input, parsed draft and raw responses are
 retained as research artifacts. Research CLI invocations also retain the
 tool-free editor transcript through the shared Session storage.
+Mechanism-group packets contain source-bound local observations and original
+witness text. The adapter recomputes these facts from the granted records and
+rejects changed or omitted packet facts. Workspace Editor can read the same
+immutable resources. Local judgments do not establish causal efficacy.
 
 The editor makes one tool-free proposal completion. A changed draft receives
 one tool-free attribution completion before normal candidate validation.
 Both calls use `models.roles.editor`. The editor checks input space after
 rendering and reserves output tokens. Missing, inconsistent or oversized
 packets fail explicitly. Offline checks use `tests.lab.test_gepa_reflection`.
+
+Member-owned mechanism signals travel through the same evidence renderer as the workspace editor. Reflection packet membership and rendered evidence must match the supplied group exactly; optimizer scores are not extra proposal feedback.
