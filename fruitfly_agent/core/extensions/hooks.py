@@ -114,6 +114,8 @@ class BeforeCompactionEvent:
     mechanism_id: str
     metadata: dict[str, Any]
     cancel: bool = False
+    outcome: str = "proposed"
+    commit_elapsed_seconds: float | None = None
 
 
 @dataclass

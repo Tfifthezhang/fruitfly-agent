@@ -34,4 +34,4 @@ composition merges base and terminal descriptions with terminal-first precedence
 its default help and completion use that effective view. Explicit custom help
 handlers retain their normal priority. `HELP_TEXT` is the generated reference of built-in router entries,
 including frontend-dependent placeholders; live help omits unavailable
-placeholders. `/quit` parsing and description share the declared `/exit` alias.
+placeholders. The built-in chat exit command is `/exit`.

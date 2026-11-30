@@ -56,6 +56,7 @@ class InlineTerminalDisplay:
         self._pending_output = ""
         self._assistant_preview = ""
         self._activity = ""
+        self._environment_status = ""
         self._input = ""
         self._cursor = 0
         self._choices: tuple[str, ...] = ()
@@ -223,6 +224,23 @@ class InlineTerminalDisplay:
                 self._render_live_locked()
             self.output.flush()
 
+    def set_history_view(self, enabled: bool) -> None:
+        """Switch viewport ownership while keeping the active input buffer."""
+        with self._lock:
+            if self.fullscreen == enabled:
+                return
+            active = self._active
+            self.suspend()
+            self.fullscreen = enabled
+            self.screen = TerminalScreen(self.output, fullscreen=enabled)
+            self._mouse_requested = enabled
+            self._copy_lines = None
+            self._rendered_rows = ()
+            self._live_rows = 0
+            self.transcript = DisplayTranscript(self.transcript.wrap)
+            if active:
+                self.activate()
+
     def activate(self) -> None:
         with self._lock:
             if self._active:
@@ -289,6 +307,16 @@ class InlineTerminalDisplay:
         with self._lock:
             sanitized = _sanitize_output(text).replace("\r", " ").replace("\n", " ")
             self._activity = sanitized.strip()
+            if self._active:
+                self._measure_locked()
+                self._erase_live_locked()
+                self._commit_ready_output_locked()
+                self._render_live_locked()
+                self.output.flush()
+
+    def set_environment_status(self, text: str) -> None:
+        with self._lock:
+            self._environment_status = _sanitize_output(text).replace("\n", " ").replace("\r", " ")
             if self._active:
                 self._measure_locked()
                 self._erase_live_locked()
@@ -432,8 +460,9 @@ class InlineTerminalDisplay:
             else []
         )
         activity_lines = (
-            [truncate_cells(self._activity, max(4, self._columns - 1))]
-            if self._activity
+            [truncate_cells(label, max(4, self._columns - 1))
+             for label in (self._activity, self._environment_status) if label]
+            if self._activity or self._environment_status
             else []
         )
         completion_limit = min(5, max(1, self._rows - len(activity_lines) - input_padding - view_footer - 2))

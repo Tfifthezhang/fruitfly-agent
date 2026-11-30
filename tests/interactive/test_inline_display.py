@@ -12,6 +12,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class LineEditorUnitTest(unittest.TestCase):
+    def test_history_view_keeps_editable_input_during_scrolling_and_close(self):
+        output = TtyStringIO()
+        display = InlineTerminalDisplay(output, rows=9, columns=60)
+        display.activate()
+        display.set_input('unsent draft', 5)
+        display.set_history_view(True)
+        self.assertTrue(display.fullscreen)
+        display.write('\n'.join(f'History line {index}' for index in range(30)) + '\n')
+        self.assertTrue(display.scroll_history(b'\x1b[5~'))
+        self.assertIn('unsent draft', output.getvalue())
+        display.set_history_view(False)
+        self.assertFalse(display.fullscreen)
+        self.assertIn('\x1b[?1049l', output.getvalue())
+        self.assertIn('unsent draft', output.getvalue().split('\x1b[?1049l')[-1])
+
     def test_permission_choices_move_highlight_without_committing_menu_to_history(self) -> None:
         for no_color in (False, True):
             with self.subTest(no_color=no_color), patch.dict(

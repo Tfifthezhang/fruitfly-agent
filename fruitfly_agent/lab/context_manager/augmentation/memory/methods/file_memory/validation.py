@@ -52,7 +52,7 @@ def validate_memories(entries):
     return deepcopy(entries)
 
 
-def apply_changes(entries, changes, *, evidence, observed_at):
+def apply_changes(entries, changes, *, evidence, observed_at, scope='project'):
     """Preserve omitted entries; additions must cite the exact supplied evidence."""
     current = {e['id']: e for e in validate_memories(entries)}
     if not isinstance(changes, list) or len(changes) > 128:
@@ -69,8 +69,10 @@ def apply_changes(entries, changes, *, evidence, observed_at):
             key = change['id']
             entry = {**current[key], 'status': 'withdrawn'}
         else:
-            if set(change) != {'operation', 'entry', 'evidence_ids'}:
+            if not set(change) <= {'operation', 'entry', 'evidence_ids', 'promote'} or not {'operation', 'entry', 'evidence_ids'} <= set(change):
                 raise ValueError('invalid memory change fields')
+            if 'promote' in change and type(change['promote']) is not bool:
+                raise ValueError('invalid memory promote flag')
             citations = change['evidence_ids']
             if (not isinstance(citations, list) or not citations or any(not isinstance(v, str) or v not in known for v in citations)
                     or len(set(citations)) != len(citations)):
@@ -92,7 +94,7 @@ def apply_changes(entries, changes, *, evidence, observed_at):
             source = known[citations[0]]
             if any(known[c].session_id != source.session_id for c in citations):
                 raise ValueError('one memory update must cite one session')
-            entry = {**value, 'id': key, 'scope': current[key]['scope'] if operation == 'update' else 'user', 'status': 'active',
+            entry = {**value, 'id': key, 'scope': current[key]['scope'] if operation == 'update' else scope, 'status': 'active',
                 'provenance': {'session_id': source.session_id,
                     'message_ids': [known[c].message_id for c in citations], 'basis': 'inferred'},
                 'observed_at': observed_at}
@@ -101,3 +103,21 @@ def apply_changes(entries, changes, *, evidence, observed_at):
         touched.add(key)
         current[key] = entry
     return validate_memories([current[k] for k in sorted(current)])
+
+
+_PROJECT_ONLY_MARKERS = ('/Users/', '/home/', '/mnt/', 'C:\\', '.py', '.ts', '.js', 'pytest', 'unittest')
+
+
+def is_promotable_entry(entry: dict) -> bool:
+    """Return whether a project memory note is safe to queue for global promotion."""
+    if not isinstance(entry, dict) or entry.get('status') != 'active' or entry.get('scope') != 'project':
+        return False
+    kind = entry.get('kind')
+    if kind == 'project':
+        return False
+    if kind == 'profile':
+        return True
+    if kind not in {'preference', 'feedback', 'reference'}:
+        return False
+    text = f"{entry.get('subject', '')}\n{entry.get('applicability', '')}\n{entry.get('body', '')}"
+    return not any(marker in text for marker in _PROJECT_ONLY_MARKERS)

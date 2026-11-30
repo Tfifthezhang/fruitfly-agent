@@ -24,11 +24,13 @@ from .model_catalog import order_model_catalog
 class RunModelSetup:
     def __init__(self, *, config_path: Path, current_profile, stage_profile,
                  workspace: Path, environment: dict[str, str], credentials: CredentialDraft | None = None,
-                 registry: ProviderRegistry | None = None, connection_service=None) -> None:
+                 registry: ProviderRegistry | None = None, connection_service=None,
+                 writable_catalog_root: Path | None = None) -> None:
         self.config_path = config_path
         self.current_profile = current_profile
         self.stage_profile = stage_profile
         self.workspace = workspace.resolve()
+        self.writable_catalog_root = writable_catalog_root or self.workspace
         self.environment = environment
         self.entries: dict[Path, dict[str, dict]] = {}
         self.credentials = credentials or CredentialDraft(self.workspace, environment)
@@ -36,7 +38,7 @@ class RunModelSetup:
         from fruitfly_agent.providers.connections.service import ConnectionService
         from .connections import ModelConnectionDraft, RunModelConnections
         draft = ModelConnectionDraft(
-            config_path=self.config_path, workspace=self.workspace, environment=self.environment,
+            config_path=self.config_path, workspace=self.writable_catalog_root, environment=self.environment,
             entries=self.entries, current_profile=self.current_profile, stage_profile=self.stage_profile,
             models=self.models, capture=self.capture, validate=self.registry.validate,
             select_store=self.select_credential_store,
@@ -122,7 +124,7 @@ class RunModelSetup:
         self.registry.validate(ModelSpec.from_dict(name, entry))
         profile = self.current_profile()
         path = model_catalog_path(profile, self.config_path)
-        if not path.is_relative_to(self.workspace):
+        if not path.is_relative_to(self.writable_catalog_root):
             raise ValueError("Model catalog is outside this workspace; configure a workspace-local catalog first")
         if name in self.models(profile):
             raise ValueError("Model label already exists; choose a different label")

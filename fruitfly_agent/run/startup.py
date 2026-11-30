@@ -7,8 +7,9 @@ from fruitfly_agent.lab.catalog import LabCatalog, ExecutionEnvironmentDescripti
 
 
 def describe_startup(snapshot: ConfigurationSnapshot, *, catalog: LabCatalog,
-                     workspace: Path, resume: bool, session: str | None) -> StartupSnapshot:
+                     workspace: Path, resume: bool, session: str | None, configuration_path: str = "") -> StartupSnapshot:
     environments: list[str] = []
+    remote_execution = False
     for mechanism in snapshot.mechanisms:
         if not mechanism.enabled or mechanism.family != 'environment':
             continue
@@ -26,8 +27,9 @@ def describe_startup(snapshot: ConfigurationSnapshot, *, catalog: LabCatalog,
             raise TypeError('execution_description must return the public Lab view')
         environments.append(' · '.join(part for part in
             (value.label, value.server, value.working_directory) if part))
+        remote_execution = bool(value.server)
     return StartupSnapshot(snapshot.model_profile or 'Select a model',
         '; '.join(environments) or 'No execution environment selected',
         ('Resume · ' + (session or 'Latest non-empty session')) if resume else
             ('New session · ' + session if session else 'New session'),
-        snapshot.ready, snapshot.warnings)
+        snapshot.ready, snapshot.warnings, configuration_path, remote_execution=remote_execution)

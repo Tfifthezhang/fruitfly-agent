@@ -1,5 +1,6 @@
 """Offline SFTP mapping and local subprocess-backed SSH command channels."""
 import os
+import posixpath
 import shlex
 import subprocess
 import sys
@@ -11,9 +12,22 @@ class SftpFixture:
     def __init__(self, root):
         self.root = root
         self.closed = False
+        self.timeout = None
+
+    def get_channel(self):
+        return self
+
+    def gettimeout(self):
+        return self.timeout
+
+    def settimeout(self, value):
+        self.timeout = value
 
     def path(self, path):
         return self.root / path.lstrip('/')
+
+    def normalize(self, path):
+        return posixpath.normpath(posixpath.join('/', path))
 
     def stat(self, path):
         return SimpleNamespace(**self.attrs(self.path(path).stat()))

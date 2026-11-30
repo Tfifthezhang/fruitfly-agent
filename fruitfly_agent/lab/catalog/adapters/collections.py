@@ -7,9 +7,9 @@ from fruitfly_agent.lab.catalog.adapters.parameters import ParameterTarget
 from fruitfly_agent.improvement.contracts.versions import StateSnapshot, SnapshotFile, canonical_json
 
 
-def parse_documents(text):
+def parse_documents(text, *, max_bytes=16_000_000):
     """Reject duplicate keys and bound allocation before parsing retained content."""
-    if not isinstance(text, str) or len(text.encode('utf-8')) > 2_000_000:
+    if not isinstance(text, str) or len(text.encode('utf-8')) > max_bytes:
         raise ValueError('document collection exceeds its byte budget')
     def unique(pairs):
         result = {}
@@ -22,6 +22,18 @@ def parse_documents(text):
     if not isinstance(value, list) or len(value) > 128:
         raise ValueError('document collection requires at most 128 entries')
     return value
+
+
+def merge_personal_documents(entries, personal):
+    if not personal:
+        return entries
+    combined = {entry['id']: entry for entry in entries}
+    for entry in parse_documents(personal):
+        prior = combined.get(entry['id'])
+        if prior is not None and prior != entry:
+            raise ValueError('personal and project document identity conflicts: ' + entry['id'])
+        combined[entry['id']] = entry
+    return [combined[key] for key in sorted(combined)]
 
 
 @dataclass(frozen=True)
@@ -37,7 +49,7 @@ class CollectionSchema:
 
 class DocumentsTarget(ParameterTarget):
     """Expose content while retaining the owner's immutable identity and source fields."""
-    def __init__(self, surface, parameters, *, label, kind, validate_documents, mutable, freeze_documents=None, visible=None):
+    def __init__(self, surface, parameters, *, label, kind, validate_documents, mutable, freeze_documents=None, visible=None, text_budget=118000):
         descriptor = MechanismDescriptor(surface.id, label,
             'Retained content validated by its owning module.',
             contributions=(MechanismContribution('capability', 'context'),), parameters=(
@@ -54,7 +66,7 @@ class DocumentsTarget(ParameterTarget):
             values = validate_documents(entries)
             # Reserve room for the single component file's owner metadata.
             encoded = yaml.safe_dump({'content': {'documents': canonical_json(values)}}, allow_unicode=True)
-            if len(encoded) > 118000:
+            if len(encoded) > text_budget:
                 raise ValueError('retained collection exceeds the editable component text budget')
             return values
         self.validate_documents = bounded_documents
@@ -81,7 +93,9 @@ class DocumentsTarget(ParameterTarget):
         if set(before) != set(after):
             raise ValueError('optimization must preserve installed document identities')
         for key, entry in before.items():
-            if any(after[key][field] != value for field, value in entry.items() if field not in self.mutable):
+            before_protected = {field: value for field, value in entry.items() if field not in self.mutable}
+            after_protected = {field: value for field, value in after[key].items() if field not in self.mutable}
+            if before_protected != after_protected:
                 raise ValueError('candidate changed protected document metadata: ' + key)
 
     def with_state_change(self, entries):
@@ -130,7 +144,7 @@ class DocumentsTarget(ParameterTarget):
         return [entry for entry in self.list_entries() if self.visible(entry)]
 
 
-def collection_surface(identity, *, normalize, default_resource, factory, storage_scope='workspace'):
+def collection_surface(identity, *, normalize, default_resource, factory, storage_scope='workspace', storage_directory=None):
     """One declaration generates configuration, grants, inventory and runtime target."""
     from fruitfly_agent.lab.catalog.configuration import ConfigurationSurface
     from fruitfly_agent.improvement.contracts.optimization import OptimizationSpec
@@ -141,4 +155,5 @@ def collection_surface(identity, *, normalize, default_resource, factory, storag
     return ConfigurationSurface(identity, 'S', 'settings', identity, normalize,
         edit_options=options, default_resource=default_resource,
         optimization=OptimizationSpec('S', 'parameters', required_capabilities=frozenset({'configuration-materialization'})),
-        target_factory=factory, kind='retained-collection', schema='mechanism-parameters-v1', storage_scope=storage_scope)
+        target_factory=factory, kind='retained-collection', schema='mechanism-parameters-v1',
+        storage_scope=storage_scope, storage_directory=storage_directory)

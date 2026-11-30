@@ -26,6 +26,9 @@ class MaintenanceCall(Protocol):
 class MaintenanceWorker(Protocol):
     library_id: str
 
+    @property
+    def timeout_seconds(self) -> float: ...
+
     def request(self, checkpoint: dict, documents: str, *, manual: bool = False) -> MaintenanceRequest | None: ...
 
     async def generate(self, request: MaintenanceRequest, checkpoint: dict,

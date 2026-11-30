@@ -53,14 +53,16 @@ class CommandRouterTest(unittest.TestCase):
         detail = self.router.execute(InteractiveCommand('help', ('trace',)), self.context)
         self.assertIn('/trace [N]', detail.text)
         alias = self.router.execute(InteractiveCommand('help', ('quit',)), self.context)
-        self.assertEqual(alias.panel.title, '/exit')
+        self.assertIn('unknown command: /quit', alias.text)
 
-    def test_parser_preserves_arguments_and_quit_alias(self) -> None:
+    def test_parser_preserves_arguments_and_leaves_quit_unregistered(self) -> None:
         self.assertEqual(
             parse_command("/trace 5"),
             InteractiveCommand(name="trace", arguments=("5",)),
         )
-        self.assertEqual(parse_command("/quit"), InteractiveCommand(name="exit"))
+        self.assertEqual(parse_command("/quit"), InteractiveCommand(name="quit")
+        )
+        self.assertIn("unknown command", self.router.execute(parse_command("/quit"), self.context).text)
         self.assertIsNone(parse_command("plain prompt"))
 
     def test_absolute_path_is_prompt_content_not_a_command(self) -> None:

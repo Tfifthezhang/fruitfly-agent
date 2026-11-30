@@ -29,6 +29,7 @@ dependencies = [
     "openai>=3.26.0",
     "Pygments>=2.17",
     "PyYAML>=6.0",
+    "socksio==1.*",
 ]
 
 [project.optional-dependencies]
@@ -74,6 +75,7 @@ include = ["fruitfly_agent*", "fruitfly_eval*"]
 "fruitfly_agent.lab.context_manager.augmentation.memory.methods.file_memory" = ["defaults.yaml", "state.yaml"]
 "fruitfly_agent.lab.context_manager.augmentation.skills" = ["skill-library.yaml", "builtin/manifest.yaml", "builtin/*/SKILL.md"]
 "fruitfly_agent.lab.context_manager.augmentation.skills.methods.indexed_documents" = ["defaults.yaml"]
+"fruitfly_agent.lab.context_manager.augmentation.skills.methods.installation_tool" = ["defaults.yaml"]
 "fruitfly_agent.lab.context_manager.externalization.methods.programmatic_context" = ["defaults.yaml"]
 "fruitfly_agent.lab.context_manager.reduction.methods.layered_compaction" = ["defaults.yaml"]
 "fruitfly_agent.lab.context_manager.reduction.methods.working_memory" = ["defaults.yaml"]

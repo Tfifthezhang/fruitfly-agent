@@ -19,6 +19,10 @@ from tests.support.run import _write_catalog, _args
 
 
 class CliRunTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, 'home', return_value=home))
+
     async def test_headless_commands_require_explicit_tool_approval(self):
         for approved in (False, True):
             with self.subTest(approved=approved), tempfile.TemporaryDirectory() as tmp:

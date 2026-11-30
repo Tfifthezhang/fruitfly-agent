@@ -1,5 +1,7 @@
 """Compose explicit Run services and expose the Application runtime factory."""
 from __future__ import annotations
+from dataclasses import replace
+import json
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -17,12 +19,14 @@ from fruitfly_agent.providers.registry import ProviderRegistry
 from .profiles import RunConfigurationController
 from .configuration.resolution import HarnessSelection, resolve_harness_selection
 from .configuration.model_setup import RunModelSetup
+from .configuration.credentials import CredentialDraft
+from .configuration.paths import DailyConfigurationPaths
 from .configuration.mechanism_setup import RunMechanismSetup
 from .configuration.profile import HarnessProfile
 from .storage.artifacts import DataArtifactStore
 from .storage.candidates import CandidateRecord, CandidateStore
 from .storage.improvement_runs import ImprovementRunStore
-from .runtime.assembly import build_runtime
+from .runtime.assembly import build_prepared_runtime
 from .runtime.manifest import RuntimeManifest
 from .runtime.preparation import RuntimePreparer, PreparedRuntime
 from .adapters.operations import ManagedOperationAdapter
@@ -35,6 +39,7 @@ from .improvement.versions import RunVersions
 from .improvement.execution_host import RunExecutionHost
 from .storage.experience import ExperienceStore
 from .storage.retained_state import RetainedStateStore
+from .storage.personal_libraries import PersonalLibraries, project_documents
 from .adapters.retained_state import RetainedStateAdapter
 from .improvement.state_updates import retained_profile
 from .adapters.improvement import RunImprovementService
@@ -67,16 +72,28 @@ class RunApplicationFactory:
         retained_state_enabled: bool = True,
         connection_service=None,
         user_root: Path | None = None,
+        use_project_instructions: bool = False,
+        daily_paths: DailyConfigurationPaths | None = None,
+        execution_workspace=None,
     ) -> None:
         self.cwd = cwd.resolve()
         self.user_root = (Path(user_root) if user_root is not None else self.cwd / '.fruitfly').expanduser().resolve()
         from fruitfly_agent.providers.connections.service import ConnectionService
         self.connection_service = connection_service or ConnectionService(store=getattr(provider_registry, 'credential_store', None))
         self.retained_state_enabled = retained_state_enabled
+        self.use_project_instructions = use_project_instructions
+        self.daily_paths = daily_paths
+        self.execution_workspace = execution_workspace
+        self.refresh_requires_idle_maintenance = daily_paths is None
+        self.state_root = daily_paths.workspace_state if daily_paths is not None else None
+        self.personal_libraries = (PersonalLibraries(daily_paths.personal_root)
+                                   if self.state_root is not None and retained_state_enabled else None)
         self._base_catalog = catalog or builtin_catalog()
         self._base_improvement_bindings = improvement_bindings
         from .runtime.permissions import default_permission_policy
-        self.permission_policy = permission_policy or default_permission_policy(self.cwd, config_path, user_root=self.user_root)
+        self.permission_policy = permission_policy or default_permission_policy(self.cwd, config_path, user_root=self.user_root,
+            secret_path=daily_paths.secrets if daily_paths is not None else None,
+            private_root=daily_paths.personal_root if daily_paths is not None else None)
         if extensions is None:
             from .extensions import configured_extensions
             extension_config = Path(config_path).expanduser() if config_path is not None else self.cwd / '.fruitfly/config.yaml'
@@ -96,7 +113,9 @@ class RunApplicationFactory:
         self.catalog.require_optimization()
         self.provider_registry = provider_registry
         self.data_artifact_bindings = dict(data_artifact_bindings or {})
-        self.artifact_store = DataArtifactStore(self.cwd / ".fruitfly" / "artifacts")
+        legacy_artifacts = self.cwd / '.fruitfly' / 'artifacts'
+        self.artifact_store = (DataArtifactStore(self.state_root / 'state/artifacts', legacy_root=legacy_artifacts)
+                               if self.state_root is not None else DataArtifactStore(legacy_artifacts))
         candidate_root = (self.cwd / ".fruitfly" / "improvement" / "candidates").resolve()
         try:
             candidate_root.relative_to(self.cwd)
@@ -132,16 +151,33 @@ class RunApplicationFactory:
         )
         from .storage.retained_scopes import RetainedScopes
         from fruitfly_agent.lab.catalog import configuration_surfaces
-        self.retained_store = RetainedScopes(workspace_store,
-            RetainedStateStore(self.user_root / 'memory', DataArtifactStore(self.user_root / 'artifacts'),
-                snapshot_directory='.fruitfly/retained/user'),
-            {name for name, (_, surface) in configuration_surfaces(self.catalog).items()
-                if surface.storage_scope == 'user'})
+        surfaces = configuration_surfaces(self.catalog)
+        dedicated = {name: RetainedStateStore(
+            self.state_root /
+                surface.storage_directory, self.artifact_store,
+            snapshot_directory='.fruitfly/' + surface.storage_directory)
+            for name, (_, surface) in surfaces.items()
+            if daily_paths is not None and surface.storage_directory is not None}
+        retained_artifacts = DataArtifactStore(self.user_root / 'artifacts')
+        if daily_paths is not None:
+            from .storage.markdown_memory import MarkdownMemoryStore
+            memory_store = MarkdownMemoryStore(self.user_root / 'memory', retained_artifacts,
+                directory=self.state_root /
+                    'memory', snapshot_directory='.fruitfly/retained/user')
+        else:
+            memory_store = RetainedStateStore(self.user_root / 'memory', retained_artifacts,
+                snapshot_directory='.fruitfly/retained/user')
+        self.retained_store = RetainedScopes(workspace_store, memory_store,
+            {name for name, (_, surface) in surfaces.items() if surface.storage_scope == 'user'},
+            dedicated=dedicated)
         self._preparer = RuntimePreparer(
             workspace=self.cwd, catalog=self.catalog, environment=self.environment,
             artifacts=self.artifact_store, provider_registry=self.provider_registry,
             pinned_bindings=self.data_artifact_bindings, task_pack_sources=self.task_pack_sources,
             permission_policy=self.permission_policy,
+            use_project_instructions=use_project_instructions,
+            state_root=self.state_root,
+            personal_libraries=self.personal_libraries,
             describe=lambda runtime: describe_runtime(runtime, self.catalog),
             describe_environment=describe_execution_environment,
             describe_services=describe_tool_services,
@@ -149,7 +185,7 @@ class RunApplicationFactory:
             retained_store=self.retained_store if self.retained_state_enabled else None,
             prepare_retained_profile=lambda profile, store: retained_profile(profile, store, catalog=self.catalog), adapt_retained=RetainedStateAdapter,
             approve_start=self._approve_tool_service,
-            build=lambda *args, **kwargs: build_runtime(
+            build=lambda *args, **kwargs: build_prepared_runtime(
                 *args, **{**kwargs, "provider_registry": self.provider_registry}),
         )
         self._compose_improvement()
@@ -169,6 +205,10 @@ class RunApplicationFactory:
             config_path=self._configuration.config_path, current_profile=self._configuration.profile,
             stage_profile=self._configuration.stage_profile, workspace=self.cwd, environment=self.environment,
             registry=self.provider_registry, connection_service=self.connection_service,
+            writable_catalog_root=self.daily_paths.config.parent if self.daily_paths is not None and
+                not self.daily_paths.config.is_relative_to(self.cwd) else self.cwd,
+            credentials=CredentialDraft(self.cwd, self.environment,
+                path=self.daily_paths.secrets if self.daily_paths is not None else None),
         )
         self._configuration.mechanism_setup = RunMechanismSetup(
             catalog=self.catalog, current_profile=self._configuration.profile,
@@ -279,30 +319,65 @@ class RunApplicationFactory:
             permission_policy=self.permission_policy, improvement_bindings=self._base_improvement_bindings,
             tool_service_startup_approval=self.tool_service_startup_approval, extensions=extensions,
             retained_state_enabled=self.retained_state_enabled, connection_service=self.connection_service,
-            user_root=self.user_root)
+            user_root=self.user_root, use_project_instructions=self.use_project_instructions,
+            daily_paths=self.daily_paths, execution_workspace=self.execution_workspace)
         replacement._preparer.sessions = self._preparer.sessions
         return replacement
 
     def new_session_path(self) -> Path:
-        return new_session_path(self.cwd)
+        return new_session_path(self.cwd, state_root=self.state_root)
+
+    def prepare_workspace_storage(self) -> None:
+        if self.daily_paths is not None:
+            from fruitfly_agent.improvement.contracts.versions import canonical_json
+            from .storage.workspace_migration import migrate_daily_workspace
+            migrate_daily_workspace(self.daily_paths)
+            from fruitfly_agent.lab.catalog import configuration_surfaces
+            active = self.retained_store.user
+            if self.retained_state_enabled and self.execution_workspace is None and not active.read()['libraries']:
+                root = self.cwd / '.fruitfly'
+                if (root / 'memory/state.json').is_file() or any((root / 'retained').glob('*/state.json')):
+                    validators = {
+                        key: lambda entries, surface=surface: json.loads(
+                            surface.normalize({'content': {'documents': canonical_json(entries)}})['content']['documents']
+                        )
+                        for key, (_, surface) in configuration_surfaces(self.catalog).items()
+                        if key in self.retained_store.user_libraries
+                    }
+                    self.retained_store.import_workspace(self.cwd, workspace=self.cwd, validators=validators)
+            if self.retained_state_enabled:
+                active.materialize_checkpoint()
 
     def resumable_sessions(self, *, current_path: Path) -> tuple[ResumableSession, ...]:
-        return discover_resumable_sessions(self.cwd, current_path=current_path)
+        return discover_resumable_sessions(self.cwd, current_path=current_path, state_root=self.state_root,
+                                           include_legacy=self.execution_workspace is None)
 
     def resumable_sessions_progress(self, *, current_path: Path, on_update):
-        return discover_resumable_sessions(self.cwd, current_path=current_path, on_update=on_update)
+        return discover_resumable_sessions(self.cwd, current_path=current_path, on_update=on_update,
+                                           state_root=self.state_root, include_legacy=self.execution_workspace is None)
 
     def _resolve(self) -> HarnessSelection:
-        return resolve_harness_selection(
+        selection = resolve_harness_selection(
             cwd=self.cwd,
             config_path=self._requested_config_path,
             profile_id=self._requested_profile_id,
             environment=self.environment,
             catalog=self.catalog,
+            default_path=self.daily_paths.config if self.daily_paths is not None else None,
             allow_incomplete=self._allow_incomplete and not (
                 self._requested_config_path is not None and
                 (self.cwd / self._requested_config_path).resolve() == (self.cwd / ".fruitfly/default-config.yaml").resolve()),
         )
+        if self.execution_workspace is not None:
+            from fruitfly_agent.lab.catalog import MechanismSelection
+            binding = self.execution_workspace
+            mechanisms = tuple(
+                MechanismSelection(item.mechanism_id, enabled=item.enabled,
+                    parameters={**item.parameters, binding.parameter: binding.directory})
+                if item.mechanism_id == binding.mechanism else item
+                for item in selection.profile.mechanisms)
+            selection = replace(selection, profile=replace(selection.profile, mechanisms=mechanisms))
+        return selection
 
     def research_service(self, research_id, request, *, artifacts=None):
         """Use started runtime resources through the registered research stage service."""
@@ -365,26 +440,45 @@ class RunApplicationFactory:
             raise RuntimeError("this runtime has no task package catalog")
         return source
 
-    async def open(self, *, resume: bool, session_path: Path | None, profile_override=None) -> RuntimeHandle:
+    async def open(self, *, resume: bool, session_path: Path | None, profile_override=None,
+                   frozen_project_instructions=None) -> RuntimeHandle:
+        if (self.execution_workspace is not None and session_path is not None
+                and not session_path.resolve().is_relative_to(self.state_root / 'sessions')):
+            raise ValueError('session does not belong to the active execution workspace')
+        if profile_override is None:
+            self.prepare_workspace_storage()
+        if self.execution_workspace is not None and frozen_project_instructions is None and profile_override is None:
+            frozen_project_instructions = self.execution_workspace.instructions
         return await self._preparer.open(
             selection=self.selection, improvement_service=self._improvement_service,
             candidate_service=self._candidate_adapter, task_pack_service=self._task_pack_service,
             activated=self._activated, resume=resume, session_path=session_path,
-            profile_override=profile_override,
+            profile_override=profile_override, frozen_project_instructions=frozen_project_instructions,
         )
+
+    async def recover_workspace_session(self, path: Path, resolve_workspace) -> RuntimeHandle:
+        instructions = None
+        if self.execution_workspace is not None and resolve_workspace is not None:
+            current = await resolve_workspace('.')
+            if current.identity != self.execution_workspace.identity:
+                raise ValueError('remote workspace identity changed before recovery')
+            instructions = current.instructions
+        return await self.open(resume=True, session_path=path, frozen_project_instructions=instructions)
 
     async def prepare_retained_refresh(self, *, session_path: Path) -> RuntimeHandle | None:
         """Prepare newly persisted documents while preserving this conversation."""
         if not self.retained_state_enabled:
             return None
         libraries = self.retained_store.read()['libraries']
+        active_personal = self._current_components.get('personal-documents', {})
         changed = any(
             isinstance(self._current_targets.get(key), RetainedDocuments)
-            and getattr(self._current_targets[key], 'retained_documents')
+            and project_documents(self._current_targets[key].retained_documents, active_personal.get(key))
             != self.retained_store.artifacts.read_text(reference)
             for key, reference in libraries.items()
         )
-        if not changed:
+        personal = self.personal_libraries.snapshot() if self.personal_libraries is not None else {}
+        if not changed and personal == active_personal:
             return None
         profile = retained_profile(
             self._active_profile or self.selection.profile,
@@ -428,7 +522,7 @@ class RunApplicationFactory:
             selection=prepared.selection, improvement_service=self._improvement_service,
             candidate_service=self._candidate_adapter, task_pack_service=self._task_pack_service,
             activated=self._activated, resume=True, session_path=session_path,
-            model_specs=prepared.models, environment=prepared.environment,
+            model_specs=prepared.models, environment=prepared.environment, reuse_project_instructions=True,
         )
         activate = handle.activate_callback
 
@@ -441,13 +535,23 @@ class RunApplicationFactory:
 
     async def _prepare_profile(self, profile):
         expected = self.retained_store.read()['libraries'] if self.retained_state_enabled else {}
-        handle = await self.open(resume=False, session_path=self.new_session_path(), profile_override=profile)
+        project = ((self._current_runtime_manifest.harness or {}).get('project_instructions')
+                   if self._current_runtime_manifest is not None else None)
+        frozen = self.artifact_store.read_text(project['content_hash']) if project else ''
+        handle = await self.open(resume=False, session_path=self.new_session_path(), profile_override=profile,
+                                 frozen_project_instructions=frozen)
         if self.retained_state_enabled:
             from fruitfly_agent.improvement.contracts.optimization import RetainedDocuments
-            documents = {value.library_id: value.retained_documents for value in handle.components.values()
+            active_personal = self._current_components.get('personal-documents', {})
+            try:
+                documents = {value.library_id: project_documents(value.retained_documents, active_personal.get(value.library_id))
+                             for value in handle.components.values()
                 if isinstance(value, RetainedDocuments) and (
                     value.library_id not in self._current_targets or
                     value.retained_documents != getattr(self._current_targets[value.library_id], 'retained_documents', None))}
+            except ValueError:
+                await handle.close()
+                raise
             activate = handle.activate_callback
             handle.activate_callback = lambda: self.retained_store.adopt_with_activation(
                 documents, expected, activate or (lambda: None))

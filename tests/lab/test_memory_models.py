@@ -37,7 +37,7 @@ class MemoryModelsTests(unittest.TestCase):
             if k in {'kind', 'subject', 'description', 'body', 'applicability', 'supersedes'}},
             'evidence_ids': [evidence.identity]}
         result = apply_changes([], [change], evidence=(evidence,), observed_at='now')
-        self.assertEqual('user', result[0]['scope'])
+        self.assertEqual('project', result[0]['scope'])
         self.assertEqual(['session:2'], result[0]['provenance']['message_ids'])
         change['evidence_ids'] = ['fabricated']
         with self.assertRaises(ValueError):

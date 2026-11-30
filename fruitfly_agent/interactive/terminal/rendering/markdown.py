@@ -22,6 +22,7 @@ from pygments.lexers import TextLexer, get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from fruitfly_agent.interactive.terminal.io.text import cell_width, pad_cells, wrap_cells
+from .math import block_math, inline_math
 
 
 _RESET = "\033[0m"
@@ -57,6 +58,8 @@ class TerminalMarkdownRenderer:
             .enable("table")
             .enable("strikethrough")
         )
+        self._parser.inline.ruler.before('escape', 'terminal_math_inline', inline_math)
+        self._parser.block.ruler.before('paragraph', 'terminal_math_block', block_math, {'alt': ['paragraph']})
 
     def render(self, source: str) -> str:
         safe = _strip_controls(source)
@@ -94,6 +97,13 @@ class TerminalMarkdownRenderer:
                 lines.append(f"{self._paint(marker, '1', color)} {body}".rstrip())
                 lines.append("")
                 index = close + 1
+                continue
+
+            if kind == "terminal_math_block":
+                for line in token.content.splitlines():
+                    lines.extend(wrap_cells(line, self.columns))
+                lines.append("")
+                index += 1
                 continue
 
             if kind == "paragraph_open":
@@ -332,7 +342,7 @@ class TerminalMarkdownRenderer:
         links: list[str] = []
         for token in tokens:
             kind = token.type
-            if kind == "text":
+            if kind in {"text", "terminal_math_inline"}:
                 output.append(self._paint(token.content, *(code for _, code in styles)))
             elif kind == "code_inline":
                 output.append(self._paint(token.content, "36"))
@@ -366,7 +376,7 @@ class TerminalMarkdownRenderer:
     def _inline_plain(self, tokens: Sequence[Token]) -> str:
         output: list[str] = []
         for token in tokens:
-            if token.type in {"text", "code_inline", "html_inline"}:
+            if token.type in {"text", "code_inline", "html_inline", "terminal_math_inline"}:
                 output.append(token.content)
             elif token.type in {"softbreak", "hardbreak"}:
                 output.append("\n")
@@ -517,6 +527,7 @@ def _stable_prefix_end(source: str) -> int:
     offset = 0
     fence_character = ""
     fence_length = 0
+    math_block = False
     for line in source.splitlines(keepends=True):
         complete = line.endswith(("\n", "\r"))
         content = line.rstrip("\r\n")
@@ -532,6 +543,12 @@ def _stable_prefix_end(source: str) -> int:
                 fence_length = 0
                 if complete:
                     stable_end = offset + len(line)
+        elif content.strip() == '$$':
+            math_block = not math_block
+            if complete and not math_block:
+                stable_end = offset + len(line)
+        elif math_block:
+            pass
         elif fence is not None:
             marker = fence.group(1)
             fence_character = marker[0]

@@ -18,6 +18,10 @@ from fruitfly_agent.interactive.contracts.startup import ConfigurationEditResult
 
 
 class CliRunTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, 'home', return_value=home))
+
     async def test_cwd_selects_env_file_and_process_values_take_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -62,7 +66,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
             registry = Mock()
             registry.create.return_value = provider
             output = io.StringIO()
-            with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'load_env', return_value={'TEST_API_KEY': 'offline-fixture'}), patch(
+            with patch.object(Path, 'home', return_value=root / 'home-fixture'), patch.dict(os.environ, {}, clear=True), patch.object(cli, 'load_env', return_value={'TEST_API_KEY': 'offline-fixture'}), patch(
                     'fruitfly_agent.run.runtime.assembly.default_registry', return_value=registry), patch.object(
                     cli, 'transient_screen', wraps=cli.transient_screen) as screen, patch(
                     'sys.stdin', io.StringIO('1\n/exit\n')), contextlib.redirect_stdout(output):

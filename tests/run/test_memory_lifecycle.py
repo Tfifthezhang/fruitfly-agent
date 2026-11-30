@@ -54,6 +54,9 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], state['entries'])
         self.assertEqual([], state['pending'])
         self.assertTrue(state['refresh_pending'])
+        self.assertNotEqual(state['saved_revision'], state['loaded_revision'])
+        self.assertEqual(1, len(state['last_result']['added']))
+        self.assertEqual([], state['last_result']['updated'])
         self.assertEqual(1, factory.retained_store.read()['processed'])
         session_path = app.status.session_path
         saved_config = factory.configuration.config_path.read_bytes()
@@ -71,6 +74,153 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         await restored.start()
         self.assertNotEqual(session_path, restored.status.session_path)
         self.assertEqual('Prefer tabs.', restored.retained_state('memory')['entries'][0]['body'])
+
+    async def test_human_draft_checks_preview_and_entry_revision(self):
+        from tests.support.retained import memory
+        from fruitfly_agent.improvement.contracts.versions import canonical_json
+        root, factory, app, provider, _ = await self.fixture()
+        await app.close()
+        store = factory.retained_store.store_for('memory-library')
+        entry = memory()
+        def publish(entry):
+            reference = store.artifacts.put_text(canonical_json([entry])).artifact_id
+            store.mutate(lambda value: value['libraries'].update({'memory-library': reference}))
+        publish(entry)
+        app = AgentApplication(factory)
+        self.addAsyncCleanup(app.close)
+        await app.start()
+        identity = entry['id']
+        await app.retained_action(identity, 'edit')
+        draft = store.root / 'edits' / (identity + '.md')
+        draft.write_text(draft.read_text().removesuffix(entry['body'] + '\n') + 'Prefer tabs.\n')
+        self.assertIn('existing draft', await app.retained_action(identity, 'edit'))
+        preview = await app.retained_action(identity, 'apply')
+        self.assertIn('+Prefer tabs.', preview)
+        confirm = 'apply:' + preview.split()[-1]
+        draft.write_text(draft.read_text() + 'Prefer spaces.\n')
+        with self.assertRaisesRegex(ValueError, 'changed after preview'):
+            await app.retained_action(identity, confirm)
+        preview = await app.retained_action(identity, 'apply')
+        await app.retained_action(identity, 'apply:' + preview.split()[-1])
+        self.assertIn('Prefer spaces.', store.library('memory-library'))
+        with self.assertRaisesRegex(ValueError, 'changed since the draft'):
+            await app.retained_action(identity, 'apply')
+        self.assertTrue(draft.exists())
+        provider.respond_text('Understood.')
+        await app.submit('Review the preference.')
+        self.assertIn('Prefer spaces.', app.retained_state('memory')['entries'][0]['body'])
+
+    async def test_daily_shared_entries_and_skills_do_not_share_workspace_evidence(self):
+        from fruitfly_agent.run.configuration.paths import DailyConfigurationPaths
+        from fruitfly_agent.improvement.contracts.versions import canonical_json
+        from tests.support.retained import memory
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        personal = root / 'personal'
+        _write_catalog(personal / 'models.yaml', {'offline': 'fixture'})
+        factories, apps = [], []
+        for name in ('first', 'second'):
+            workspace = root / name
+            workspace.mkdir()
+            paths = DailyConfigurationPaths.resolve(workspace, None, personal_root=personal)
+            registry = Mock()
+            registry.create.return_value = FauxProvider()
+            factory = RunApplicationFactory(cwd=workspace, environment={}, provider_registry=registry,
+                daily_paths=paths, user_root=paths.workspace_memory_host)
+            app = AgentApplication(factory)
+            self.addAsyncCleanup(app.close)
+            factories.append(factory)
+            apps.append(app)
+        private = memory('memory-private', body='Only this workspace.')
+        shared = memory('memory-preference', body='An explicit personal preference.')
+        store = factories[0].retained_store.store_for('memory-library')
+        reference = store.artifacts.put_text(canonical_json([private, shared])).artifact_id
+        store.mutate(lambda state: state['libraries'].update({'memory-library': reference}))
+        await apps[0].start()
+        await apps[0].retained_action(shared['id'], 'share-memory')
+        package = root / 'portable'
+        package.mkdir()
+        (package / 'SKILL.md').write_text('---\nname: portable\ndescription: Use for portability\n---\nBody')
+        preview = await apps[0].retained_action(str(package), 'install-user-skill:')
+        await apps[0].retained_action(str(package), 'install-user-skill:' + preview.split()[-1])
+        await apps[1].start()
+        self.assertEqual([shared['body']], [row['body'] for row in apps[1].retained_state('memory')['entries']])
+        self.assertIn('portable', {row['id'] for row in apps[1].retained_state('skill')['entries']})
+        self.assertIn('code-review', {row['id'] for row in apps[1].retained_state('skill')['entries']})
+        self.assertNotEqual(store.root, factories[1].retained_store.store_for('memory-library').root)
+
+    async def test_model_can_request_installation_only_after_two_approvals(self):
+        root, factory, app, provider, _ = await self.fixture()
+        await app.close()
+        factory.configuration.set_mechanism('skill-install-tool', enabled=True)
+        factory.configuration.save()
+        factory.reload_configuration()
+        package = root / 'from-model'
+        package.mkdir()
+        (package / 'SKILL.md').write_text('---\nname: from-model\ndescription: Use for a confirmed task\n---\nBody')
+        approvals = []
+        async def approve(prompt):
+            approvals.append(prompt.summary)
+            return 'once'
+        app.set_authorization_handler(approve)
+        await app.start()
+        provider.respond_tool_call('install_skill', {'source': str(package), 'scope': 'project'})
+        provider.respond_text('Ready.')
+        result = await app.submit('Request the selected Skill installation.')
+        self.assertFalse(result.is_error)
+        tool_result = next(message for message in result.messages if message.role == 'toolResult')
+        self.assertFalse(tool_result.is_error, tool_result.text)
+        self.assertEqual(2, len(approvals))
+        self.assertIn('Inspect requested Skill source', approvals[0])
+        self.assertIn('from-model', approvals[1])
+        if app._maintenance_task is not None:
+            await app._maintenance_task
+        provider.respond_text('Available.')
+        await app.submit('Use the installed Skill.')
+        self.assertIn('from-model', {row['id'] for row in app.retained_state('skill')['entries']})
+
+    async def test_local_project_skill_install_activates_on_next_task(self):
+        root, _, app, provider, _ = await self.fixture()
+        package = root / 'source skill'
+        package.mkdir()
+        (package / 'SKILL.md').write_text(
+            '---\nname: local-example\ndescription: Use for a local example\n'
+            'license: MIT\ncompatibility: POSIX\nallowed-tools: read\n---\n'
+            'Read [details](references/details.md).')
+        references = package / 'references'
+        references.mkdir()
+        (references / 'details.md').write_text('Portable reference')
+        (package / 'assets').mkdir()
+        (package / 'assets/fixture.bin').write_bytes(b'\x00portable\xff')
+        (package / 'scripts').mkdir()
+        (package / 'scripts/check.py').write_text('print("portable")')
+        preview = await app.retained_action(str(package), 'install-skill')
+        self.assertNotIn('local-example', [e['id'] for e in app.retained_state('skill')['entries']])
+        await app.retained_action(str(package), 'install-skill:' + preview.split()[-1])
+        provider.respond_text('Ready.')
+        await app.submit('Use local-example.')
+        entries = {e['id']: e for e in app.retained_state('skill')['entries']}
+        self.assertEqual('Portable reference', entries['local-example']['references']['references/details.md'])
+        self.assertEqual('MIT', entries['local-example']['standard_metadata']['license'])
+        self.assertIn('local-example', provider.calls[0]['system_prompt'])
+        if app._maintenance_task is not None:
+            await app._maintenance_task
+        result = await app.retained_action('local-example', 'prepare-skill')
+        path = Path(result.split(' at ', 1)[1])
+        self.assertEqual(b'\x00portable\xff', (path / 'assets/fixture.bin').read_bytes())
+        self.assertEqual('print("portable")', (path / 'scripts/check.py').read_text())
+        import shlex
+        import sys
+        async def approve(_):
+            return 'once'
+        app.set_authorization_handler(approve)
+        provider.respond_tool_call('bash', {'command': shlex.quote(sys.executable) + ' ' +
+                                             shlex.quote(str(path / 'scripts/check.py'))})
+        provider.respond_text('Done.')
+        result = await app.submit('Run the prepared offline fixture.')
+        response = next(message for message in result.messages if message.role == 'toolResult')
+        self.assertFalse(response.is_error, response.text)
+        self.assertIn('portable', response.text)
 
     async def test_manual_pending_review_rolls_back_failed_runtime_preparation(self):
         from tests.support.retained import memory
@@ -282,6 +432,12 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         unknown = old.begin('extract', 'unknown-old')
         old.finish(unknown, status='unknown')
         before = (old.root / 'state.json').read_bytes()
+        other = root / 'other'
+        other.mkdir()
+        target_before = factory.retained_store.read()
+        with self.assertRaisesRegex(ValueError, 'active workspace'):
+            await app.retained_action(str(other), 'import')
+        self.assertEqual(target_before, factory.retained_store.read())
         self.assertEqual('imported', await app.retained_action(str(root), 'import'))
         self.assertEqual('imported', await app.retained_action(str(root), 'import'))
         state = factory.retained_store.read()
@@ -334,3 +490,31 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(provider.calls))
         self.assertEqual('discarded', store.discard(identity))
         self.assertEqual('discarded', store.read()['operations'][identity]['status'])
+
+    async def test_builtin_skill_installer_and_large_multidir_skill_installation(self):
+        from fruitfly_agent.lab.context_manager.augmentation.skills.library import builtin_entries
+        builtins = {entry['id']: entry for entry in builtin_entries()}
+        self.assertIn('skill-installer', builtins)
+
+        root, _, app, provider, _ = await self.fixture()
+        package = root / 'rich-skill'
+        (package / 'templates').mkdir(parents=True)
+        (package / 'scripts').mkdir(parents=True)
+        (package / 'SKILL.md').write_text('---\nname: rich-skill\ndescription: Skill with templates and large asset.\n---\n\nUse templates/slide.html.\n')
+        (package / 'templates/slide.html').write_bytes(b'x' * 120_000)
+        (package / 'scripts/render.py').write_text('print("ok")\n')
+
+        with self.assertRaisesRegex(ValueError, 'skill-installer'):
+            await app.retained_action('https://github.com/example/repo', 'install-skill')
+
+        preview = await app.retained_action(str(package), 'install-skill')
+        await app.retained_action(str(package), 'install-skill:' + preview.split()[-1])
+        provider.respond_text('Ready.')
+        await app.submit('Use rich-skill.')
+        entries = {e['id']: e for e in app.retained_state('skill')['entries']}
+        self.assertIn('templates/slide.html', entries['rich-skill']['bundled_artifacts'])
+        session_path = Path(app.status.session_path)
+        await app.close()
+        await app.start(resume=True, session_path=session_path)
+        prepared = await app.retained_action('rich-skill', 'prepare-skill')
+        self.assertIn('Prepared', prepared)

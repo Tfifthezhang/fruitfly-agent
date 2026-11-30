@@ -72,6 +72,7 @@ class CatalogTest(unittest.TestCase):
                 'web-fetch-tool',
                 'mcp-tools',
                 'skills',
+                'skill-install-tool',
                 'information-context',
                 'file-memory',
                 'knowledge-files',

@@ -24,6 +24,8 @@ from .maintenance import RetainedRuntimeService
 from .recovery import (new_session_path, check_session_manifest, record_session_manifest,
                        session_manifests)
 from .media import load_image
+from fruitfly_agent.run.configuration.project_instructions import load_project_instructions
+from fruitfly_agent.lab.catalog import EXECUTION_ENVIRONMENT_CHECK, EXECUTION_ENVIRONMENT_RESPONSE, EXECUTION_WORKSPACE_RESOLVER
 
 
 @dataclass(frozen=True)
@@ -37,7 +39,7 @@ class PreparedRuntime:
 class RuntimePreparer:
     def __init__(self, *, workspace, catalog, environment, artifacts, provider_registry,
                  pinned_bindings, task_pack_sources, permission_policy, build, describe, describe_environment,
-                 describe_services=None, approve_start=None, adapt_operations=None, retained_store=None, prepare_retained_profile=None, adapt_retained=None, adapt_subagents=None):
+                 describe_services=None, approve_start=None, adapt_operations=None, retained_store=None, prepare_retained_profile=None, adapt_retained=None, adapt_subagents=None, use_project_instructions=False, state_root=None, personal_libraries=None):
         self.cwd = workspace
         self.catalog = catalog
         self.environment = environment
@@ -57,6 +59,9 @@ class RuntimePreparer:
         self.retained_store = retained_store
         self.prepare_retained_profile = prepare_retained_profile
         self.adapt_retained = adapt_retained
+        self.use_project_instructions = use_project_instructions
+        self.state_root = state_root
+        self.personal_libraries = personal_libraries
 
     async def open(
         self,
@@ -71,14 +76,20 @@ class RuntimePreparer:
         profile_override=None,
         model_specs=None,
         environment=None,
+        frozen_project_instructions=None,
+        reuse_project_instructions=False,
     ) -> RuntimeHandle:
         isolated = profile_override is not None
         selection = selection if profile_override is None else replace(selection, profile=profile_override)
         if self.retained_store is not None and not isolated:
             selection = replace(selection, profile=self.prepare_retained_profile(selection.profile, self.retained_store))
+        project_instructions = frozen_project_instructions or ''
+        if (frozen_project_instructions is None and self.use_project_instructions
+                and not isolated and not reuse_project_instructions):
+            project_instructions = load_project_instructions(self.cwd)
         resolve_profile_models(selection.profile, selection.config_path, model_specs=model_specs)
         environment = self.environment if environment is None else environment
-        path = session_path or new_session_path(self.cwd)
+        path = session_path or new_session_path(self.cwd, state_root=self.state_root)
         lease = self.sessions.acquire(path, resume=resume)
         session = lease.session
         # Admission precedes passive writes from this preparation attempt.
@@ -93,7 +104,15 @@ class RuntimePreparer:
             try:
                 messages = session.messages() if resume else []
                 if resume:
-                    for manifest in session_manifests(session):
+                    known_manifests = session_manifests(session)
+                    if (isolated or reuse_project_instructions) and self.use_project_instructions and known_manifests:
+                        source = known_manifests[-1].get('harness', {}).get('project_instructions')
+                        if source is not None:
+                            project_instructions = self.artifact_store.read_text(source['content_hash'])
+                    for manifest in known_manifests:
+                        project = manifest.get('harness', {}).get('project_instructions')
+                        if project is not None:
+                            self.artifact_store.read_text(project['content_hash'])
                         for service in manifest.get('tool_services', ()):
                             # read_text verifies the content-addressed artifact before any new service starts.
                             self.artifact_store.read_text(service['artifact'])
@@ -106,6 +125,15 @@ class RuntimePreparer:
                 prepared_tools = await prepare_tool_providers(profile, self.catalog,
                     workspace=self.cwd, environment=environment, approve_start=self.approve_start,
                     resources=resources, artifacts=self.artifact_store)
+                personal = self.personal_libraries.snapshot() if self.personal_libraries is not None and (not isolated or resume) else {}
+                retained = None
+                approvals = None
+
+                async def request_skill_install(source, scope, checksum, signal):
+                    if retained is None or approvals is None:
+                        raise RuntimeError('Skill installation is unavailable')
+                    return await retained.confirm_skill_install(source, scope, checksum, approvals.confirm, signal)
+
                 runtime = self.build(
                     profile,
                     config_path=selection.config_path,
@@ -121,7 +149,12 @@ class RuntimePreparer:
                     permission_policy=self.permission_policy,
                     tool_providers=prepared_tools,
                     model_specs=model_specs,
+                    project_instructions=project_instructions,
+                    personal_documents=personal,
+                    host_actions={'request-skill-install': request_skill_install}
+                        if self.retained_store is not None and (not isolated or resume) else {},
                 )
+                runtime = replace(runtime, components={**runtime.components, 'personal-documents': personal})
                 if resume:
                     check_session_manifest(session, runtime, resume=True)
                 runtime = replace(runtime, config=replace(runtime.config,
@@ -168,7 +201,6 @@ class RuntimePreparer:
                     finally:
                         lease.release()
 
-                retained = None
                 if self.retained_store is not None:
                     async def emit_maintenance_activity(*, phase, subject, batch, total, text):
                         from fruitfly_agent.interactive.contracts.events import AuxiliaryModelActivity
@@ -176,6 +208,7 @@ class RuntimePreparer:
                             subject=subject, batch=batch, total=total, text=text))
                     retained = RetainedRuntimeService(session=session, session_id=str(path.resolve()),
                         components=runtime.components, store=self.retained_store, enabled=False,
+                        workspace=self.cwd, personal_libraries=self.personal_libraries, execution_env=runtime.config.env,
                         conditions_id=runtime.manifest.to_dict()['digest'], emit_activity=emit_maintenance_activity)
                     runtime = replace(runtime, components={**runtime.components, 'retained-state-service': retained})
                     resources.append(retained)
@@ -184,6 +217,9 @@ class RuntimePreparer:
                         'persistent-state-snapshots': (*runtime.components.get('persistent-state-snapshots', ()), self.retained_store)})
                 handle = RuntimeHandle(
                     session=interaction,
+                    execution_environment_check=runtime.components.get(EXECUTION_ENVIRONMENT_CHECK),
+                    execution_environment_response=runtime.components.get(EXECUTION_ENVIRONMENT_RESPONSE),
+                    execution_workspace_resolver=runtime.components.get(EXECUTION_WORKSPACE_RESOLVER),
                     manifest=runtime.manifest.to_dict(),
                     components=runtime.components,
                     close_callback=release,

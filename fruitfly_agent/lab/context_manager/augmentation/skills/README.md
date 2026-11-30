@@ -78,8 +78,25 @@ configuration instead of making installed content unreachable.
 or activation. External installers can implement that source seam later.
 Identity, origin, revision, content hash, license and text references travel with
 the package. The source interface reserves dependency declarations; nonempty
-dependencies fail admission until an adapter can validate and supply them. Download adapters and executable/binary package support are not
-implemented. The host owns approval and activation; package text grants no tools.
+dependencies fail admission until an adapter can validate and supply them. Use `/skills install PATH --project` or `/skills install PATH --user` to
+preview a local portable Skill directory and obtain a confirmation command.
+For an HTTPS ZIP archive, supply `--sha256 DIGEST` after the scope. The archive
+must contain one `SKILL.md`. The confirmed install publishes into the selected
+retained library. The next checked session refresh makes it available. The
+package preserves standard license, compatibility, metadata and allowed-tools
+declarations. A declaration does not grant permissions.
+
+Installed scripts and assets are captured as bytes and bound into the package
+digest. The portable package allows up to 64,000 bytes across 32 bundled files.
+Use `/skills prepare ID` to place the verified resources in a fresh temporary
+directory in the active local or SSH execution environment. Preparation does
+not execute a script or install its dependencies. Use the ordinary execution
+permission flow to run a prepared script. The optional `skill-install-tool`
+exposes `install_skill` in a daily runtime. It asks for one-time permission
+to inspect the selected source and separate permission to publish the verified
+package. The editable tool description uses the native H tool contract.
+Source pins, destination, and consent are protected. Isolated executors reject
+this live installation capability. The host owns approval and activation; package text grants no tools.
 
 ## Files and offline checks
 
@@ -97,7 +114,8 @@ implemented. The host owns approval and activation; package text grants no tools
 No model requests occur during discovery, installation preparation or assembly.
 Offline tests cover projection and isolation, not model gains or benchmark scores.
 
-Collections also respect the editable component file budget: their YAML content
-encoding is bounded to 118000 characters, reserving owner metadata within the
-120000-character component limit. Oversized collections fail admission; retained
-entries are not silently truncated.
+Skill collections also respect a bounded YAML component text budget (`16000000`
+characters for `skill-library`, with binary/script/asset `bundled_files`
+offloaded to `DataArtifactStore` as `bundled_artifacts` up to `16384` files,
+`10 MiB` per file, and `100 MiB` total). Oversized collections fail admission;
+retained entries are not silently truncated.

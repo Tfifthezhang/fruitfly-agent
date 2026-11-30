@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 from threading import RLock
 from dataclasses import replace as replace_description
 
@@ -100,6 +101,8 @@ def _status(
     command: InteractiveCommand,
     context: CommandContext,
 ) -> CommandResult:
+    if command.arguments:
+        return CommandResult(text="usage: /status\n")
     status = context.status
     prompt_line = (
         f"base prompt: {status.prompt_label} · {status.prompt_hash[:15]}… (active)\n"
@@ -153,6 +156,8 @@ def _environment_rows(status: InteractiveStatus) -> tuple[tuple[str, str], ...]:
         if environment.server:
             rows += (("Server", environment.server),)
         rows += (("Execution directory", environment.working_directory),)
+    if status.execution_environment_observation:
+        rows += (("Last environment check", status.execution_environment_observation),)
     return rows
 
 
@@ -284,6 +289,8 @@ def _trace(
             f"{data['sequence']:>3} {data['type']} "
             f"run={str(data['run_id'])[:8]}\n"
         )
+        if data['type'] == 'run_finished' and data.get('is_error') and data.get('error_details'):
+            rows.append('    ' + json.dumps(data['error_details'], ensure_ascii=True, sort_keys=True) + '\n')
     return CommandResult(text="".join(rows))
 
 
@@ -320,7 +327,7 @@ _BUILTIN_ENTRIES: tuple[tuple[CommandDescription, CommandHandler | None], ...] =
     (CommandDescription('lab', 'inspect active context, tools, environment, and capabilities'), _lab),
     (CommandDescription('trace', 'show the latest N frontend events (default: 12)', '/trace [N]', help_group='diagnostics'), _trace),
     (CommandDescription('permissions', 'revoke temporary approvals', '/permissions clear'), _permissions),
-    (CommandDescription('exit', 'leave the interactive session', aliases=('quit',)), _exit),
+    (CommandDescription('exit', 'leave the interactive session'), _exit),
     (CommandDescription('config', 'requires a configuration frontend', '/config', False), _configuration_unavailable),
     (CommandDescription('resume', 'requires a session picker', '/resume [PATH]', False), _resume_unavailable),
 )

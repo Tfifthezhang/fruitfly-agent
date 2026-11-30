@@ -48,8 +48,9 @@ class DataArtifactStore:
     Lab algorithms receive only explicit read/write callbacks during assembly.
     """
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, legacy_root: Path | None = None) -> None:
         self.root = Path(root).resolve()
+        self.legacy_root = legacy_root.resolve() if legacy_root is not None else None
 
     def put_text(self, content: str) -> DataArtifactRef:
         if not isinstance(content, str):
@@ -94,6 +95,8 @@ class DataArtifactStore:
 
     def read_bytes(self, artifact_id: str) -> bytes:
         path = self._path(artifact_id)
+        if self.legacy_root is not None and not path.exists() and not path.is_symlink():
+            path = self.legacy_root / path.name
         if path.is_symlink():
             raise ValueError(f"data artifact must not be a symlink: {artifact_id}")
         try:

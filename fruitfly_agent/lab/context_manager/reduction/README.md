@@ -16,6 +16,11 @@ request before commit. Failed checkpoint persistence stops requests until recove
 [Measurement](../measurement/README.md) remains a shared service; estimates do not
 establish retained-information quality or remote acceptance.
 
+A reducer may attach estimated output size and descriptions of its changes
+to the proposed decision. Core publishes the outcome after validation and
+commit. Frontends render the same fields for each reducer and label
+commit timing separately from model or preparation time.
+
 ## Retrieve evidence and recover
 
 [History resources](../resources/README.md) expose a deterministic directory,

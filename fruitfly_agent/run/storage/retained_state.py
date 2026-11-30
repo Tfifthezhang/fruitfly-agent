@@ -103,14 +103,18 @@ class RetainedStateStore:
             raise ValueError('retained consolidation progress exceeds completed turns')
         for identity, row in value['operations'].items():
             if (not nonempty(identity) or not isinstance(row, dict)
-                    or set(row) not in ({'operation', 'request_id', 'status'}, {'operation', 'request_id', 'status', 'journal'},
+                    or set(row) - {'result'} not in ({'operation', 'request_id', 'status'}, {'operation', 'request_id', 'status', 'journal'},
                         {'operation', 'request_id', 'status', 'end_reason'}, {'operation', 'request_id', 'status', 'journal', 'end_reason'})
                     or any(not nonempty(row[k]) for k in row)
-                    or row['operation'] not in {'extract', 'consolidate', 'import'}
+                    or row['operation'] not in {'extract', 'consolidate', 'import', 'edit'}
                     or row['status'] not in {'running', 'unknown', 'completed', 'failed', 'cancelled', 'retry-authorized', 'retry-generation', 'discarded'}):
                 raise ValueError('invalid retained maintenance operation')
             if 'journal' in row:
                 self.read_journal(row)
+            if 'result' in row:
+                if row['status'] != 'completed':
+                    raise ValueError('only completed operations can have a result')
+                self.read_result(row)
         for identity, row in value['pending'].items():
             if (identity not in value['operations'] or not isinstance(row, dict)
                     or set(row) != {'status', 'key', 'artifact', 'parent', 'basis', 'operation'}
@@ -125,7 +129,7 @@ class RetainedStateStore:
         if sum(row['status'] == 'pending' for row in value['pending'].values()) > 1:
             raise ValueError('conflicting retained pending updates')
 
-    def _write(self, value):
+    def write_checkpoint(self, value):
         self._validate(value)
         text = canonical_json(value)
         if len(text.encode()) > 8_000_000:
@@ -149,7 +153,7 @@ class RetainedStateStore:
         with self._lock():
             value = self.read()
             result = change(value)
-            self._write(value)
+            self.write_checkpoint(value)
             return result
 
     def observe(self, evidence):
@@ -285,7 +289,19 @@ class RetainedStateStore:
             return self.mutate(change)
 
 
-    def finish(self, identity, *, status, key=None, text=None, parent=None, processed=None, turns=None, publish=False):
+    def read_result(self, row):
+        result = json.loads(self.artifacts.read_text(row['result']))
+        if (not isinstance(result, dict)
+                or set(result) != {'id', 'library_id', 'timestamp', 'added', 'updated', 'removed', 'evidence'}
+                or any(not isinstance(result[key], str) or not result[key] for key in ('id', 'library_id', 'timestamp'))
+                or any(not isinstance(result[key], list) or len(result[key]) > 128
+                       or any(not isinstance(item, str) or not item or len(item) > 1024 for item in result[key])
+                       for key in ('added', 'updated', 'removed', 'evidence'))):
+            raise ValueError('invalid retained operation result')
+        return result
+
+    def finish(self, identity, *, status, key=None, text=None, parent=None, processed=None, turns=None,
+               publish=False, result=None):
         if status not in {'completed', 'failed', 'cancelled', 'unknown'}:
             raise ValueError('invalid maintenance terminal status')
         reference = self.artifacts.put_text(text).artifact_id if text is not None else None
@@ -308,6 +324,8 @@ class RetainedStateStore:
                     value['processed'] = processed
                 if turns is not None:
                     value['consolidated_turns'] = turns
+            if result is not None:
+                record['result'] = self.artifacts.put_text(canonical_json(result)).artifact_id
             record['status'] = status
         self.mutate(change)
 
@@ -327,11 +345,11 @@ class RetainedStateStore:
                 raise ValueError('retained state changed before activation')
             value = deepcopy(previous)
             value['libraries'].update(references)
-            self._write(value)
+            self.write_checkpoint(value)
             try:
                 activate()
             except BaseException:
-                self._write(previous)
+                self.write_checkpoint(previous)
                 raise
 
     def review_with_activation(self, identity, action, activate):
@@ -352,11 +370,11 @@ class RetainedStateStore:
             previous = self.read()
             value = deepcopy(previous)
             result = change(value)
-            self._write(value)
+            self.write_checkpoint(value)
             try:
                 activate()
             except BaseException:
-                self._write(previous)
+                self.write_checkpoint(previous)
                 raise
             return result
 
@@ -368,6 +386,7 @@ class RetainedStateStore:
         value['libraries'] = {}
         references = {row['artifact'] for row in value['evidence']}
         references.update(row['artifact'] for row in value['pending'].values())
+        references.update(row['result'] for row in value['operations'].values() if 'result' in row)
         for row in value['operations'].values():
             if 'journal' in row:
                 references.add(row['journal'])

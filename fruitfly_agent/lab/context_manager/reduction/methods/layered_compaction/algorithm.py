@@ -70,6 +70,8 @@ class LayeredCompactionReducer:
         # A single oversized new result must also be externalized when the request cannot fit.
         if size(projected) > allowance:
             projected = shrink_results(projected, items, self.history.resource_prefix, self.config, force=True)
+        shortened = sum(before != after for before, after in zip(snapshot.messages, projected))
+        actions = [f'Shortened {shortened} tool result(s)'] if shortened else []
         changed = projected != snapshot.messages
         attempt = previous['attempt'] if previous and previous['policy'] == self.policy else None
         summary_text = ''
@@ -112,6 +114,9 @@ class LayeredCompactionReducer:
                 candidate = (*retained, CustomMessage(CUSTOM_KIND_COMPACTION, note), *tail)
                 if size(candidate) < size(projected):
                     projected, changed = tuple(candidate), True
+                    actions.append('Archived earlier history')
+                    if summary_reference:
+                        actions.append('Included a history summary')
         if snapshot.signal is not None and snapshot.signal.is_set():
             raise asyncio.CancelledError
         if not changed or size(projected) >= before or size(projected) > allowance:
@@ -125,7 +130,7 @@ class LayeredCompactionReducer:
         return ContextDecision(messages=tuple(projected), state=self._state(items, projected, attempt),
             retry=force, mechanism_id=self.mechanism_id, base_revision=snapshot.revision,
             estimated_tokens_before=before, metadata={'mode': self.config.mode, 'source_count': len(items),
-                'estimated_tokens_after': int(size(projected))})
+                'estimated_tokens_after': int(size(projected)), 'actions': actions})
 
     def _state(self, items, messages, attempt):
         references = sorted({reference for message in messages if isinstance(message, CustomMessage)

@@ -83,6 +83,7 @@ class TerminalFrontend:
             menu_scope=self.menu_scope, input_stream=self.input, output_stream=self.output,
             line_editor=lambda: self.line_editor, write=self.renderer.write_system,
             welcome=self.renderer.show_welcome, show_history=self.show_history,
+            browse_history=self.browse_history,
         )
         for name, handler in (command_handlers or {}).items():
             self.commands.register(name, handler)
@@ -95,6 +96,7 @@ class TerminalFrontend:
             configure_completion(lambda query: complete_command(query, self.command_descriptions()))
 
     async def run(self) -> int:
+        environment_watch = None
         try:
             self._activate_inline_terminal()
             if self.input is sys.stdin and self.input.isatty():
@@ -108,8 +110,13 @@ class TerminalFrontend:
                 enable(bool(self.input.isatty()))
             self.renderer.show_welcome(self.session.status)
             await self.show_history()
+            if self.bindings.check_execution_environment is not None:
+                environment_watch = asyncio.create_task(self._watch_execution_environment())
             return await self._run_loop()
         finally:
+            if environment_watch is not None:
+                environment_watch.cancel()
+                await asyncio.gather(environment_watch, return_exceptions=True)
             enable = self.bindings.enable_authorization
             if enable is not None:
                 enable(False)
@@ -128,6 +135,31 @@ class TerminalFrontend:
                     self.renderer.finish_line()
                 finally:
                     self._suspend_inline_terminal()
+
+    async def _watch_execution_environment(self) -> None:
+        check = self.bindings.check_execution_environment
+        if check is None:
+            return
+        last = ('', '')
+        next_probe = 0.0
+        loop = asyncio.get_running_loop()
+        while True:
+            status = self.session.status
+            observation = status.execution_environment_observation
+            state = observation.partition(' · ')[0]
+            current = (status.session_path, state)
+            if current != last:
+                label = f'{status.execution_environment.label} · {state}' if state and status.execution_environment else ''
+                if self._inline_display is not None:
+                    self._inline_display.set_environment_status(label)
+                elif label:
+                    self.renderer.write_system(label + '\n')
+                last = current
+                next_probe = loop.time() + 30
+            if state == 'Verified' and loop.time() >= next_probe:
+                next_probe = loop.time() + 30
+                await check()
+            await asyncio.sleep(1)
 
     async def _run_loop(self) -> int:
         while True:
@@ -374,6 +406,18 @@ class TerminalFrontend:
                 signal.set_wakeup_fd(previous_wakeup)
             self._reader_interrupt.clear()
             self._activate_inline_terminal()
+
+    async def browse_history(self, *, close: bool = False) -> bool:
+        display, conversation = self._inline_display, self.bindings.conversation
+        if display is None or conversation is None:
+            return False
+        if close:
+            display.set_history_view(False)
+            return True
+        if not display.fullscreen:
+            display.set_history_view(True)
+            await self.renderer.show_history(conversation())
+        return True
 
     async def show_history(self, *, older: bool = False) -> None:
         # History is optional for existing embedding hosts implementing TerminalSession.

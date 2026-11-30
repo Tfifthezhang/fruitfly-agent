@@ -10,7 +10,8 @@ Configuration completeness does not establish network availability.
 
 Run opens the [shared configuration editor](../configuration/README.md) on a
 Configure choice. Saving returns to this panel without starting resources.
-Only Start prepares and starts an Application. A recoverable startup failure
+Choose **Working directory** to select the local workspace for configuration
+and startup. Only Start prepares and starts an Application. A recoverable startup failure
 returns here with its reason; configuration remains available. There is no
 automatic local fallback. Cleanup failures end the process instead of retrying.
 

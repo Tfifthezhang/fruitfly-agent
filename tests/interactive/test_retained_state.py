@@ -19,6 +19,22 @@ class RetainedApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Retry is already authorized. Use /memory run', authorized)
         self.assertNotIn('To authorize retry', authorized)
 
+    async def test_memory_details_present_saved_batch_and_runtime_revisions(self):
+        state = {
+            'saved_revision': 'saved', 'loaded_revision': 'loaded',
+            'last_result': {'id': 'batch-1', 'added': ['memory-one'], 'updated': [], 'removed': []},
+        }
+        handler = retained_handler(kind='memory', describe=lambda kind: state,
+            read=lambda *args: '', review=lambda *args: '')
+        overview = await handler(InteractiveCommand('memory'))
+        details = await handler(InteractiveCommand('memory', ('details',)))
+        self.assertEqual(['Storage', 'Maintenance', 'Retained entries'],
+                         [section.title for section in overview.panel.sections])
+        self.assertNotIn('memory-one', overview.text)
+        self.assertIn('memory-one', details.text)
+        self.assertIn(('Saved revision', 'saved'), details.panel.sections[0].rows)
+        self.assertIn(('Loaded revision', 'loaded'), details.panel.sections[0].rows)
+
     async def test_foreground_submission_proceeds_without_cancelling_maintenance(self):
         started = asyncio.Event(); cancelled = asyncio.Event()
         class Maintenance:

@@ -58,6 +58,9 @@ class PreparedToolProvider:
     status: Callable[[], tuple[ToolServiceInfo, ...]] = lambda: ()
 
 
+TOOL_AUTHORIZATION_POLICIES = "tool-authorization-policies"
+
+
 class ProviderToolAuthorizer:
     """Route only explicitly registered external tools; preserve the host policy."""
 

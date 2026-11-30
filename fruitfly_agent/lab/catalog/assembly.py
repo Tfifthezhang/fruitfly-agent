@@ -60,6 +60,8 @@ class AssemblyContext:
     work_products: Any = None
     artifact_store: Any = None
     host_capabilities: frozenset[str] = frozenset()
+    personal_documents: Mapping[str, str] = field(default_factory=dict)
+    host_actions: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "workspace", self.workspace.resolve())

@@ -26,6 +26,10 @@ from tests.support.media import image, png_bytes, write_models
 
 
 class MultimodalTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, 'home', return_value=home))
+
     async def test_attach_send_save_and_resume_use_frozen_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

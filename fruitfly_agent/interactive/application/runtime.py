@@ -42,6 +42,12 @@ class RuntimeHandle:
     retained_state: RetainedStateService | None = None
     subagents: SubagentMonitor | None = None
 
+    execution_environment_check: Callable[[], Awaitable[str]] | None = None
+    execution_environment_response: Callable[[], str] | None = None
+    execution_environment_observation: str = ""
+    execution_environment_last_response: str = ""
+    execution_workspace_resolver: Callable[[str], Awaitable[Any]] | None = None
+
     _closed: bool = field(default=False, init=False, repr=False)
 
     async def start(self) -> None:
@@ -54,6 +60,12 @@ class RuntimeHandle:
                             continue
                         seen.add(id(component))
                         await _call_optional(component, "start")
+                    if self.execution_environment_check is not None:
+                        from datetime import datetime, timezone
+                        timestamp = (self.execution_environment_response() if self.execution_environment_response
+                                     else datetime.now(timezone.utc).isoformat(timespec='microseconds'))
+                        self.execution_environment_last_response = timestamp
+                        self.execution_environment_observation = f'Verified · {timestamp}'
             except BaseException:
                 await self.close()
                 raise

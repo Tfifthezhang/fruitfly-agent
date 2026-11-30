@@ -8,6 +8,7 @@ from fruitfly_agent.improvement.contracts.text import TEXT_TARGET_PREFIX
 from fruitfly_agent.lab.context_manager.augmentation.skills.improvement import register
 from fruitfly_agent.lab.context_manager.augmentation.skills.library import state_surface, capture_library
 from fruitfly_agent.lab.context_manager.augmentation.skills.resources import capture_skills
+from fruitfly_agent.lab.context_manager.augmentation.skills.directory_source import admit_directory
 from .config import parameters
 from .algorithm import SkillCatalogTransformer
 from .index import render_catalog
@@ -39,5 +40,6 @@ def install(state, context, values):
     if captured.diagnostics:
         text += '\nSkill loading diagnostics:\n' + '\n'.join(captured.diagnostics[:8])
     state = state.with_component('skill-resources', captured)
+    state = state.with_component('skill-package-admission', admit_directory)
     return state.with_context_stage(ContextStage('skills', 'augmentation',
         SkillCatalogTransformer(text, values['max_chars'], directory), order=30))

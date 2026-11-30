@@ -63,7 +63,7 @@ class ConfigurationApplicationTest(unittest.IsolatedAsyncioTestCase):
                 history = path.read_bytes()
                 controller.select_model('b')
                 if phase == 'construction':
-                    failure = patch('fruitfly_agent.run.application.build_runtime', side_effect=ValueError('injected failure'))
+                    failure = patch('fruitfly_agent.run.application.build_prepared_runtime', side_effect=ValueError('injected failure'))
                 elif phase == 'startup':
                     failure = patch.object(RuntimeHandle, 'start', AsyncMock(side_effect=RuntimeError('injected failure')))
                 elif phase == 'saving':
@@ -229,7 +229,7 @@ class ConfigurationApplicationTest(unittest.IsolatedAsyncioTestCase):
         before = path.read_bytes()
         app.configuration.select_model('b')
         app.configuration.save()
-        with patch('fruitfly_agent.run.application.build_runtime', side_effect=ValueError('invalid component settings')):
+        with patch('fruitfly_agent.run.application.build_prepared_runtime', side_effect=ValueError('invalid component settings')):
             with self.assertRaisesRegex(ValueError, 'invalid component settings'):
                 await app.apply_configuration()
         self.assertEqual(path.read_bytes(), before)

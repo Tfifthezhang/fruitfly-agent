@@ -14,8 +14,11 @@ from .agent_runtime import PreparedAgentRuntime, AgentRuntimeError, prepare_agen
 from .components import resolve_execution_conditions
 from .catalog import LabCatalog
 from .tool_providers import (PreparedToolProvider, ToolProviderContext, ToolServiceInfo,
-                             ToolServiceStart, ProviderToolAuthorizer)
-from fruitfly_agent.lab.environment.description import EXECUTION_ENVIRONMENT_COMPONENT, ExecutionEnvironmentDescription
+                             ToolServiceStart, ProviderToolAuthorizer, TOOL_AUTHORIZATION_POLICIES)
+from fruitfly_agent.lab.environment.description import (
+    EXECUTION_ENVIRONMENT_CHECK, EXECUTION_ENVIRONMENT_COMPONENT, EXECUTION_ENVIRONMENT_RESPONSE, EXECUTION_WORKSPACE_RESOLVER,
+    ExecutionEnvironmentDescription, ExecutionWorkspace,
+)
 from .models import (
     ActivationScope,
     ContextPhase,
@@ -31,13 +34,18 @@ from .models import (
     ParameterKind,
     ResolvedMechanism,
 )
+from fruitfly_agent.lab.context_manager.augmentation.memory.markdown import LayeredMemoryCodec, MemoryMarkdownCodec
+from fruitfly_agent.lab.context_manager.augmentation.memory.methods.file_memory.validation import is_promotable_entry
 
 
 __all__ = [
-    "prepare_agent_config", "resolve_execution_conditions", "AgentRuntimeError", "PreparedAgentRuntime", "PreparedToolProvider", "ToolProviderContext", "ToolServiceInfo", "ToolServiceStart", "ProviderToolAuthorizer",
+    "prepare_agent_config", "resolve_execution_conditions", "AgentRuntimeError", "PreparedAgentRuntime", "PreparedToolProvider", "ToolProviderContext", "ToolServiceInfo", "ToolServiceStart", "ProviderToolAuthorizer", "TOOL_AUTHORIZATION_POLICIES",
     "ComponentSpec", "ResolvedHarness", "resolve_harness", "verify_runtime",
     "PermissionPolicy", "apply_permission_policy",
-    "EXECUTION_ENVIRONMENT_COMPONENT", "ExecutionEnvironmentDescription",
+    "EXECUTION_ENVIRONMENT_CHECK", "EXECUTION_ENVIRONMENT_COMPONENT", "ExecutionEnvironmentDescription",
+    "EXECUTION_WORKSPACE_RESOLVER", "ExecutionWorkspace",
+    "EXECUTION_ENVIRONMENT_RESPONSE",
+    "LayeredMemoryCodec", "MemoryMarkdownCodec", "is_promotable_entry",
     "ActivationScope",
     "ContextPhase",
     "MechanismFamily",

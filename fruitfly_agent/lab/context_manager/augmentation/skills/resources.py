@@ -1,5 +1,5 @@
 """One bounded Skill metadata/body snapshot for local and SSH runtimes."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import os
 
@@ -13,12 +13,14 @@ class SkillResources:
     skills: tuple[Skill, ...]
     snapshot: StateSnapshot
     diagnostics: tuple[str, ...]
+    binary: dict[str, bytes] = field(default_factory=dict)
 
     def freeze(self):
         return self.snapshot
 
     def mount(self, resources, name='skills'):
         documents = {entry.path: entry.content.encode('utf-8') for entry in self.snapshot.files}
+        documents.update(self.binary)
         prefix = resources.mount(name, lambda path: documents[path])
         locations = {skill.file_path: prefix + Path(skill.file_path).relative_to(self.workspace).as_posix()
                      for skill in self.skills}

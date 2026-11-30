@@ -17,9 +17,10 @@ Use FruitFlyAgent through stdin/stdout, menus, and live events. Application owns
 | Inspect activity | `/status`: model, prompt, workspace, session, committed conversation message count, state, queue, pending candidates, context usage bar/percentage, and session compaction count. |
 | Inspect the active harness | `/lab`: active context mechanisms, execution environment, installed tools and supplied capabilities. |
 | Cancel active work | `/cancel` or the first Ctrl+C; clear pending Application input. |
-| Exit | `/exit`, `/quit`, or a second Ctrl+C within three seconds; drain cancelled work before resource cleanup. |
+| Exit | `/exit` or a second Ctrl+C within three seconds; drain cancelled work before resource cleanup. |
 | Clear a draft | First Ctrl+C while idle; normal submitted input resets the double-press interval. |
 | Restore a conversation | `/resume` to choose a session; `/resume PATH` to switch directly. |
+| Switch a local workspace | Choose **Working directory** before starting, or use `/cd PATH` to open a fresh session in another workspace. Use `/cd` to display the current execution directory. |
 | Review live details | `/trace` |
 
 POSIX ANSI terminals support live input, history, cancellation, and bracketed paste. Non-ANSI POSIX TTY input uses a stoppable canonical reader and handles SIGINT while a run is waiting. Redirected input uses sequential line-based fallback and cannot consume `/cancel` during a run. Display limits do not alter model context or stored messages. `NO_COLOR` and terminal capabilities affect rendering.
@@ -29,6 +30,20 @@ The editable input area has a contrasting background, an emphasized `❯` prefix
 Embeddings may explicitly request the optional fullscreen display, with its separate browsing and copy controls described in [I/O](io/README.md). The built-in chat does not require F2/F3 for browsing or selection. Terminal modes remain presentation state, outside Agent configuration and Session persistence.
 
 Live reasoning text is hidden. The existing activity display indicates reasoning, answer reception, and tool execution; redirected output keeps brief activity milestones without animation. Reasoning summaries are also hidden. This presentation policy adds no model requests and does not change reasoning usage. Ordinary assistant text and bounded tool output remain visible.
+
+The input area displays observations for an active SSH connection.
+`/status` also shows the latest observation and its timestamp. Idle probes
+use a short-lived channel on the existing SSH connection.
+
+Use `/history` on an ANSI terminal to open the application-owned history
+viewport with an editable input area at the bottom. Scroll with the mouse or
+paging controls. `/history close` restores the native terminal screen.
+Streams without an ANSI viewport retain paged history with `/history older`.
+
+Compaction reports the outcome and available estimates. Reducers can also
+describe what changed. Run failures show a summary with details in `/trace`.
+ANSI Markdown renders common dollar-delimited math as terminal notation.
+Unsupported expressions remain visible in their original notation.
 
 ## Complete a command
 
@@ -205,7 +220,7 @@ frontend.commands.register("describe", describe, summary="Show the runtime ident
 # await frontend.run() starts terminal input.
 ```
 
-Names are lowercase, path-free tokens. Duplicate registration raises an error. Terminal descriptions override same-name base descriptions in the same order as execution; `/quit` retains its `/exit` alias. `frontend.commands.register(name, handler, replace=True)` explicitly replaces a registered terminal handler. `/quit` is parsed as `/exit`. Custom commands appear in default `/help` and completion automatically. Optional `summary`, `usage` and `discoverable` registration fields control discovery. Hidden registrations still retain execution behavior. Original `command_handlers={...}` mappings remain supported without metadata. Default help uses the effective registry; explicitly supplied help handlers retain their dispatch priority. Handler exceptions propagate through the frontend's normal cleanup; handlers own their service-specific diagnostics.
+Names are lowercase, path-free tokens. Duplicate registration raises an error. Terminal descriptions override same-name base descriptions in the same order as execution. `frontend.commands.register(name, handler, replace=True)` explicitly replaces a registered terminal handler. Custom commands appear in default `/help` and completion automatically. Optional `summary`, `usage` and `discoverable` registration fields control discovery. Hidden registrations still retain execution behavior. Original `command_handlers={...}` mappings remain supported without metadata. Default help uses the effective registry; explicitly supplied help handlers retain their dispatch priority. Handler exceptions propagate through the frontend's normal cleanup; handlers own their service-specific diagnostics.
 
 [Built-in features](features/README.md) register configuration, recovery, improvement, and cancellation outside the input loop. The frontend owns stdin and lending/restoring the menu display. A handler needing a menu can use `frontend.menu_scope()` while the main loop is dispatching it; do not start a second reader. Operations that change work or runtimes must call Application's public APIs so its state checks remain authoritative.
 

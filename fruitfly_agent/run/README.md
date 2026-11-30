@@ -47,6 +47,16 @@ their complete profile. See [restoration](../../CONFIGURATION.md#restore-default
 
 Interactive recovery displays original saved conversation through the same history component for both entry points. Startup selects the latest available non-empty session in the workspace. The picker shows unavailable files with reasons. Both paths use the selected current configuration and continue the original file without tool/model replay.
 
+## Use local project instructions
+
+The interactive and single-task CLI read `agent.md` from the actual local
+working directory before constructing the runtime. With `--cwd`, this is the
+selected directory. The filename matches exactly, including case. Empty files
+are ignored. Present files must be regular UTF-8 files of at most 32 KiB.
+FruitFlyAgent includes their contents in the request and stores the source
+hash in the runtime manifest. An explicit resume reads the current file.
+Runtime replacement within the same conversation reuses the captured source.
+
 ## Submit images
 
 The selected model must declare `capabilities.vision: true`. Image submission

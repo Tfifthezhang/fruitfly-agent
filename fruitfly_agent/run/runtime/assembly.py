@@ -6,7 +6,7 @@ import hashlib
 import json
 from fruitfly_agent.core.observation import current_observation
 
-from fruitfly_agent.lab.catalog import PermissionPolicy, apply_permission_policy, ProviderToolAuthorizer
+from fruitfly_agent.lab.catalog import PermissionPolicy, apply_permission_policy, ProviderToolAuthorizer, TOOL_AUTHORIZATION_POLICIES
 from fruitfly_agent.interactive.interaction.authorization import AuthorizationService
 from fruitfly_agent.run.runtime.permissions import default_permission_policy
 
@@ -71,6 +71,36 @@ def build_runtime(
     shared_authorization: Any = None,
     work_product_store: Any = None,
 ) -> RuntimeAssembly:
+    """Build through the stable public assembly contract."""
+    return build_prepared_runtime(profile, config_path=config_path, catalog=catalog, environment=environment,
+        session=session, cwd=cwd, provider_registry=provider_registry, resource_sink=resource_sink,
+        artifact_store=artifact_store, artifact_bindings=artifact_bindings, task_pack_sources=task_pack_sources,
+        permission_policy=permission_policy, tool_providers=tool_providers, model_specs=model_specs,
+        shared_authorization=shared_authorization, work_product_store=work_product_store)
+
+
+def build_prepared_runtime(
+    profile: HarnessProfile,
+    *,
+    config_path: Path,
+    catalog: LabCatalog,
+    environment: Mapping[str, str],
+    session: Session,
+    cwd: Path,
+    provider_registry: ProviderRegistry | None = None,
+    resource_sink: list[Any] | None = None,
+    artifact_store: DataArtifactStore | None = None,
+    artifact_bindings: Mapping[str, str] | None = None,
+    task_pack_sources: tuple = (),
+    permission_policy: PermissionPolicy | None = None,
+    tool_providers: Mapping[str, Any] | None = None,
+    model_specs: Mapping[str, ModelSpec] | None = None,
+    shared_authorization: Any = None,
+    work_product_store: Any = None,
+    project_instructions: str = "",
+    personal_documents: Mapping[str, str] | None = None,
+    host_actions: Mapping[str, Any] | None = None,
+) -> RuntimeAssembly:
     """Build a fresh runtime; no result is applied until all installers succeed."""
 
     profile = configure_profile(profile, catalog)
@@ -92,6 +122,11 @@ def build_runtime(
         if store.put_text(text).artifact_id != reference:
             raise ValueError('configured artifact content identity differs')
     prompt_text, prompt_identity = resolve_base_prompt(profile.prompt, store)
+    project_source = {}
+    if project_instructions:
+        reference = store.put_text(project_instructions).artifact_id
+        project_source = {'project_instructions': {'path': 'agent.md', 'content_hash': reference}}
+        prompt_text += '\n\n## Workspace guidance (agent.md)\n\n' + project_instructions
     models, selected_model_profile, main_spec = resolve_profile_models(
         profile,
         config_path,
@@ -188,10 +223,11 @@ def build_runtime(
     from fruitfly_agent.run.storage.work_products import WorkProductStore
     work_products = work_product_store or WorkProductStore(session.path.with_suffix(session.path.suffix + ".work"), store)
     from .child_runtime import ChildRuntimeFactory
-    child_factory = ChildRuntimeFactory(build=build_runtime, profile=profile,
+    child_factory = ChildRuntimeFactory(build=build_prepared_runtime, profile=profile,
         config_path=config_path, catalog=catalog, environment=environment, cwd=cwd,
         provider_registry=registry, artifacts=store, permission_policy=policy,
-        model_specs=models, authorization=approvals, parent_path=session.path, work_products=work_products)
+        model_specs=models, authorization=approvals, parent_path=session.path, work_products=work_products,
+        project_instructions=project_instructions, personal_documents=personal_documents, host_actions=host_actions)
     assembled = assemble_lab(
         base,
         catalog=catalog,
@@ -216,6 +252,8 @@ def build_runtime(
                                    'max_tokens': spec.max_output_tokens} for name, spec in models.items()},
             media_writer=media.put,
             media_reader=media.read,
+            personal_documents=personal_documents or {},
+            host_actions=host_actions or {},
         ),
     )
     # Apply host policy after all installers, so an installer cannot accidentally omit it.
@@ -224,6 +262,10 @@ def build_runtime(
         confirm=approvals.confirm, audit=audit, process_environment=process_environment)
     permission_identity = getattr(secured.tool_authorizer, 'identity', policy.identity)()
     external_policies = {name: rule for provider in prepared.values() for name, rule in provider.policies.items()}
+    action_policies = assembled.components.get(TOOL_AUTHORIZATION_POLICIES, {})
+    if set(external_policies) & set(action_policies):
+        raise ValueError('conflicting tool authorization owners')
+    external_policies.update(action_policies)
     if external_policies:
         secured = replace(secured, tool_authorizer=ProviderToolAuthorizer(secured.tool_authorizer, external_policies, approvals.confirm, audit=audit))
     assembled = replace(assembled, config=secured,
@@ -252,7 +294,7 @@ def build_runtime(
                           key=lambda row: (row['role'], row['id'])))
     manifest_payload: dict[str, Any] = {
         "schema_version": manifest_version,
-        "harness": {**inventory.to_dict(), 'configuration_sources': list(configuration_sources),
+        "harness": {**inventory.to_dict(), **project_source, 'configuration_sources': list(configuration_sources),
                     'tool_contracts': list(assembled.components.get('tool-contracts', ()))},
         "profile": profile.profile_id,
         "model_profile": selected_model_profile,

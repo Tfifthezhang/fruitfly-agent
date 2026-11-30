@@ -21,7 +21,7 @@ import fruitfly_agent
 assert Path(fruitfly_agent.__file__).resolve().is_relative_to(root)
 from fruitfly_agent.lab.catalog import builtin_catalog
 from fruitfly_agent.lab.context_manager.augmentation.skills.library import builtin_entries
-assert len(builtin_entries()) == 4
+assert len(builtin_entries()) == 5
 catalog = builtin_catalog()
 assert catalog.get('file-memory').descriptor.normalize_parameters({})['extract_after_user_chars'] == 8000
 assert catalog.get('file-memory').descriptor.normalize_parameters({})['extraction']

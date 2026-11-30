@@ -49,9 +49,23 @@ Unknown fields and obsolete flat profile fields are rejected.
 
 `--cwd`, `--config`, and `--profile` select the process's workspace and configuration. `--approve-tools` explicitly answers tool confirmation requests for a fresh non-interactive task in a trusted isolated environment; protected paths remain denied. A relative catalog path resolves from the system config; component/task references resolve from their declaring files. Saving persists choices. An active runtime changes only through explicit Application replacement, including configuration application or recovery.
 
-The Agent CLI reads `.fruitfly/secrets.env` from the selected workspace, including when using `--cwd`. Process environment values take precedence over that file, including explicit empty values. It does not fall back to another workspace's secret file.
+Daily configuration selection checks explicit `--config`, the workspace's
+`.fruitfly/config.yaml`, and `~/.fruitfly/config.yaml` in that order. An existing
+workspace catalog can bootstrap a project with no saved configuration. A fresh
+installation uses the personal directory for its initial configuration.
+The CLI reads `secrets.env` beside the selected configuration. Process environment
+values take precedence, including explicit empty values. A configured model
+catalog path resolves relative to its settings file. Root `.env` and root
+`models.yaml` are outside automatic discovery.
 
-Model discovery uses `.fruitfly/models.yaml`. An explicitly selected catalog path takes precedence. Secrets use `.fruitfly/secrets.env` and the process environment; root `.env` and root `models.yaml` are not implicit inputs. Explicit custom catalog paths remain supported.
+The daily CLI stores local Sessions in `.fruitfly/sessions/` and immutable
+runtime artifacts in `.fruitfly/state/artifacts/`. Read-only workspaces use a
+stable directory under `~/.fruitfly/state/`. SSH workspaces keep separate client
+state under the selected local project's `.fruitfly/remote/`. The startup
+panel's **Working directory** choice selects the local project. Use `/cd PATH`
+in a session to activate a fresh session in the target execution directory.
+The local working directory controls tool paths and the exact `agent.md`
+project instructions file. See [Run](fruitfly_agent/run/README.md#use-local-project-instructions).
 
 Daily and experiment configs reference the shared `models.yaml`. Each profile's
 `models.roles` selects the executor alias and auxiliary aliases or
@@ -464,12 +478,11 @@ sessions. `models.roles.memory_maintenance` inherits executor and constructs its
 client only when generation starts. Advanced H instructions and bounds are in the
 same File memory component. Retained note text is the attached S surface.
 
-Memory is shared through `.fruitfly/memory/`. Validated maintenance publishes
-content and progress atomically; each session refreshes before a later task.
-`/memory` shows revisions and failures. Legacy pending batches still support
-explicit commit or reject. `/memory import WORKSPACE` imports old project evidence;
-`/memory retry OPERATION` authorizes retry of an unknown call. Normal
-maintenance is H operating on S and needs no I editor/evaluator. The `memory-learning`
+Daily CLI project notes live in `.fruitfly/memory/` and personal notes in
+`~/.fruitfly/memory/`. Use `/memory` to locate and inspect the notes, then edit
+the Markdown in your editor. Sessions refresh the effective notes before the
+next task. The workspace checkpoint holds progress and batches for recovery.
+Automatic maintenance is H operating on S and needs no I editor/evaluator. The `memory-learning`
 execution compares H candidates with trial-local learning and private downstream
 evaluation. One-shot tasks disable user and workspace retained-state services and consume
 only frozen initial content. Skills are also enabled by default; `/skills` lists

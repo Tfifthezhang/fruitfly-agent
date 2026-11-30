@@ -7,8 +7,8 @@ from fruitfly_agent.providers.workspace import WorkspacePaths
 
 
 class CredentialDraft:
-    def __init__(self, workspace: Path, environment: dict[str, str]):
-        self.workspace = workspace
+    def __init__(self, workspace: Path, environment: dict[str, str], *, path: Path | None = None):
+        self.path = path if path is not None else WorkspacePaths(workspace).secret_file()
         self.environment = environment
         self.values: dict[str, str] = {}
 
@@ -30,7 +30,7 @@ class CredentialDraft:
     def payloads(self) -> dict[Path, str]:
         if not self.values:
             return {}
-        path = WorkspacePaths(self.workspace).secret_file()
+        path = self.path
         if path.is_symlink():
             raise ValueError('Refusing to write credentials through a symlink')
         text = path.read_text(encoding='utf-8') if path.is_file() else ''

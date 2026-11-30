@@ -28,6 +28,16 @@ the component grammar linked above; it has no flat `prompt`, `execution`,
 
 The example uses `.fruitfly/models.yaml`, resolved relative to `.fruitfly/config.yaml`. Explicit catalog paths keep precedence over workspace discovery. See the [file selection rules](../../../CONFIGURATION.md#files-and-precedence).
 
+The daily CLI uses explicit `--config`, a saved project configuration, or
+`~/.fruitfly/config.yaml`, in that order. Without a saved configuration, an
+existing project catalog can bootstrap the project profile. Otherwise Configure
+starts with the personal paths. Credentials are read from `secrets.env` beside
+the selected settings file, with the process environment taking precedence.
+Daily sessions and new immutable artifacts live under the selected project's
+`.fruitfly/`. A read-only project uses its stable directory under
+`~/.fruitfly/state/`. SSH sessions use a dedicated client-side directory for
+the verified remote workspace.
+
 Daily and baseline configs share this model catalog and select aliases separately
 through `models.roles`. Installed initialization creates the catalog only when
 absent and preserves an existing regular catalog unchanged.

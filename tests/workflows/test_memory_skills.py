@@ -78,6 +78,18 @@ class MemorySkillWorkflowTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 target.validate(canonical_json(payload))
 
+    def test_skill_candidate_preserves_optional_protected_metadata(self):
+        target = self.assemble().components['text-target:skill-library']
+        entries = deepcopy(target.entries)
+        entry = next(entry for entry in entries if 'standard_metadata' not in entry)
+        entry['standard_metadata'] = {'metadata': {'fixture': 'original'}}
+        installed = self.assemble(skills=entries).components['text-target:skill-library']
+        for source, replacement in ((target, entries), (installed, target.entries)):
+            payload = json.loads(source.snapshot().text)
+            payload['content']['documents'] = canonical_json(replacement)
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, 'protected document metadata'):
+                source.validate_change(canonical_json(payload), {'editable_fields': ['parameters.content.documents']})
+
     async def test_committed_memory_is_available_to_a_new_session_without_rewriting_sources(self):
         artifacts = DataArtifactStore(self.root / '.fruitfly/artifacts')
         store = RetainedStateStore(self.root / '.fruitfly/retained/project', artifacts)
@@ -112,9 +124,6 @@ class MemorySkillWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('memory-29', resources.read(uri).decode())
 
     def test_oversized_library_is_rejected_before_a_trial_can_be_offered(self):
-        from fruitfly_agent.lab.context_manager.augmentation.skills.library import builtin_entries
-        entries = builtin_entries()
-        for entry in entries:
-            entry['body'] = 'x' * 30000
+        entries = [memory(f'memory-{i}', body='x' * 3500) for i in range(40)]
         with self.assertRaisesRegex(ValueError, 'component text budget'):
-            self.assemble(skills=entries)
+            self.assemble(memories=entries)

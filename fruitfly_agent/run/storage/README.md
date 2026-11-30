@@ -23,7 +23,7 @@ Persist immutable text, candidate records, and readable outputs. Storage validat
 
 | Data | Location |
 |---|---|
-| Immutable text and media | `.fruitfly/artifacts/` |
+| Immutable text and media | Daily CLI uses `.fruitfly/state/artifacts/`. Embedded research hosts use `.fruitfly/artifacts/`. |
 | Candidates | `.fruitfly/improvement/candidates/` |
 | Experiment summaries | `.fruitfly/improvement/runs/`; all submitted outcomes, including no candidate |
 | Readable results | `.fruitfly/improvement/task-results/` |
@@ -60,6 +60,12 @@ contain the resources required by their own imports, without checkout fallback.
 ## Commit retained state
 
 [retained_state.py](retained_state.py) stores locked atomic checkpoints.
+[markdown_memory.py](markdown_memory.py) projects editable Markdown from daily
+project and personal directories into the same retained document contract.
+[workspace_migration.py](workspace_migration.py) copies verified legacy daily
+artifacts and closed Sessions to the corresponding workspace and keeps the
+source available. The migration receipt makes a completed copy idempotent.
+
 [retained_scopes.py](retained_scopes.py) routes owner-declared `user` collections to
 `.fruitfly/memory/state.json`; workspace collections retain
 `.fruitfly/retained/<scope>/state.json`. Immutable user evidence and call responses

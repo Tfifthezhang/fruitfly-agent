@@ -19,6 +19,8 @@ from tests.support.terminal import MenuScriptedLines
 
 class StartupRecoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, 'home', return_value=home))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         _write_catalog(self.root / '.fruitfly/models.yaml', {'offline': 'offline-model'})
         self.provider = FauxProvider()

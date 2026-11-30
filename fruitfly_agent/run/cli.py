@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ from fruitfly_agent.interactive.terminal.io.live import InputInterrupted
 from fruitfly_agent.interactive.terminal.io.controls import InputEnded
 from fruitfly_agent.run.startup import describe_startup
 from fruitfly_agent.providers.config import load_env
-from fruitfly_agent.providers.workspace import WorkspacePaths
+from fruitfly_agent.run.configuration.paths import DailyConfigurationPaths
 
 from fruitfly_agent.run.extensions import load_extensions
 from fruitfly_agent.run.application import RunApplicationFactory, resolve_session_path as _resolve_path
@@ -30,6 +31,45 @@ from fruitfly_agent.core.data_model import TextBlock
 from fruitfly_agent.core.data_model.media import UserContent
 from fruitfly_agent.interactive.terminal.features.tool_services.approval import approve_start
 from fruitfly_agent.interactive.contracts.tool_services import ToolServiceStartPlan
+
+
+def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted, execution_workspace=None):
+    paths = DailyConfigurationPaths.resolve(cwd, config_override, personal_root=Path.home() / ".fruitfly")
+    if execution_workspace is not None:
+        paths = paths.remote(cwd, execution_workspace.identity)
+    environment = {**load_env(paths.secrets), **os.environ}
+    if 'FRUITFLY_MAX_MODEL_CALLS' in environment:
+        raise ValueError('FRUITFLY_MAX_MODEL_CALLS is unsupported; use stage times')
+    usage_path=environment.get('FRUITFLY_MODEL_USAGE_PATH')
+    access_path = environment.get('FRUITFLY_MODEL_ACCESS_FILE')
+    registry: Any
+    if access_path:
+        from fruitfly_agent.providers.gateway.access import access_registry
+        base_registry = access_registry(Path(access_path))
+        registry = ObservedProviderRegistry(base_registry, ModelUsage(receipt=usage_path)) if usage_path else base_registry
+    else:
+        registry = ObservedProviderRegistry(default_registry(), ModelUsage(receipt=usage_path)) if usage_path else None
+    from fruitfly_agent.runtime_spec import load_harness_config
+    config_source = paths.config
+    try:
+        declared = load_harness_config(config_source).select(args.profile).extensions if config_source.is_file() else ()
+    except (ValueError, OSError) as exc:
+        raise ValueError(str(config_source) + ': ' + str(exc)) from exc
+    extensions = load_extensions((*declared, *(getattr(args, 'extension', []) or [])), workspace=cwd)
+    factory = RunApplicationFactory(
+        cwd=cwd, environment=environment, config_path=config_override,
+        profile_id=args.profile, allow_incomplete=not single_task,
+        permission_policy=PermissionPolicy.unrestricted(cwd) if unrestricted else None,
+        provider_registry=registry,
+        tool_service_startup_approval=approve_start,
+        extensions=extensions if extensions.registrations else None,
+        retained_state_enabled=not single_task,
+        use_project_instructions=not unrestricted,
+        daily_paths=paths if not unrestricted else None,
+        user_root=paths.workspace_memory_host if not unrestricted else None,
+        execution_workspace=execution_workspace,
+    )
+    return factory, extensions, paths
 
 
 async def run_cli(args: argparse.Namespace) -> int:
@@ -46,43 +86,20 @@ async def run_cli(args: argparse.Namespace) -> int:
         unrestricted = getattr(args, "unrestricted", False)
         if unrestricted and (not single_task or args.resume or args.approve_tools):
             raise ValueError("--unrestricted requires a fresh non-interactive task and conflicts with --approve-tools")
-        paths = WorkspacePaths(cwd)
-        environment = {**load_env(paths.secret_file()), **os.environ}
-        if 'FRUITFLY_MAX_MODEL_CALLS' in environment:
-            raise ValueError('FRUITFLY_MAX_MODEL_CALLS is unsupported; use stage times')
-        usage_path=environment.get('FRUITFLY_MODEL_USAGE_PATH')
-        access_path = environment.get('FRUITFLY_MODEL_ACCESS_FILE')
-        registry: Any
-        if access_path:
-            from fruitfly_agent.providers.gateway.access import access_registry
-            base_registry = access_registry(Path(access_path))
-            registry = ObservedProviderRegistry(base_registry, ModelUsage(receipt=usage_path)) if usage_path else base_registry
-        else:
-            registry = ObservedProviderRegistry(default_registry(), ModelUsage(receipt=usage_path)) if usage_path else None
-        from fruitfly_agent.runtime_spec import load_harness_config
-        config_source = Path(args.config) if args.config else cwd / '.fruitfly/config.yaml'
-        if not config_source.is_absolute():
-            config_source = cwd / config_source
-        try:
-            declared = load_harness_config(config_source).select(args.profile).extensions if config_source.is_file() else ()
-        except (ValueError, OSError) as exc:
-            raise ValueError(str(config_source) + ': ' + str(exc)) from exc
-        extensions = load_extensions((*declared, *(getattr(args, 'extension', []) or [])), workspace=cwd)
-        factory = RunApplicationFactory(
-            cwd=cwd, environment=environment, config_path=args.config,
-            profile_id=args.profile, allow_incomplete=not single_task,
-            permission_policy=PermissionPolicy.unrestricted(cwd) if unrestricted else None,
-            provider_registry=registry,
-            tool_service_startup_approval=approve_start,
-            extensions=extensions if extensions.registrations else None,
-            retained_state_enabled=not single_task,
-        )
+        config_override = str((cwd / Path(args.config).expanduser()).resolve()) if args.config else None
+
+        def open_workspace(directory, execution_workspace=None):
+            return _workspace_factory(args, directory, config_override, single_task=single_task,
+                                      unrestricted=unrestricted, execution_workspace=execution_workspace)
+
+        factory, _, paths = open_workspace(cwd)
         if not single_task:
-            application = await _start_interactive(args, factory, cwd)
+            application = await _start_interactive(args, factory, cwd, open_workspace=open_workspace)
             if application is None:
                 return 0
         else:
-            session_path = resolve_session_path(args, cwd)
+            factory.prepare_workspace_storage()
+            session_path = resolve_session_path(args, cwd, state_root=paths.workspace_state if not unrestricted else None)
             application = AgentApplication(factory)
         if args.approve_tools:
             async def approve_tool(prompt):
@@ -127,14 +144,38 @@ async def run_cli(args: argparse.Namespace) -> int:
                 if event_stream is not None:
                     event_stream.close()
 
-        from dataclasses import replace
         from fruitfly_agent.interactive.terminal.bindings import TerminalBindings
         from .runtime.clipboard import read_clipboard_image
+        async def activate_workspace(new_factory):
+            extensions = new_factory.extensions
+            entries = extensions.command_entries() if extensions is not None else {}
+            publish_commands = frontend.commands.prepare_group('extensions', entries)
+            await application.replace_factory(new_factory, preserve_session=False)
+            publish_commands()
+
+        async def change_directory(path):
+            status = application.status
+            current = status.execution_environment
+            if path is None:
+                return current.working_directory if current else status.working_directory
+            remote = await application.resolve_execution_workspace(path)
+            if remote is not None:
+                if current is None or remote.directory != current.working_directory:
+                    new_factory, _, _ = open_workspace(Path(status.working_directory), remote)
+                    await activate_workspace(new_factory)
+                return remote.directory
+            target = _resolve_directory(path, Path(status.working_directory))
+            if target != Path(status.working_directory):
+                new_factory, _, _ = open_workspace(target)
+                await activate_workspace(new_factory)
+            return str(target)
+
         frontend = TerminalFrontend(application, bindings=replace(
-            TerminalBindings.from_session(application), clipboard_image=read_clipboard_image))
-        if extensions.registrations:
+            TerminalBindings.from_session(application), clipboard_image=read_clipboard_image,
+            change_directory=change_directory))
+        if getattr(application.runtime_factory, 'extensions', None) is not None:
             from fruitfly_agent.run.extensions.commands import bind_extension_commands
-            bind_extension_commands(frontend.commands, application, factory)
+            bind_extension_commands(frontend.commands, application, application.runtime_factory)
         return await frontend.run()
     except (ValueError, OSError, RuntimeError, SessionCorruptError, TypeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -147,23 +188,31 @@ async def run_cli(args: argparse.Namespace) -> int:
                 print(f"warning: {exc}", file=sys.stderr)
 
 
-def resolve_session_path(args: argparse.Namespace, cwd: Path) -> Path:
+def _resolve_directory(path: str, base: Path) -> Path:
+    directory = (base / Path(path).expanduser()).resolve()
+    if not directory.is_dir():
+        raise ValueError(f'directory does not exist: {directory}')
+    return directory
+
+
+def resolve_session_path(args: argparse.Namespace, cwd: Path, *, state_root: Path | None = None) -> Path:
     """Compatibility wrapper around the application factory's path policy."""
 
     return _resolve_path(
         cwd=cwd,
         session_path=args.session,
         resume=bool(args.resume),
+        state_root=state_root,
     )
 
 
 async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFactory,
-                             cwd: Path) -> AgentApplication | None:
+                             cwd: Path, *, open_workspace=None) -> AgentApplication | None:
     notice = ''
     configure = getattr(args, 'configure', False)
     with transient_screen(sys.stdin, sys.stdout):
         panel = TerminalStartupFrontend()
-        async def start(application: AgentApplication, session_path: Path) -> None:
+        async def start(application: AgentApplication, session_path: Path, *, bind_remote: bool) -> None:
             approval = factory.tool_service_startup_approval
             async def approve(plan: ToolServiceStartPlan) -> bool:
                 if approval is None:
@@ -172,7 +221,28 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                     return await approval(plan)
             factory.tool_service_startup_approval = approve
             try:
-                await application.start(resume=bool(args.resume), session_path=session_path)
+                await application.start(resume=bool(args.resume) and not bind_remote, session_path=session_path)
+                if bind_remote:
+                    remote = await application.resolve_execution_workspace('.')
+                    if remote is None:
+                        raise ValueError('remote environment did not provide a workspace binding')
+                    target, _, _ = open_workspace(cwd, remote)
+                    target.tool_service_startup_approval = approve
+                    fresh_path = None
+                    if args.session and not args.resume:
+                        fresh_path = (target.state_root / 'sessions' / args.session).resolve()
+                    await application.replace_factory(target, preserve_session=False, session_path=fresh_path)
+                    if args.resume:
+                        if args.session:
+                            path = (cwd / args.session).resolve()
+                            if not path.is_relative_to(target.state_root / 'sessions'):
+                                raise ValueError('remote session must belong to the active execution workspace')
+                        else:
+                            sessions = [item for item in application.resumable_sessions() if item.available]
+                            if not sessions:
+                                raise ValueError('no resumable session in the remote workspace')
+                            path = Path(sessions[0].path)
+                        await application.resume(path)
             finally:
                 factory.tool_service_startup_approval = approval
         while True:
@@ -189,25 +259,53 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                     notice = 'Configuration edits discarded.'
                 configure = False
             snapshot = describe_startup(factory.configuration.snapshot(), catalog=factory.catalog,
-                workspace=cwd, resume=bool(args.resume), session=args.session)
-            action = panel.run(snapshot, notice=notice)
+                workspace=cwd, resume=bool(args.resume), session=args.session,
+                configuration_path=str(factory.configuration.config_path))
+            action = panel.run(replace(snapshot, working_directory=str(cwd)), notice=notice)
             if action == 'exit':
                 return None
             if action == 'configure':
                 configure = True
                 continue
+            if action == 'directory':
+                try:
+                    entered = panel.read_directory()
+                    if entered and open_workspace is not None:
+                        target = _resolve_directory(entered, cwd)
+                        factory, _, _ = open_workspace(target)
+                        cwd = target
+                        notice = f'Working directory set to {cwd}'
+                except (ValueError, OSError, RuntimeError) as exc:
+                    notice = f'Directory switch failed: {exc}'
+                except (KeyboardInterrupt, InputInterrupted, InputEnded):
+                    notice = 'Directory selection cancelled.'
+                continue
             application = None
             started = False
             try:
+                prepare_storage = getattr(factory, 'prepare_workspace_storage', None)
+                if prepare_storage is not None:
+                    prepare_storage()
                 # The explicit Start choice also persists a synthesized first-run baseline.
                 if factory.configuration.snapshot().changed and not factory.read_only_configuration:
                     saved = factory.configuration.save()
                     if not saved.saved:
                         raise ValueError(saved.message)
                     factory.reload_configuration()
-                session_path = resolve_session_path(args, cwd)
+                bind_remote = snapshot.remote_execution and open_workspace is not None
+                if bind_remote and args.session and args.resume:
+                    from fruitfly_agent.core.session import Session
+                    from .runtime.recovery import session_manifests
+                    history = Session.inspect((cwd / args.session).resolve())
+                    session_manifests(history)
+                    if history.locked or not history.canonical_messages():
+                        raise ValueError('the selected session is locked or empty')
+                if (args.resume or args.session) and not bind_remote:
+                    session_path = resolve_session_path(args, cwd, state_root=getattr(factory, 'state_root', None))
+                else:
+                    session_path = factory.new_session_path()
                 application = AgentApplication(factory)
-                task = asyncio.create_task(start(application, session_path))
+                task = asyncio.create_task(start(application, session_path, bind_remote=bind_remote))
                 if await panel.wait_for_start(task, environment=snapshot.environment):
                     started = True
                     return application
@@ -258,7 +356,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         default=None,
-        help="settings file (defaults to <cwd>/.fruitfly/config.yaml)",
+        help="settings file (defaults to project then personal configuration)",
     )
     parser.add_argument(
         "--profile",

@@ -23,6 +23,10 @@ from tests.support.terminal import ScriptedLines
 
 
 class ResumeHistoryTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, 'home', return_value=home))
+
     async def test_missing_permissions_changed_model_prompt_and_profile_continue_in_one_file(self):
         from fruitfly_agent.run.runtime.manifest import digest_manifest
         from fruitfly_agent.lab.catalog import PermissionPolicy

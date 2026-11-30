@@ -153,6 +153,12 @@ when needed. Trusted Python plugins still run locally with host privileges.
 
 ## Understand execution and recovery
 
+Use `/cd PATH` to activate a new session in a different remote directory.
+Relative paths resolve from the active remote directory. The host keeps the
+session and retained project resources in a client-side workspace keyed to
+the verified SSH identity and canonical directory. The target directory's
+`agent.md` supplies the project guidance.
+
 | Behavior | Contract / limit |
 |---|---|
 | Shell | Each invocation starts `/bin/bash -c`; no PTY or interactive stdin; shell state does not persist |

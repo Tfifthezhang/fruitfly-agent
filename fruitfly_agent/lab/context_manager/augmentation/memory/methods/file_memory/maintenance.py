@@ -22,6 +22,10 @@ class ThresholdMaintenance:
         self.resolve_provider = resolve_provider
         self.auto_enabled = True
 
+    @property
+    def timeout_seconds(self) -> float:
+        return self.config.timeout_seconds
+
     def request(self, checkpoint, documents, *, manual=False) -> MaintenanceRequest | None:
         if any(v['status'] == 'pending' for v in checkpoint['pending'].values()):
             return None
@@ -153,3 +157,31 @@ class ThresholdMaintenance:
         text = canonical_json(entries) if entries != original else None
         return MaintenanceResult(text, end if operation == 'extract' else request['processed'],
             request['turns'] if operation == 'consolidate' else None)
+
+    async def consolidate_candidates(self, existing_entries, candidates, *, complete=None, observed_at=None):
+        """Consolidate queued cross-project candidates into user-scoped memory."""
+        if not candidates:
+            return None
+        evidence = [MemoryEvidence('promotion', item['id'], canonical_json(item), True) for item in candidates]
+        prompt = canonical_json({
+            'operation': 'consolidate',
+            'memories': existing_entries,
+            'evidence': [{'id': e.identity, 'text': e.text} for e in evidence],
+        })
+        if len(prompt) > self.config.max_input_chars * 2 + 1024:
+            raise ValueError('global memory consolidation exceeds its input budget')
+        if complete is not None:
+            response = await complete(self.consolidation, prompt)
+        else:
+            binding = self.resolve_provider()
+            config = AgentLoopConfig(binding.provider, model=binding.model,
+                max_tokens=self.config.max_output_tokens, max_tool_calls_per_turn=0)
+            result = await AgentRunner(config).run([UserMessage(prompt)], system_prompt=self.consolidation)
+            if result.is_error:
+                raise RuntimeError('global memory consolidation did not complete')
+            assistants = [m for m in result.messages if m.role == 'assistant']
+            response = assistants[-1].text if assistants else ''
+        changes = parse_documents(response)
+        updated = apply_changes(existing_entries, changes, evidence=evidence,
+            observed_at=observed_at or datetime.now(timezone.utc).isoformat(), scope='user')
+        return updated if updated != existing_entries else None

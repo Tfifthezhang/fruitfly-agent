@@ -9,8 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import json
+from time import monotonic
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace as dataclasses_replace
 from .context.validation import valid_tool_links, can_rebase_context
 from .data_model.runtime import ProviderView
 from typing import Any
@@ -208,6 +209,12 @@ async def _commit_decision(
         except (TypeError, ValueError):
             return False
     projection = None
+    started = monotonic()
+
+    async def publish_outcome(outcome):
+        await hooks.emit(BEFORE_COMPACTION, dataclasses_replace(
+            event, outcome=outcome, commit_elapsed_seconds=monotonic() - started))
+
     if decision.messages is not None:
         if not isinstance(decision.messages, tuple) or any(not isinstance(m, message_types) for m in decision.messages):
             return False
@@ -218,19 +225,23 @@ async def _commit_decision(
         if (event.cancel or not isinstance(event.messages, list)
                 or any(not isinstance(m, message_types) for m in event.messages)
                 or not isinstance(event.metadata, dict)):
-            await hooks.emit(BEFORE_COMPACTION, event)
+            await publish_outcome("cancelled" if event.cancel else "rejected")
             return False
         projection = list(event.messages)
         if not valid_tool_links(projection) or not can_rebase_context(ctx.provider, ctx.messages, projection):
+            await publish_outcome("rejected")
             return False
         if ctx.context_meter is not None:
             measurement = await ctx.context_meter.measure(ProviderView(ctx.system_prompt, projection,
                 ctx.tools, ctx.model, ctx.max_tokens), ctx.provider, signal=ctx.signal)
             if not measurement.fits(ctx.context_window):
+                await publish_outcome("rejected")
                 return False
         if ctx.signal is not None and ctx.signal.is_set():
+            await publish_outcome("cancelled")
             raise asyncio.CancelledError
         if current.revision != ctx.revision or decision.base_revision is not None and decision.base_revision != ctx.revision:
+            await publish_outcome("rejected")
             return False
         payload = {'messages': [m.to_dict() for m in projection],
             'tokensBefore': event.estimated_tokens, 'mechanismId': decision.mechanism_id,
@@ -242,6 +253,8 @@ async def _commit_decision(
         payload = {'kind': 'context_state', 'mechanismId': decision.mechanism_id, 'state': state}
         entry_type = 'meta'
     if ctx.signal is not None and ctx.signal.is_set():
+        if projection is not None:
+            await publish_outcome("cancelled")
         raise asyncio.CancelledError
     if ctx.session is not None:
         try:
@@ -249,6 +262,8 @@ async def _commit_decision(
         except Exception as exc:
             # Do not append diagnostics to an uncertain writer with an unconfirmed next ID.
             ctx.session = None
+            if projection is not None:
+                await publish_outcome("failed")
             raise FatalError('context checkpoint persistence failed; reopen the Session before continuing',
                 details={'kind': 'context_commit_unconfirmed', 'error_type': type(exc).__name__}) from exc
     if state is not None:
@@ -257,7 +272,7 @@ async def _commit_decision(
     if projection is not None:
         ctx.messages[:] = projection
         ctx.revision += 1
-        await hooks.emit(BEFORE_COMPACTION, event)
+        await publish_outcome("applied")
     return True
 
 

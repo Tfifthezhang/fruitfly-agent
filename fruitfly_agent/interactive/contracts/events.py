@@ -117,6 +117,10 @@ class CompactionStarted(FrontendEvent):
     estimated_tokens: int
     mechanism_id: str
     trigger: str
+    outcome: str = "applied"
+    estimated_tokens_after: int | None = None
+    actions: tuple[str, ...] = ()
+    commit_elapsed_seconds: float | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

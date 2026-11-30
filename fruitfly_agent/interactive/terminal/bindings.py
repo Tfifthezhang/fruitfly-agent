@@ -46,6 +46,8 @@ class TerminalBindings:
 
     discover_progress: Callable | None = None
     subagents: Callable | None = None
+    check_execution_environment: Callable[[], Awaitable[str]] | None = None
+    change_directory: Callable[[str | None], Awaitable[str]] | None = None
 
     @classmethod
     def from_session(cls, session: Any) -> TerminalBindings:
@@ -74,5 +76,6 @@ class TerminalBindings:
             retained_document=getattr(session, 'retained_document', None),
             retained_action=getattr(session, 'retained_action', None),
             retained_run=getattr(session, 'run_retained', None),
+            check_execution_environment=getattr(session, 'check_execution_environment', None),
         )
 

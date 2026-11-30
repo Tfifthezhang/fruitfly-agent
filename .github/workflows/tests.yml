@@ -71,7 +71,8 @@ jobs:
               path.parent.mkdir(parents=True, exist_ok=True)
               path.write_text('offline-publication-placeholder\n', encoding='utf-8')
           PY
-          python -m build
+          python -m build --wheel --outdir dist
+          python -m build --sdist --outdir dist
       - name: Verify distribution contents exclude local state
         run: |
           python - <<'PY'

@@ -92,7 +92,9 @@ class WorkingMemoryReducer:
                 candidate = None
         return ContextDecision(messages=candidate, state=state, retry=force and candidate is not None,
             mechanism_id=self.mechanism_id, base_revision=snapshot.revision,
-            estimated_tokens_before=self.estimate(snapshot), metadata={'covered': covered, 'offset': offset})
+            estimated_tokens_before=self.estimate(snapshot), metadata={'covered': covered, 'offset': offset,
+                **({'estimated_tokens_after': after, 'actions': ['Updated working memory']}
+                   if candidate is not None else {})})
 
     def execution_artifacts(self):
         """Public, immutable diagnostic material owned by this memory method."""

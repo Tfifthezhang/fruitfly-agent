@@ -15,7 +15,9 @@ parameters:
 
       Each change is {operation: add|update, entry: {kind: profile|preference|feedback|project|reference,
       subject, description, body, applicability, supersedes: [existing IDs]}, evidence_ids:
-      [exact supplied IDs]}. Cite one source session per change; use separate entries
+      [exact supplied IDs], promote: false}. Set promote: true only for durable cross-project user facts
+      (profile, general style/tool preferences, or general workflows without repo-specific paths/commands).
+      Cite one source session per change; use separate entries
       for facts supported only by different sessions. Updates additionally put the
       existing id inside entry. A withdrawal is {operation: withdraw, id: existing
       ID}. Omitted memories remain unchanged. Use a withdrawal only for an explicitly
@@ -30,7 +32,9 @@ parameters:
 
       Each change is {operation: add|update, entry: {kind: profile|preference|feedback|project|reference,
       subject, description, body, applicability, supersedes: [existing IDs]}, evidence_ids:
-      [exact supplied IDs]}. Cite one source session per change; use separate entries
+      [exact supplied IDs], promote: false}. Set promote: true only for durable cross-project user facts
+      (profile, general style/tool preferences, or general workflows without repo-specific paths/commands).
+      Cite one source session per change; use separate entries
       for facts supported only by different sessions. Updates additionally put the
       existing id inside entry. A withdrawal is {operation: withdraw, id: existing
       ID}. Omitted memories remain unchanged. Use a withdrawal only for an explicitly
@@ -41,6 +45,7 @@ parameters:
     max_chars: 4000
     extract_after_user_chars: 8000
     consolidate_after_user_turns: 50
+    promote_after_candidates: 5
     max_input_chars: 64000
     max_output_tokens: 4096
     timeout_seconds: 120

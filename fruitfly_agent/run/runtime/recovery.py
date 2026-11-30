@@ -67,33 +67,38 @@ def record_session_manifest(
     session.append("meta", payload, sync=True)
 
 
-def resolve_session_path(*, cwd: Path, session_path: str | None, resume: bool) -> Path:
+def resolve_session_path(*, cwd: Path, session_path: str | None, resume: bool, state_root: Path | None = None) -> Path:
     if session_path:
         path = Path(session_path)
         return path if path.is_absolute() else (cwd / path).resolve()
     if resume:
-        candidates = [item for item in discover_resumable_sessions(cwd) if item.available]
+        candidates = [item for item in discover_resumable_sessions(cwd, state_root=state_root) if item.available]
         if candidates:
             return Path(candidates[0].path)
         raise ValueError("no available non-empty sessions; use --session PATH to inspect a specific session")
-    return new_session_path(cwd)
+    return new_session_path(cwd, state_root=state_root)
 
 
-def discover_resumable_sessions(cwd: Path, *, current_path: Path | None = None, on_update=None) -> tuple[ResumableSession, ...]:
+def discover_resumable_sessions(cwd: Path, *, current_path: Path | None = None, on_update=None,
+                                state_root: Path | None = None, include_legacy: bool = True) -> tuple[ResumableSession, ...]:
     """Read history without repairing files; show unavailable sessions with reasons."""
     state_dir = cwd / ".fruitfly"
-    paths = list((state_dir / "sessions").glob("*.jsonl"))
+    paths = list((state_dir / "sessions").glob("*.jsonl")) if include_legacy else []
+    if state_root is not None:
+        paths.extend((state_root / "sessions").glob("*.jsonl"))
     legacy = state_dir / "session.jsonl"
-    if legacy.is_file():
+    if include_legacy and legacy.is_file():
         paths.append(legacy)
     current = current_path.resolve() if current_path is not None else None
     candidates = []
-    index = SessionIndex(state_dir / 'cache' / 'session-index')
+    index = SessionIndex((state_root or state_dir) / 'cache' / 'session-index')
+    seen = set()
     paths.sort(key=lambda path: path.name, reverse=True)
     for path in paths:
         resolved = path.resolve()
-        if resolved == current:
+        if resolved == current or resolved in seen:
             continue
+        seen.add(resolved)
         try:
             candidate = index.discover(resolved, lambda: _inspect_candidate(path, resolved))
             if candidate is not None:
@@ -110,9 +115,9 @@ def discover_resumable_sessions(cwd: Path, *, current_path: Path | None = None, 
     return tuple(sorted(candidates, key=lambda item: (item.modified_at, item.path), reverse=True))
 
 
-def new_session_path(cwd: Path) -> Path:
+def new_session_path(cwd: Path, *, state_root: Path | None = None) -> Path:
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    return cwd / ".fruitfly" / "sessions" / f"{timestamp}-{uuid.uuid4().hex[:8]}.jsonl"
+    return (state_root or cwd / ".fruitfly") / "sessions" / f"{timestamp}-{uuid.uuid4().hex[:8]}.jsonl"
 
 
 def _inspect_candidate(path: Path, resolved: Path) -> ResumableSession | None:

@@ -1,4 +1,5 @@
 """One effective library for packaged, workspace and candidate Skill text."""
+from base64 import b64decode
 from importlib.resources import files
 from pathlib import Path
 import yaml
@@ -8,6 +9,7 @@ from fruitfly_agent.lab.catalog.adapters.collections import DocumentsTarget, col
 from fruitfly_agent.improvement.contracts.text import TEXT_TARGET_PREFIX
 from fruitfly_agent.improvement.contracts.versions import STATE_SNAPSHOTS_COMPONENT
 from fruitfly_agent.lab.context_manager.augmentation.skills.methods.indexed_documents.parser import Skill, load_skills
+from fruitfly_agent.lab.catalog.adapters.collections import merge_personal_documents
 from .resources import SkillResources, capture_skills
 from .packages import package_entry, validate_skills
 
@@ -29,16 +31,22 @@ def builtin_entries():
 
 def capture_library(entries, workspace):
     entries = validate_skills(entries)
-    skills, documents = [], []
+    skills, documents, binary = [], [], {}
     for entry in sorted(entries, key=lambda e: e['id']):
         directory = '.fruitfly/skill-library/' + entry['id']
         path = directory + '/SKILL.md'
         raw = '---\n' + yaml.safe_dump({'name': entry['name'], 'description': entry['description'],
-            'disable-model-invocation': entry['disabled']}, sort_keys=False) + '---\n\n' + entry['body']
+            'disable-model-invocation': entry['disabled'], **entry.get('standard_metadata', {})}, sort_keys=False) + '---\n\n' + entry['body']
         skills.append(Skill(entry['name'], entry['description'], entry['body'], str(workspace / path), entry['disabled'], raw))
         documents.append(SnapshotFile(path, raw))
         documents.extend(SnapshotFile(directory + '/' + p, text) for p, text in sorted(entry['references'].items()))
-    return SkillResources(workspace, tuple(skills), StateSnapshot(tuple(documents), roots=('.fruitfly/skill-library',)), ())
+        bundled = entry.get('bundled_files', {})
+        if bundled:
+            documents.append(SnapshotFile(directory + '/.bundled-files.json', canonical_json(bundled)))
+            binary.update({directory + '/' + name: b64decode(encoded, validate=True)
+                           for name, encoded in bundled.items()})
+    return SkillResources(workspace, tuple(skills),
+        StateSnapshot(tuple(documents), roots=('.fruitfly/skill-library',)), (), binary)
 
 
 def state_surface():
@@ -52,7 +60,7 @@ def state_surface():
             text = canonical_json(validate_skills(parse_documents(text)))
         return {'content': {'documents': text}}
     return collection_surface('skill-library', normalize=normalize,
-        default_resource=(__package__, 'skill-library.yaml'), factory=create_target)
+        default_resource=(__package__, 'skill-library.yaml'), factory=create_target, storage_directory='skills')
 
 
 def create_target(state, context, parameters):
@@ -71,7 +79,9 @@ def create_target(state, context, parameters):
             entries.append(package_entry(skill, references, str(Path(skill.file_path).relative_to(context.workspace)),
                 'workspace', 'User supplied; review source terms'))
         entries = validate_skills(entries)
+    entries = validate_skills(merge_personal_documents(entries, getattr(context, 'personal_documents', {}).get('skill-library')))
     return DocumentsTarget(state_surface(), {'documents': canonical_json(entries)}, label='Installed Skills', kind='skill',
         validate_documents=validate_skills, mutable={'description', 'body', 'references'},
         visible=lambda entry: not entry['disabled'],
+        text_budget=16_000_000,
         freeze_documents=lambda documents: capture_library(documents, context.workspace).freeze())

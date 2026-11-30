@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-StartupAction = Literal['start', 'configure', 'exit']
+StartupAction = Literal['start', 'configure', 'exit', 'directory']
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,9 @@ class StartupSnapshot:
     session: str
     ready: bool
     warnings: tuple[str, ...] = ()
+    configuration_path: str = ""
+    working_directory: str = ""
+    remote_execution: bool = False
 
 
 @dataclass(frozen=True)

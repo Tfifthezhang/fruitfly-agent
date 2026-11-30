@@ -1,5 +1,6 @@
 """Catalog validation, service rules and construction share one offline contract."""
 from dataclasses import replace
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -172,3 +173,24 @@ class ModelConfigurationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.spec(sdk='anthropic', protocol='messages', service='anthropic', max_output_tokens=1024,
                 parameters={'thinking': {'type': 'enabled', 'budget_tokens': 1024}})
+
+
+class ProviderProxyConfigurationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_clients_initialize_with_a_socks_proxy(self):
+        registry = default_registry()
+        for sdk, protocol in registry.registered_pairs():
+            with self.subTest(sdk=sdk, protocol=protocol):
+                spec = ModelSpec.from_dict('offline', {
+                    'sdk': sdk,
+                    'protocol': protocol,
+                    'model': 'offline-model',
+                    'context_window': 16000,
+                    'max_output_tokens': 4096,
+                    'api_key_env': 'OFFLINE_KEY',
+                })
+                with patch.dict(os.environ, {'ALL_PROXY': 'socks5://127.0.0.1:9'}, clear=True):
+                    provider = registry.create(spec, {'OFFLINE_KEY': 'offline-placeholder'})
+                try:
+                    self.assertEqual(provider.protocol, protocol)
+                finally:
+                    await provider.close()

@@ -38,11 +38,16 @@ class ConfigurationSurface:
     schema: str = 'text-v1'
     artifact_slot: str | None = None
     storage_scope: str = 'workspace'
+    storage_directory: str | None = None
     validate_grants: Callable | None = None
 
     def __post_init__(self):
         if self.storage_scope not in {'workspace', 'user'}:
             raise ValueError('unsupported retained storage scope')
+        if self.storage_directory is not None and (
+                self.storage_scope != 'workspace' or self.kind != 'retained-collection'
+                or not re.fullmatch(r'[a-z][a-z0-9-]*', self.storage_directory)):
+            raise ValueError('retained storage directory must be one workspace directory name')
         if self.default_resource is not None:
             from fruitfly_agent.runtime_spec.documents import validate_default_resource
             validate_default_resource(self.default_resource)

@@ -71,6 +71,7 @@ def execution_version_payload(manifest: Mapping[str, Any], source: str) -> dict[
         if c['id'] in state_parameters else c) for c in manifest['components']
         if c.get('role') != 'I' and not any(x.get('layer') == 'improvement' for x in c.get('contributions', ()))]
     return {**({'extensions': manifest['harness']['extensions']} if manifest.get('harness', {}).get('extensions') else {}),
+            **({'project_instructions': inventory['project_instructions']} if 'project_instructions' in inventory else {}),
             **({'execution': manifest['execution']} if 'execution' in manifest else {}),
             **({'tool_services': manifest['tool_services']} if manifest.get('tool_services') else {}),
             "source": source, "components": components,

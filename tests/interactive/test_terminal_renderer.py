@@ -23,6 +23,29 @@ class _ActivityTtyStringIO(TtyStringIO):
 
 
 class TerminalRendererTests(unittest.IsolatedAsyncioTestCase):
+    async def test_context_receipt_and_failure_use_structured_summaries(self):
+        output = io.StringIO()
+        renderer = TerminalRenderer(output)
+        await renderer.render(CompactionStarted(run_id='r', estimated_tokens=100, estimated_tokens_after=55,
+            mechanism_id='test-reducer', trigger='budget', actions=('Replaced two observations',)))
+        detail = {'failure': {'code': 'rate_limit', 'http_status': 429, 'retry_disposition': 'retryable'},
+                  'diagnostics': {'attempt_count': 4}, 'error': 'long upstream diagnostic'}
+        await renderer.render(replace(run_finished(), is_error=True, error_details=detail))
+        self.assertIn('100 → 55 estimated tokens', output.getvalue())
+        self.assertIn('Replaced two observations', output.getvalue())
+        self.assertIn('HTTP 429 · 4 attempt(s)', output.getvalue())
+        self.assertNotIn('long upstream diagnostic', output.getvalue())
+
+    def test_common_formula_and_code_are_presented_through_the_stream(self):
+        from fruitfly_agent.interactive.terminal.rendering.markdown import MarkdownStreamPresenter
+        presenter = MarkdownStreamPresenter(color=False)
+        self.assertEqual('', presenter.feed('$$\nx^').committed)
+        self.assertEqual('', presenter.feed('2\n\n+ 1\n').committed)
+        rendered = presenter.feed('$$\n').committed
+        self.assertIn('x²', rendered)
+        self.assertIn('+ 1', rendered)
+        self.assertIn('$x^2$', presenter.feed('Type `$x^2$`.\n\n').committed)
+
     async def test_auxiliary_memory_model_stream_is_visible_with_batch_context(self):
         from fruitfly_agent.interactive.contracts.events import AuxiliaryModelActivity, event_from_dict
         events = (

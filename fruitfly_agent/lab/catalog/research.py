@@ -11,7 +11,8 @@ def configuration_targets(profile, catalog, component_options, *, config, artifa
     enabled = {r.definition.descriptor.mechanism_id: r for r in catalog.resolve(profile.mechanisms)}
     state = SimpleNamespace(config=config)
     context = SimpleNamespace(workspace=workspace, artifact_reader=artifact_reader,
-        artifact_bindings=profile.artifact_bindings, component_settings=profile.component_settings)
+        artifact_bindings=profile.artifact_bindings, component_settings=profile.component_settings,
+        personal_documents={})
     targets = []
     # Freeze all public surface and parameter owners. Grants only narrow writes;
     # they never truncate the candidate's execution configuration.

@@ -90,7 +90,8 @@ remain in [AGENTS.md](AGENTS.md).
 
 ```bash
 .venv/bin/python -m pip install build
-.venv/bin/python -m build
+.venv/bin/python -m build --wheel --outdir dist
+.venv/bin/python -m build --sdist --outdir dist
 ```
 
 | Check | Expected result |

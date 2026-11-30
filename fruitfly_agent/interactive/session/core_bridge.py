@@ -12,7 +12,7 @@ from typing import Any
 from fruitfly_agent.core.config import AgentLoopConfig
 from fruitfly_agent.core.tool_runtime.presentation import ToolPresentation
 from fruitfly_agent.core.context.budget import forward_context_capabilities
-from fruitfly_agent.core.data_model import AssistantMessage, CustomMessage, ToolResultMessage, UserMessage
+from fruitfly_agent.core.data_model import ToolResultMessage
 from fruitfly_agent.core.extensions.hooks import (
     BEFORE_REQUEST,
     AFTER_RESPONSE,
@@ -377,27 +377,23 @@ class CoreEventBridge:
         )
 
     async def _on_compaction(self, event: Any) -> None:
-        # Core emits both rejected proposals and committed projections here.
-        # Count only projections that passed its commit validation.
-        if (not event.cancel and isinstance(event.messages, list)
-                and all(isinstance(message, (UserMessage, AssistantMessage, ToolResultMessage, CustomMessage))
-                        for message in event.messages)
-                and isinstance(event.metadata, dict)):
+        if event.outcome == "applied":
             self.context_status["compaction_count"] += 1
+        metadata = event.metadata if isinstance(event.metadata, dict) else {}
+        after = metadata.get("estimated_tokens_after")
+        actions = metadata.get("actions", ())
+        if not isinstance(actions, (tuple, list)):
+            actions = ()
         await self._dispatcher.emit(
             CompactionStarted(
                 run_id="",
                 estimated_tokens=event.estimated_tokens,
                 mechanism_id=event.mechanism_id,
                 trigger=event.trigger,
-            )
-        )
-        await self._dispatcher.emit(
-            RunActivityChanged(
-                run_id="",
-                phase="compacting",
-                subject=event.mechanism_id,
-                activity_id=event.mechanism_id,
+                outcome=event.outcome,
+                commit_elapsed_seconds=event.commit_elapsed_seconds,
+                estimated_tokens_after=after if type(after) is int and after >= 0 else None,
+                actions=tuple(action for action in actions[:8] if isinstance(action, str)),
             )
         )
 

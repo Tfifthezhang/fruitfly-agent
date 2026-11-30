@@ -5,9 +5,10 @@ from fruitfly_agent.lab.catalog.models import MechanismDefinition
 from fruitfly_agent.lab.catalog.model_roles import ModelRoleRequirement
 from fruitfly_agent.lab.catalog.classification import CONTEXT, AUGMENTATION, MEMORY
 from fruitfly_agent.lab.catalog.adapters.parameters import editable_parameters
-from fruitfly_agent.lab.catalog.adapters.collections import DocumentsTarget, collection_surface, parse_documents
+from fruitfly_agent.lab.catalog.adapters.collections import DocumentsTarget, merge_personal_documents, collection_surface, parse_documents
 from fruitfly_agent.runtime_spec.documents import parameter_default
-from fruitfly_agent.improvement.contracts.versions import canonical_json
+from fruitfly_agent.improvement.contracts.versions import StateSnapshot, SnapshotFile, canonical_json, content_hash
+from fruitfly_agent.lab.context_manager.augmentation.memory.markdown import MemoryMarkdownCodec
 from .validation import validate_memories
 from .models import MUTABLE
 from .config import MaintenanceConfig
@@ -16,6 +17,12 @@ from .algorithm import install_reading
 
 
 def state_surface():
+    def freeze_notes(entries):
+        root = '.fruitfly/retained/memory-notes'
+        files = tuple(SnapshotFile(f'{root}/{entry["id"]}.md', MemoryMarkdownCodec.encode(entry))
+                      for entry in entries)
+        return StateSnapshot(files, roots=(root,) if files else ())
+
     def normalize(parameters):
         if (not isinstance(parameters, dict) or set(parameters) != {'content'}
                 or not isinstance(parameters['content'], dict) or set(parameters['content']) != {'documents'}):
@@ -23,8 +30,13 @@ def state_surface():
         entries = validate_memories(parse_documents(parameters['content']['documents']))
         return {'content': {'documents': canonical_json(entries)}}
     def factory(state, context, parameters):
-        return DocumentsTarget(state_surface(), parameters['content'], label='Retained memories', kind='memory',
-            validate_documents=validate_memories, mutable=MUTABLE)
+        personal = getattr(context, 'personal_documents', {}).get('memory-library')
+        content = parameters['content']
+        if personal:
+            documents = merge_personal_documents(parse_documents(content['documents']), personal)
+            content = {'documents': canonical_json(validate_memories(documents))}
+        return DocumentsTarget(state_surface(), content, label='Retained memories', kind='memory',
+            validate_documents=validate_memories, mutable=MUTABLE, freeze_documents=freeze_notes)
     return collection_surface('memory-library', normalize=normalize,
         default_resource=(__package__, 'state.yaml'), factory=factory, storage_scope='user')
 
@@ -68,6 +80,10 @@ def definition():
 
 def install(state, context, values):
     state = install_reading(state, context, values)
+    def share(entry):
+        identity = content_hash(str(context.workspace) + ':' + entry['id'])[7:31]
+        return {**entry, 'id': 'memory-shared-' + identity, 'scope': 'user', 'supersedes': []}
+    state = state.with_component('retained-memory-share', share)
     def worker_for(parameters):
         role_context = replace(context, model_parameters=parameters)
         worker = ThresholdMaintenance(MaintenanceConfig(**{k: parameters[k] for k in MaintenanceConfig.__dataclass_fields__}),

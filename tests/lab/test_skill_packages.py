@@ -9,7 +9,7 @@ from fruitfly_agent.lab.context_manager.augmentation.skills.installation import 
 class SkillPackageTests(unittest.TestCase):
     def test_packaged_set_has_four_noninteractive_coding_procedures(self):
         entries = builtin_entries()
-        self.assertEqual({'systematic-debugging', 'regression-testing', 'verification-before-completion', 'code-review'},
+        self.assertEqual({'systematic-debugging', 'regression-testing', 'verification-before-completion', 'code-review', 'skill-installer'},
             {e['id'] for e in entries})
         for entry in entries:
             self.assertTrue(entry['description'].startswith('Use this skill when'))
@@ -22,7 +22,7 @@ class SkillPackageTests(unittest.TestCase):
             def load(self):
                 return SkillPackage(tuple(entries), 'test', 'fixed')
         result = prepare_installation((), Source())
-        self.assertEqual(4, len(result))
+        self.assertEqual(5, len(result))
         entries[0]['body'] = 'Changed source after loading'
         self.assertNotEqual(entries[0]['body'], result[0]['body'])
         with self.assertRaisesRegex(ValueError, 'conflict'):

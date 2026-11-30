@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+from datetime import datetime, timezone
 import errno
+from hashlib import sha256
 import json
 import logging
 import math
@@ -19,6 +21,7 @@ import uuid
 from fruitfly_agent.core.env import ExecOptions, ExecResult, FileInfo
 from fruitfly_agent.core.errors import Result
 from fruitfly_agent.lab.environment.failures import classify_environment_failure, environment_operation
+from fruitfly_agent.lab.environment.description import ExecutionWorkspace
 from fruitfly_agent.lab.environment.processes import OutputNotifications
 from fruitfly_agent.core.observation import FailureInfo
 from fruitfly_agent.lab.environment.methods.remote.config import SshConfig
@@ -38,6 +41,13 @@ class SshEnv:
         self._closed = False
         self._channels: set = set()
         self._unretired = []
+        self._last_response = ''
+
+    def latest_response(self) -> str:
+        return self._last_response
+
+    def _responded(self) -> None:
+        self._last_response = datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
     def _connect(self):
         try:
@@ -90,6 +100,7 @@ class SshEnv:
         task = asyncio.create_task(asyncio.to_thread(self._connect))
         try:
             self._client, self._sftp = await asyncio.shield(task)
+            self._responded()
             if self._closed:
                 await self.close()
                 raise RuntimeError('SSH environment closed during startup')
@@ -107,6 +118,59 @@ class SshEnv:
             raise RuntimeError("SSH requires the optional dependency: pip install 'fruitfly-agent[ssh]'") from None
         except Exception:
             raise RuntimeError('SSH connection failed; check host key, address, port, credentials and remote directory') from None
+
+    async def check_connection(self) -> str:
+        """Verify a response on the active SSH transport using a short-lived channel."""
+        return await asyncio.to_thread(self._check_connection)
+
+    async def resolve_workspace(self, requested: str) -> ExecutionWorkspace:
+        def resolve():
+            sftp = self._ready()
+            prefix = self.cwd
+            if requested == '~' or requested.startswith('~/'):
+                prefix = sftp.normalize('.')
+                requested_path = requested[2:] if requested != '~' else ''
+            else:
+                requested_path = requested
+            directory = sftp.normalize(posixpath.join(prefix, requested_path))
+            if not stat.S_ISDIR(sftp.stat(directory).st_mode):
+                raise ValueError('remote workspace is not a directory')
+            guidance = posixpath.join(directory, 'agent.md')
+            try:
+                info = sftp.lstat(guidance)
+            except FileNotFoundError:
+                instructions = ''
+            else:
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError('remote agent.md must be a regular file')
+                with sftp.open(guidance, 'rb') as stream:
+                    raw = stream.read(32 * 1024 + 1)
+                if len(raw) > 32 * 1024:
+                    raise ValueError('remote agent.md exceeds the 32 KiB project instructions limit')
+                instructions = raw.decode('utf-8')
+            key = self._client.get_transport().get_remote_server_key().asbytes()
+            binding = sha256(key + json.dumps([self.config.host, self.config.port,
+                self._username, directory]).encode()).hexdigest()
+            return ExecutionWorkspace(directory, binding, 'remote-env', 'cwd',
+                                      instructions if instructions.strip() else '')
+        return await asyncio.to_thread(resolve)
+
+    def _check_connection(self) -> str:
+        sftp, client = self._sftp, self._client
+        if self._closed or client is None or sftp is None:
+            return 'Disconnected'
+        transport = client.get_transport()
+        if transport is None or not transport.is_active():
+            return 'Disconnected'
+        try:
+            channel = transport.open_session(timeout=min(3, self.config.operation_timeout_seconds))
+        except Exception:
+            if not transport.is_active():
+                return 'Disconnected'
+            return 'No response'
+        self._quiet_close(channel)
+        self._responded()
+        return 'Verified'
 
     async def close(self):
         self._closed = True
@@ -149,7 +213,10 @@ class SshEnv:
 
     def _result(self, operation, function):
         try:
-            return Result.success(function())
+            result = function()
+            if operation not in {'absolute_path', 'join_path'}:
+                self._responded()
+            return Result.success(result)
         except Exception:
             # Never serialize transport exceptions: third-party messages can
             # include authentication values, paths or remote server banners.
@@ -414,6 +481,7 @@ class SshEnv:
                     errors.append(decoders[1].decode(b'', final=True))
                     if cancelled:
                         observed.fail(FailureInfo('environment', 'environment.ssh.execute', 'timeout', 'runtime_rule', effect_state='completed'))
+                    self._responded()
                     return Result.success(ExecResult(''.join(output), ''.join(errors), code, cancelled, 'timeout' if cancelled else 'exited'))
                 if cleanup_deadline is not None and now >= cleanup_deadline:
                     raise OSError('remote cancellation could not be confirmed')

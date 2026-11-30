@@ -36,7 +36,7 @@ class FactoryResourceTests(unittest.IsolatedAsyncioTestCase):
             )
             factory = RunApplicationFactory(cwd=root, user_root=(root) / '.fruitfly-user', environment={})
             with patch(
-                "fruitfly_agent.run.application.build_runtime",
+                "fruitfly_agent.run.application.build_prepared_runtime",
                 side_effect=fail,
             ):
                 with self.assertRaisesRegex(ValueError, "assembly failed"):

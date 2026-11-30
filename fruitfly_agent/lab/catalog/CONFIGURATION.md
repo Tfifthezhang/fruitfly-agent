@@ -164,10 +164,15 @@ arbitrary source deployment or automatic rollback.
 
 Retained collection declarations expose protected `storage_scope` as `workspace`
 or `user`. Run resolves physical stores from that declaration. The File memory
-owner declares user storage; Skill libraries retain workspace storage. This
+owner declares user storage; Skill libraries retain workspace storage and declare the dedicated
+`storage_directory` name `skills`. Daily Run resolves workspace and personal
+sources before assembly. Personal publications enter through an injected
+document view and never become maintenance evidence. Frozen roles only use the
+declared snapshot inputs. This
 metadata grants no candidate editing authority. Worker requests, results and the
 injected durable call boundary use [maintenance contracts](maintenance.py).
-Normal upkeep validates and atomically publishes through the owner host policy;
+Completed maintenance and human edits retain operation receipts. Normal upkeep
+validates and atomically publishes through the owner host policy;
 Improvement candidates retain their independent verification and activation rules.
 Frozen trials include complete declared content and maintenance resources and
 receive no personal-directory fallback.

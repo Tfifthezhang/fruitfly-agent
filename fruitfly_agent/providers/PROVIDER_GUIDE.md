@@ -78,6 +78,11 @@ an API base URL rather than a complete request path.
 The package requires `openai>=3.26.0` and `anthropic>=1.12.0`. SDK and protocol
 compatibility do not imply identical model behavior or support for every feature.
 
+The standard installation includes `socksio` so the SDK clients can initialize
+with a SOCKS proxy selected by the system or proxy environment variables. If an
+existing checkout reports a missing `socksio` package at startup, refresh its
+installation with `.venv/bin/python -m pip install -e .` from the repository root.
+
 ## Write a model entry
 
 ```yaml

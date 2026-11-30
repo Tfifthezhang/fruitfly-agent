@@ -65,6 +65,31 @@ def _tool_description(description: str, name: str, columns: int) -> str:
     return truncate_cells(' '.join(safe_terminal_text(description or name).split()), max(8, columns - 4))
 
 
+def _run_failure_summary(details: dict | None) -> str:
+    if isinstance(details, str):
+        return truncate_cells(' '.join(safe_terminal_text(details).split()), 240)
+    details = details or {}
+    failure = details.get('failure')
+    failure = failure if isinstance(failure, dict) else {}
+    diagnostics = details.get('diagnostics')
+    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
+    label = failure.get('code') or details.get('kind') or 'unknown failure'
+    parts = [str(label).replace('_', ' ').capitalize()]
+    stage = failure.get('stage') or diagnostics.get('phase')
+    if isinstance(stage, str) and stage:
+        parts.append(stage.replace('_', ' '))
+    status = failure.get('http_status')
+    if type(status) is int:
+        parts.append(f'HTTP {status}')
+    attempts = diagnostics.get('attempt_count')
+    if type(attempts) is int:
+        parts.append(f'{attempts} attempt(s)')
+    if failure.get('retry_disposition') == 'retryable':
+        parts.append('Retry later')
+    parts.append('See /trace for details')
+    return truncate_cells(' '.join(safe_terminal_text(' · '.join(parts)).split()), 240)
+
+
 class TerminalRenderer:
     def __init__(
         self, output: TextIO | None = None, *,
@@ -345,11 +370,17 @@ class TerminalRenderer:
             return
         if isinstance(event, CompactionStarted):
             self._newline()
-            self._write(
-                f"[compaction {event.mechanism_id or 'unknown'} via {event.trigger}; "
-                f"{event.estimated_tokens} estimated tokens]\n",
-                _YELLOW,
-            )
+            details = [event.outcome]
+            if event.estimated_tokens_after is not None and event.outcome == 'applied':
+                details.append(f'{event.estimated_tokens:,} → {event.estimated_tokens_after:,} estimated tokens')
+            elif event.estimated_tokens:
+                details.append(f'{event.estimated_tokens:,} estimated input tokens')
+            if event.outcome == 'applied':
+                details.extend(truncate_cells(safe_terminal_text(action), 120) for action in event.actions)
+            if event.commit_elapsed_seconds is not None:
+                details.append('commit ' + format_duration(event.commit_elapsed_seconds))
+            self._write('[compaction ' + safe_terminal_text(event.mechanism_id or 'unknown')
+                        + ' · ' + safe_terminal_text(event.trigger) + ' · ' + ' · '.join(details) + ']\n', _YELLOW)
             return
         if isinstance(event, RunFinished):
             self._flush_markdown()
@@ -358,7 +389,7 @@ class TerminalRenderer:
             if event.stop_reason == "aborted":
                 self._write("[run cancelled; completed effects are retained]\n", _YELLOW)
             if event.is_error:
-                self._write(f"[run failed] {event.error_details}\n", _RED)
+                self._write(f"[run failed] {_run_failure_summary(event.error_details)}\n", _RED)
             duration = f" | {format_duration(event.elapsed_seconds)}" if event.elapsed_seconds is not None else ""
             self._write(
                 f"[{event.model} | {event.turn_count} turns | "

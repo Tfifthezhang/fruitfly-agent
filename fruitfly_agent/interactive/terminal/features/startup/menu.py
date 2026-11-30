@@ -9,7 +9,7 @@ import sys
 from typing import TextIO
 
 from fruitfly_agent.interactive.contracts.startup import StartupAction, StartupSnapshot
-from fruitfly_agent.interactive.terminal.io.input import create_line_editor
+from fruitfly_agent.interactive.terminal.io.input import create_line_editor, read_field_line
 from fruitfly_agent.interactive.terminal.io.live import InputInterrupted
 from fruitfly_agent.interactive.terminal.io.controls import InputEnded
 from fruitfly_agent.interactive.terminal.io.menu import (
@@ -23,8 +23,8 @@ class TerminalStartupFrontend:
                  output_stream: TextIO | None = None, menu_input: MenuInput | None = None) -> None:
         self.input = input_stream or sys.stdin
         self.output = output_stream or sys.stdout
-        self.menu_input = menu_input or create_menu_input(
-            self.input, self.output, create_line_editor(self.input, self.output))
+        self.editor = create_line_editor(self.input, self.output)
+        self.menu_input = menu_input or create_menu_input(self.input, self.output, self.editor)
         self.renderer = TerminalMenuRenderer(self.output)
         self.renderer.numbered = isinstance(self.menu_input, LineMenuInput)
         self._input_lock = asyncio.Lock()
@@ -44,11 +44,13 @@ class TerminalStartupFrontend:
         while True:
             self.renderer.render(title='FruitFlyAgent',
                 subtitle=f'Model: {snapshot.model}\nEnvironment: {snapshot.environment}\n'
-                    f'Session: {snapshot.session}\nStatus: ' +
+                    f'Session: {snapshot.session}\n' +
+                    (f'Configuration: {snapshot.configuration_path}\n' if snapshot.configuration_path else '') + 'Status: ' +
                     ('Configuration complete · Connection not checked' if snapshot.ready else 'Configuration needs attention'),
                 rows=(MenuRow('Start session', '' if snapshot.ready else 'Complete configuration first',
                               state='' if snapshot.ready else 'unavailable'),
-                      MenuRow('Configure'), MenuRow('Exit')),
+                      MenuRow('Configure'), MenuRow('Exit'),
+                      MenuRow('Working directory', snapshot.working_directory)),
                 selected=selected, notice=notice or '\n'.join(snapshot.warnings),
                 instructions='↑↓ move · Enter select · q exit' if not self.renderer.numbered else
                     'Enter an option number; blank selects highlighted; q exits')
@@ -56,7 +58,7 @@ class TerminalStartupFrontend:
                 event = self.menu_input.read_event()
             except (KeyboardInterrupt, InputInterrupted, InputEnded):
                 return 'exit'
-            selected, handled = navigate_menu(event, selected, 3)
+            selected, handled = navigate_menu(event, selected, 4)
             if handled:
                 continue
             if event.action in {MenuAction.BACK, MenuAction.QUIT}:
@@ -65,7 +67,10 @@ class TerminalStartupFrontend:
                 if selected == 0 and not snapshot.ready:
                     selected = 1
                     continue
-                return ('start', 'configure', 'exit')[selected]
+                return ('start', 'configure', 'exit', 'directory')[selected]
+
+    def read_directory(self) -> str:
+        return read_field_line(self.editor, 'Working directory (blank keeps current)').strip()
 
     async def wait_for_start(self, task: asyncio.Task[None], *, environment: str) -> bool:
         """Cancel the supplied startup task, then wait for its owner's cleanup."""

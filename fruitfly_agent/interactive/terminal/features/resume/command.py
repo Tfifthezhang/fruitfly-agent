@@ -7,10 +7,14 @@ from fruitfly_agent.interactive.contracts.commands import CommandResult
 from fruitfly_agent.interactive.terminal.features.resume.menu import TerminalResumeFrontend
 
 
-def history_handler(show_history):
+def history_handler(show_history, browse_history):
     async def handle(command):
-        if command.arguments not in ((), ('older',)):
-            return CommandResult(text='usage: /history [older]\n')
+        if command.arguments not in ((), ('older',), ('close',)):
+            return CommandResult(text='usage: /history [older|close]\n')
+        if command.arguments != ('older',) and await browse_history(close=bool(command.arguments)):
+            return CommandResult()
+        if command.arguments == ('close',):
+            return CommandResult(text='History viewport is already closed\n')
         await show_history(older=bool(command.arguments))
         return CommandResult()
     return handle

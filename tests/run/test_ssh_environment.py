@@ -42,6 +42,50 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
         factory.reload_configuration()
         return factory
 
+    async def test_remote_directory_switch_loads_remote_guidance_and_isolates_sessions(self):
+        from fruitfly_agent.run.configuration.paths import DailyConfigurationPaths
+
+        server = self.root / 'server'
+        first_directory = server / 'srv/project'
+        second_directory = server / 'srv/other'
+        first_directory.mkdir(parents=True)
+        second_directory.mkdir(parents=True)
+        (second_directory / 'agent.md').write_text('Only use the other workspace.')
+        (self.root / 'agent.md').write_text('Local-only guidance.')
+        initial = self.factory()
+        paths = DailyConfigurationPaths.resolve(self.root, None, personal_root=self.root / 'personal')
+        provider = self.registry.create.return_value
+        app = AgentApplication(initial)
+        self.addAsyncCleanup(app.close)
+
+        def connect(_backend):
+            client = Mock()
+            client.get_transport.return_value.get_remote_server_key.return_value.asbytes.return_value = b'fixture-key'
+            return client, SftpFixture(server)
+
+        with patch.object(SshEnv, '_connect', connect):
+            await app.start()
+            binding = await app.resolve_execution_workspace('../other')
+            self.assertEqual('/srv/other', binding.directory)
+            remote_paths = paths.remote(self.root, binding.identity)
+            replacement = RunApplicationFactory(cwd=self.root, environment=self.secrets,
+                provider_registry=self.registry, daily_paths=remote_paths, execution_workspace=binding,
+                user_root=remote_paths.workspace_memory_host, use_project_instructions=True)
+            await app.replace_factory(replacement, preserve_session=False)
+            self.assertEqual('/srv/other', app.status.execution_environment.working_directory)
+            self.assertTrue(Path(app.status.session_path).is_relative_to(remote_paths.workspace_state / 'sessions'))
+            provider.respond_text('Ready.')
+            await app.submit('Start.')
+            self.assertIn('Only use the other workspace.', provider.calls[-1]['system_prompt'])
+            self.assertNotIn('Local-only guidance.', provider.calls[-1]['system_prompt'])
+            saved = app.status.session_path
+            (second_directory / 'agent.md').write_text('Revised remote guidance.')
+            await app.rebuild()
+            await app.resume(saved)
+            provider.respond_text('Ready again.')
+            await app.submit('Continue.')
+            self.assertIn('Revised remote guidance.', provider.calls[-1]['system_prompt'])
+
     async def test_configuration_menu_switches_environment_and_persists_only_secret_names(self):
         factory = self.factory()
         snapshot = factory.configuration.snapshot()
@@ -189,6 +233,9 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / '.fruitfly/sessions/remote.jsonl'
         with patch.object(SshEnv, '_connect', connect):
             await app.start(session_path=path)
+            self.assertIn('Verified', await app.check_execution_environment())
+            self.assertIn('Verified', app.status.execution_environment_observation)
+            self.assertEqual(1, len(connections), 'the check must use the current SSH connection')
             provider.respond_tool_call('write', {'path': 'hello.txt', 'content': 'remote hello'})
             provider.respond_tool_call('edit', {'path': 'hello.txt', 'edits': [{'oldText': 'hello', 'newText': 'world'}]})
             provider.respond_tool_call('read', {'path': 'hello.txt'})
@@ -219,6 +266,34 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(sftp.closed)
         for secret in self.secrets.values():
             self.assertNotIn(secret, path.read_text())
+
+    async def test_skill_assets_and_script_are_prepared_in_active_remote_workspace(self):
+        factory = self.factory()
+        factory.configuration.save()
+        factory.reload_configuration()
+        server = self.root / 'remote-files'
+        (server / 'srv/project').mkdir(parents=True)
+        source = self.root / 'remote-example'
+        (source / 'scripts').mkdir(parents=True)
+        (source / 'assets').mkdir()
+        (source / 'SKILL.md').write_text('---\nname: remote-example\ndescription: Use in remote fixture\n---\nBody')
+        (source / 'scripts/check.py').write_text('print("offline")\n')
+        (source / 'assets/input.bin').write_bytes(b'\x00asset\xff')
+        provider = self.registry.create.return_value
+        app = AgentApplication(factory)
+        self.addAsyncCleanup(app.close)
+        with patch.object(SshEnv, '_connect', return_value=(Mock(), SftpFixture(server))):
+            await app.start()
+            preview = await app.retained_action(str(source.resolve()), 'install-skill')
+            await app.retained_action(str(source.resolve()), 'install-skill:' + preview.split()[-1])
+            provider.respond_text('Ready.')
+            await app.submit('Review the installed Skill.')
+            if app._maintenance_task is not None:
+                await app._maintenance_task
+            prepared = await app.retained_action('remote-example', 'prepare-skill')
+        location = server / prepared.split(' at ', 1)[1].lstrip('/')
+        self.assertEqual(b'\x00asset\xff', (location / 'assets/input.bin').read_bytes())
+        self.assertEqual('print("offline")\n', (location / 'scripts/check.py').read_text())
 
     async def test_owned_backend_is_closed_when_later_assembly_or_startup_fails(self):
         for failure in ('assembly', 'startup'):

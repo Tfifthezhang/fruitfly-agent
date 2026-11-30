@@ -30,7 +30,12 @@ through file tools. Assembly and directory loading make no model requests.
 | Consolidation | 50 | Completed user turns since the last consolidation |
 
 Counters and evidence identities accumulate in the shared memory store at
-`.fruitfly/memory/state.json`. Run hosts can inject `user_root` to share one memory store across workspaces.
+`.fruitfly/memory/state.json` for the default embedding host. The daily CLI
+uses distinct checkpoints under `~/.fruitfly/memory/workspaces/`. The
+workspace checkpoint owns source evidence and maintenance progress.
+`/memory share ID` publishes a personal copy that other workspaces can load.
+The copied entry retains its provenance. Personal copies do not enter a
+workspace's automatic maintenance input.
 The default stores memory in the current workspace. Assistant output and tool
 results are not extraction evidence. Scheduling
 occurs while idle; `/memory run` manually requests the same owner-validated

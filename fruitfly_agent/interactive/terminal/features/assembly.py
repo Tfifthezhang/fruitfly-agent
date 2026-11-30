@@ -9,18 +9,29 @@ from fruitfly_agent.interactive.terminal.features.resume.command import resume_h
 
 def bind_commands(registry, *, bindings, configuration, status, cancel,
                   menu_scope, input_stream, output_stream, line_editor, write,
-                  welcome, show_history):
+                  welcome, show_history, browse_history):
+    change_directory = bindings.change_directory
+    if change_directory is not None:
+        async def cd(command):
+            if len(command.arguments) > 1:
+                return CommandResult(text='usage: /cd [PATH]\n')
+            try:
+                result = await change_directory(command.arguments[0] if command.arguments else None)
+            except (ValueError, OSError, RuntimeError) as exc:
+                return CommandResult(text='Directory switch failed: ' + str(exc) + '\n')
+            return CommandResult(text=result + '\n')
+        registry.register('cd', cd, summary='show or switch the execution directory', usage='/cd [PATH]')
     if bindings.conversation is not None:
-        registry.register('history', history_handler(show_history),
-            summary='show recent saved messages or the preceding page', usage='/history [older]')
+        registry.register('history', history_handler(show_history, browse_history),
+            summary='show recent saved messages or the preceding page', usage='/history [older|close]')
     if bindings.retained_state is not None:
         for name, kind in (('memory', 'memory'), ('skills', 'skill')):
             registry.register(name, retained_handler(kind=kind, describe=bindings.retained_state,
                 read=bindings.retained_document, review=bindings.retained_action,
                 run=bindings.retained_run),
                 summary='inspect retained documents and review pending updates',
-                usage='/' + name + (' [run|details|read ID|retry OPERATION|import WORKSPACE|discard OPERATION]' if kind == 'memory'
-                    else ' [read ID|commit UPDATE|reject UPDATE]'))
+                usage='/' + name + ('' if kind == 'memory'
+                    else ' [read ID|install SOURCE --project|--user [--sha256 DIGEST] [HASH]|prepare ID|commit UPDATE|reject UPDATE]'))
     if bindings.subagents is not None:
         registry.register('subagent', subagent_handler(bindings.subagents),
             summary='inspect subagent executions', usage='/subagent [AGENT_ID [RUN_ID]]')

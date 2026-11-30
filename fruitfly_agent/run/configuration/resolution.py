@@ -31,10 +31,13 @@ def resolve_harness_selection(
     environment: Mapping[str, str],
     catalog: LabCatalog,
     allow_incomplete: bool = False,
+    default_path: Path | None = None,
 ) -> HarnessSelection:
     """Load an explicit/default config or synthesize the documented baseline."""
 
-    target = _resolve_config_path(cwd, config_path)
+    target = default_path if config_path is None and default_path is not None else _resolve_config_path(cwd, config_path)
+    if target.exists() and not target.is_file() or target.is_symlink() and not target.is_file():
+        raise ValueError(f"harness config is not a regular file: {target}")
     if target.is_file():
         try:
             config = load_harness_config(target, catalog=catalog)
@@ -47,19 +50,20 @@ def resolve_harness_selection(
     if profile_id is not None:
         raise ValueError("--profile requires a harness config")
 
-    paths = WorkspacePaths(cwd)
-    if allow_incomplete and paths.model_catalog() is None:
+    model_path = target.with_name('models.yaml') if default_path is not None else WorkspacePaths(cwd).models
+    if allow_incomplete and not model_path.is_file():
         return _incomplete_selection(
-            target, catalog, _model_catalog_reference(paths.models, target),
+            target, catalog, _model_catalog_reference(model_path, target),
         )
 
-    model_catalog = default_model_catalog_path(cwd)
+    model_catalog = ((model_path.resolve() if model_path.is_file() else None)
+                     if default_path is not None else default_model_catalog_path(cwd))
     if model_catalog is None:
         if allow_incomplete:
             return _incomplete_selection(
                 target,
                 catalog,
-                _model_catalog_reference(paths.models, target),
+                _model_catalog_reference(model_path, target),
             )
         raise ValueError("no models.yaml found; configure a model catalog")
     models = load_model_specs(model_catalog)

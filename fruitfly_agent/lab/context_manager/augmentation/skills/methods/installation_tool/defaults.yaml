@@ -1,0 +1,6 @@
+id: skill-install-tool
+role: H
+implementation: skill-install-tool
+parameters:
+  instructions:
+    description: Request user-confirmed installation of a Skill from an explicit local directory or a pinned HTTPS archive. Provide the requested project or user scope.

@@ -78,7 +78,7 @@ class ComponentBinding:
         identifier(self.component_id)
         if self.kind not in {'prompt', 'artifact', 'configuration'} or self.kind in {'artifact', 'configuration'} and not self.key:
             raise ValueError('unsupported component publication binding')
-        bounded(self.text, empty=True)
+        bounded(self.text, maximum=16_000_000, empty=True)
 
 
 class TrialSetup(Protocol):

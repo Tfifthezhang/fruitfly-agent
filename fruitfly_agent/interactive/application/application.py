@@ -8,6 +8,7 @@ import copy
 import math
 from dataclasses import replace
 from enum import StrEnum
+from inspect import isawaitable
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -88,6 +89,10 @@ class AgentApplication:
         return self._factory.configuration
 
     @property
+    def runtime_factory(self) -> RuntimeFactory:
+        return self._factory
+
+    @property
     def runtime_manifest(self) -> Mapping[str, Any]:
         """Return a read-only snapshot suitable for an external consumer."""
 
@@ -95,10 +100,18 @@ class AgentApplication:
 
     @property
     def status(self) -> InteractiveStatus:
-        prompt = self._require_handle().manifest.get("base_prompt", {})
+        handle = self._require_handle()
+        prompt = handle.manifest.get("base_prompt", {})
+        response = handle.execution_environment_response
+        if response is not None:
+            observed = response()
+            if observed > handle.execution_environment_last_response:
+                handle.execution_environment_last_response = observed
+                handle.execution_environment_observation = 'Verified · ' + observed
         return replace(
             self._require_handle().session.status,
             application_state=self._state.value,
+            execution_environment_observation=getattr(self._require_handle(), "execution_environment_observation", ""),
             pending_count=len(self._pending),
             improvement_available=isinstance(self._require_handle().improvement, ComponentImprovementClient),
             prompt_label=str(prompt.get("label", "")),
@@ -109,6 +122,26 @@ class AgentApplication:
             permission_read_roots=tuple(self._require_handle().manifest.get('permissions', {}).get('read_roots', ())),
             permission_write_roots=tuple(self._require_handle().manifest.get('permissions', {}).get('write_roots', ())),
         )
+
+    async def check_execution_environment(self) -> str:
+        from datetime import datetime, timezone
+        handle = self._require_handle()
+        check = getattr(handle, 'execution_environment_check', None)
+        if check is None or self._state != ApplicationState.IDLE or self._pending:
+            return handle.execution_environment_observation
+        result = await check()
+        if handle is self._handle:
+            timestamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
+            handle.execution_environment_observation = f'{result} · {timestamp}'
+            if result != 'Verified' and handle.execution_environment_last_response:
+                handle.execution_environment_observation += ' · last response ' + handle.execution_environment_last_response
+        return handle.execution_environment_observation
+
+    async def resolve_execution_workspace(self, path: str):
+        if not self._handle or self._state != ApplicationState.IDLE or self._pending:
+            raise RuntimeError('finish active work before switching the execution directory')
+        resolve = self._handle.execution_workspace_resolver
+        return await resolve(path) if resolve is not None else None
 
     @property
     def operations(self):
@@ -236,8 +269,9 @@ class AgentApplication:
     async def submit(self, prompt: UserContent) -> AgentLoopResult:
         prompt = self.validate_input(prompt)
         refresh = getattr(self._factory, 'prepare_retained_refresh', None)
+        waits_for_maintenance = getattr(self._factory, 'refresh_requires_idle_maintenance', True)
         if (refresh is not None and self._state == ApplicationState.IDLE
-                and (self._maintenance_task is None or self._maintenance_task.done())):
+                and (not waits_for_maintenance or self._maintenance_task is None or self._maintenance_task.done())):
             expected = str(self.runtime_manifest['digest'])
             try:
                 candidate = await refresh(session_path=Path(self.status.session_path))
@@ -366,6 +400,13 @@ class AgentApplication:
             if self._state != ApplicationState.IDLE or self._pending:
                 raise RuntimeError('finish active work before reviewing retained state')
             result = service.review(identity, action)
+            if isawaitable(result):
+                operation_task = asyncio.ensure_future(result)
+                try:
+                    result = await asyncio.shield(operation_task)
+                except asyncio.CancelledError:
+                    await asyncio.gather(operation_task, return_exceptions=True)
+                    raise
         if action == 'retry':
             with bind_observation(self._observation_context()):
                 result = await service.run('memory', identity)
@@ -580,16 +621,21 @@ class AgentApplication:
             await self._close_previous(previous)
             self._state = ApplicationState.IDLE
 
-    async def replace_factory(self, factory: RuntimeFactory) -> None:
+    async def replace_factory(self, factory: RuntimeFactory, *, preserve_session: bool = True,
+                              session_path: Path | None = None) -> None:
         """Replace an idle host using the same checked runtime activation boundary."""
         await self._stop_maintenance()
         if self._state != ApplicationState.IDLE or self._pending:
             raise RuntimeError('finish active work before replacing the runtime host')
         expected = self.runtime_manifest['digest']
-        path = Path(self._require_handle().session.status.session_path)
-        candidate = await factory.open(resume=True, session_path=path)
-        await self.activate_runtime(candidate, expected_manifest_digest=expected)
-        self._factory = factory
+        previous = self._require_handle()
+        if preserve_session and session_path is not None:
+            raise ValueError('an explicit session path requires a fresh session')
+        path = (Path(previous.session.status.session_path) if preserve_session
+                else session_path or factory.new_session_path())
+        candidate = await factory.open(resume=preserve_session, session_path=path)
+        await self._activate_runtime(candidate, expected_manifest_digest=expected, factory=factory,
+                                     expected_handle=previous)
 
     async def rebuild(self, *, preserve_session: bool = False) -> None:
         """Replace the runtime; recover its Session only when explicitly selected."""
@@ -653,10 +699,11 @@ class AgentApplication:
             self._state = ApplicationState.RESUMING
             candidate: RuntimeHandle | None = None
             try:
-                candidate = await self._factory.open(
-                    resume=True,
-                    session_path=target,
-                )
+                recover = getattr(self._factory, 'recover_workspace_session', None)
+                if recover is not None:
+                    candidate = await recover(target, previous.execution_workspace_resolver)
+                else:
+                    candidate = await self._factory.open(resume=True, session_path=target)
                 await self._prepare_handle(candidate)
             except BaseException as exc:
                 if candidate is not None:
@@ -676,6 +723,11 @@ class AgentApplication:
             await self._close_previous(previous)
 
     async def activate_runtime(self, candidate: RuntimeHandle, *, expected_manifest_digest: str) -> None:
+        await self._activate_runtime(candidate, expected_manifest_digest=expected_manifest_digest)
+
+    async def _activate_runtime(self, candidate: RuntimeHandle, *, expected_manifest_digest: str,
+                                factory: RuntimeFactory | None = None,
+                                expected_handle: RuntimeHandle | None = None) -> None:
         """Consume a prepared handle; failure closes it and retains the incumbent.
 
         The injected host must bind/verify candidate content before preparing it.
@@ -692,10 +744,16 @@ class AgentApplication:
                 if self._state != ApplicationState.IDLE or self._pending or self.runtime_manifest.get("digest") != expected_manifest_digest:
                     raise ValueError("active runtime changed before candidate activation")
                 previous = self._require_handle()
+                if expected_handle is not None and previous is not expected_handle:
+                    raise ValueError("active runtime changed before host replacement")
                 self._state = ApplicationState.REBUILDING
                 switching = True
                 await self._prepare_handle(candidate)
                 self._handle = candidate
+                if factory is not None:
+                    self._factory = factory
+                    self._last_result = None
+                    self._last_error = None
         except BaseException:
             try:
                 await candidate.close()

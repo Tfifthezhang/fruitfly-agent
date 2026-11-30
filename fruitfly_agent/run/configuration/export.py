@@ -6,6 +6,8 @@ import shutil
 from fruitfly_agent.providers.registry import model_catalog_companions
 from fruitfly_agent.lab.catalog import load_system_config, materialize_system, configuration_resources, builtin_catalog
 from .inspection import inspect_configuration
+from fruitfly_agent.improvement.contracts.versions import SnapshotFile
+from .project_instructions import load_project_instructions
 
 
 def export_configuration(source, destination, *, profile_id=None, workspace=None, apply=False):
@@ -20,6 +22,9 @@ def export_configuration(source, destination, *, profile_id=None, workspace=None
     catalog_path = catalog_path if catalog_path.is_absolute() else source.parent / catalog_path
     root = Path(workspace).resolve() if workspace else source.parent.parent
     resources = configuration_resources(profile, builtin_catalog(), root)
+    project_instructions = load_project_instructions(root)
+    if project_instructions:
+        resources = (*resources, SnapshotFile('agent.md', project_instructions))
     def read(reference):
         return (root / '.fruitfly/artifacts' / reference[7:]).read_text(encoding='utf-8')
     result = {'source': str(source), 'profile': profile.profile_id, 'destination': str(destination),

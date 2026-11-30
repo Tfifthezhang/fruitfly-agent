@@ -36,7 +36,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('QUESTION-094', output.getvalue())
         output.seek(0)
         output.truncate()
-        await history_handler(frontend.show_history)(InteractiveCommand('history', ('older',)))
+        await history_handler(frontend.show_history, frontend.browse_history)(InteractiveCommand('history', ('older',)))
         self.assertIn('QUESTION-015', output.getvalue())
         self.assertIn('QUESTION-054', output.getvalue())
         self.assertNotIn('QUESTION-055', output.getvalue())

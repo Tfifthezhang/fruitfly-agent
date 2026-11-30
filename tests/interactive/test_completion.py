@@ -26,8 +26,8 @@ class CompletionDataTests(unittest.TestCase):
         descriptions = CommandRouter().descriptions() + DESCRIPTIONS[:2]
         result = complete_command(CompletionQuery('/I', 2), descriptions)
         self.assertEqual(('/improvement', '/inspect'), tuple(i.replacement for i in result.items))
-        self.assertEqual(('/quit',), tuple(i.replacement for i in complete_command(CompletionQuery('/qu', 3), descriptions).items))
-        self.assertEqual('exit', parse_command('/quit').name)
+        self.assertIsNone(complete_command(CompletionQuery('/qu', 3), descriptions))
+        self.assertEqual('quit', parse_command('/quit').name)
         self.assertIsNone(complete_command(CompletionQuery('/res', 4), CommandRouter().descriptions()))
         self.assertIsNone(complete_command(CompletionQuery('/candidate', 10), CommandRouter().descriptions()))
 
@@ -118,7 +118,7 @@ class CommandDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('/inspect', text)
         self.assertNotIn('/config', text)
 
-    def test_exit_override_retains_the_existing_alias_once(self):
+    def test_extension_can_register_its_own_quit_command(self):
         router = CommandRouter()
         registry = TerminalCommandRegistry({'exit': lambda command: CommandResult(), 'quit': lambda command: CommandResult()})
         result = complete_command(CompletionQuery('/qu', 3), effective_commands(router.descriptions(), registry.descriptions()))

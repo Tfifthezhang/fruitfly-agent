@@ -107,6 +107,7 @@ class InteractiveStatus:
     improvement_available: bool = False
     execution_environment: InteractiveExecutionEnvironment | None = None
     tool_services: tuple[ToolServiceStatus, ...] = ()
+    execution_environment_observation: str = ""
     model_connection: str = ''
     model_account: str = ''
     output_reserve: int | None = None

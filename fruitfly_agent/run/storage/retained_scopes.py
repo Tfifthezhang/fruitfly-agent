@@ -17,22 +17,39 @@ class RetainedArtifacts:
         path = self.user.root / reference.removeprefix('sha256:')
         return (self.user if path.exists() or path.is_symlink() else self.workspace).read_text(reference)
 
+    def read_bytes(self, reference):
+        path = self.user.root / reference.removeprefix('sha256:')
+        return (self.user if path.exists() or path.is_symlink() else self.workspace).read_bytes(reference)
+
 
 class RetainedScopes:
-    def __init__(self, workspace, user, user_libraries):
+    def __init__(self, workspace, user, user_libraries, *, dedicated=None):
         self.workspace, self.user = workspace, user
         self.user_libraries = frozenset(user_libraries)
+        self.dedicated = dict(dedicated or {})
         self.artifacts = RetainedArtifacts(user.artifacts, workspace.artifacts)
 
     def store_for(self, key):
-        return self.user if key in self.user_libraries else self.workspace
+        if key in self.user_libraries:
+            return self.user
+        return self.dedicated.get(key, self.workspace)
+
+    def _effective_libraries(self, snapshots):
+        libraries = {key: ref for key, ref in snapshots[self.workspace]['libraries'].items()
+                     if key not in self.user_libraries}
+        libraries.update({key: ref for key, ref in snapshots[self.user]['libraries'].items()
+                          if key in self.user_libraries})
+        for key, store in self.dedicated.items():
+            if key in snapshots[store]['libraries']:
+                libraries[key] = snapshots[store]['libraries'][key]
+        return libraries
+
+    def _stores(self):
+        return tuple(dict.fromkeys((self.user, self.workspace, *self.dedicated.values())))
 
     def read(self):
-        value = self.user.read()
-        value['libraries'] = {**{k: v for k, v in self.workspace.read()['libraries'].items()
-            if k not in self.user_libraries}, **{k: v for k, v in value['libraries'].items()
-                if k in self.user_libraries}}
-        return value
+        snapshots = {store: store.read() for store in self._stores()}
+        return {**snapshots[self.user], 'libraries': self._effective_libraries(snapshots)}
 
     def library(self, key):
         return self.store_for(key).library(key)
@@ -78,26 +95,38 @@ class RetainedScopes:
         return self.user.review_with_activation(identity, action, activate)
 
     def adopt_with_activation(self, documents, expected, activate):
-        # Lock in a fixed order. Nested store transactions restore each checkpoint
-        # if a later publication or the activation callback fails.
-        groups = [(store, {k: v for k, v in documents.items() if self.store_for(k) is store})
-                  for store in (self.user, self.workspace)]
+        # Check every physical checkpoint under its own write lock in a fixed order.
+        stores = self._stores()
+        snapshots = {store: store.read() for store in stores}
+        if self._effective_libraries(snapshots) != expected:
+            raise ValueError('retained state changed before activation')
+        groups = [(store, {key: value for key, value in documents.items() if self.store_for(key) is store})
+                  for store in stores]
         def publish(index):
             if index == len(groups):
                 return activate()
             store, values = groups[index]
-            parent = {k: v for k, v in expected.items() if self.store_for(k) is store}
-            parent.update({k: v for k, v in store.read()['libraries'].items() if self.store_for(k) is not store})
-            return store.adopt_with_activation(values, parent, lambda: publish(index + 1))
+            return store.adopt_with_activation(values, snapshots[store]['libraries'],
+                                               lambda: publish(index + 1))
         return publish(0)
 
-    def import_workspace(self, path, *, validators):
+    def import_workspace(self, path, *, workspace, validators):
         from .artifacts import DataArtifactStore
         from .retained_state import RetainedStateStore
-        root = Path(path).expanduser().resolve() / '.fruitfly'
+        workspace = Path(workspace).resolve()
+        if (workspace / Path(path).expanduser()).resolve() != workspace:
+            raise ValueError('legacy memory can only be imported from the active workspace')
+        root = workspace / '.fruitfly'
+        if any(not p.resolve().is_relative_to(workspace)
+               for p in (root, root / 'artifacts', root / 'memory', root / 'retained')):
+            raise ValueError('legacy memory and artifacts must stay inside the active workspace')
+        checkpoints = sorted((root / 'retained').glob('*/state.json'))
+        if (root / 'memory/state.json').exists():
+            checkpoints.append(root / 'memory/state.json')
+        if any(not p.resolve().is_relative_to(workspace) for p in checkpoints):
+            raise ValueError('legacy memory and artifacts must stay inside the active workspace')
         sources = [RetainedStateStore(p.parent, DataArtifactStore(root / 'artifacts'))
-                   for p in sorted((root / 'retained').glob('*/state.json'))
-                   if p.parent != self.user.root]
+                   for p in checkpoints if p.parent != self.user.root]
         if not sources:
             raise ValueError('workspace has no retained checkpoints')
         # Validate every input and prepare immutable bytes before publishing a
@@ -117,6 +146,18 @@ class RetainedScopes:
             references.update(state['libraries'].values())
             references.update(row['artifact'] for row in state['pending'].values())
             references.update(row['parent'] for row in state['pending'].values() if row['parent'])
+            references.update(row['result'] for row in state['operations'].values() if 'result' in row)
+            for row in state['operations'].values():
+                if 'journal' not in row:
+                    continue
+                references.add(row['journal'])
+                journal = source.read_journal(row)
+                checkpoint = journal['checkpoint']
+                references.update(call['response'] for call in journal['calls'] if 'response' in call)
+                references.update(checkpoint['libraries'].values())
+                references.update(row['artifact'] for row in checkpoint['evidence'])
+                references.update(row['artifact'] for row in checkpoint['pending'].values())
+                references.update(row['parent'] for row in checkpoint['pending'].values() if row['parent'])
             for reference in references:
                 self.user.artifacts.put_text(source.artifacts.read_text(reference))
             captured.append(state)
@@ -157,9 +198,8 @@ class RetainedScopes:
                     value['evidence'][cursor:cursor] = processed
                     value['processed'] += len(processed)
                     value['evidence'].extend(remaining)
+                    value['consolidated_turns'] = max(value['consolidated_turns'], state['consolidated_turns'])
                     for identity, row in state['operations'].items():
-                        if 'journal' in row:
-                            raise ValueError('import of active-format maintenance journals requires a frozen state transfer')
                         if identity in value['operations'] and any(value['operations'][identity][key] != row[key]
                                 for key in ('operation', 'request_id')):
                             raise ValueError('imported operation identity conflicts')
@@ -177,7 +217,7 @@ class RetainedScopes:
     def freeze(self):
         files: dict[str, SnapshotFile] = {}
         roots: list[str] = []
-        for store in (self.workspace, self.user):
+        for store in self._stores():
             snapshot = store.freeze()
             for file in snapshot.files:
                 if file.path in files and files[file.path] != file:
