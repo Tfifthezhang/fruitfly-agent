@@ -63,8 +63,19 @@ def state_surface():
         default_resource=(__package__, 'skill-library.yaml'), factory=create_target, storage_directory='skills')
 
 
+def skill_entry_scope(entry, *, user_ids=frozenset()):
+    source = str((entry.get('origin') or {}).get('source') or '')
+    if source == 'FruitFlyAgent builtin':
+        return 'builtin'
+    if entry.get('id') in user_ids or source.startswith('user:'):
+        return 'user'
+    return 'project'
+
+
 def create_target(state, context, parameters):
     values = parameters['content']
+    personal_raw = getattr(context, 'personal_documents', {}).get('skill-library')
+    user_ids = frozenset(e['id'] for e in parse_documents(personal_raw)) if personal_raw else frozenset()
     if values['documents']:
         entries = validate_skills(parse_documents(values['documents']))
     else:
@@ -79,9 +90,11 @@ def create_target(state, context, parameters):
             entries.append(package_entry(skill, references, str(Path(skill.file_path).relative_to(context.workspace)),
                 'workspace', 'User supplied; review source terms'))
         entries = validate_skills(entries)
-    entries = validate_skills(merge_personal_documents(entries, getattr(context, 'personal_documents', {}).get('skill-library')))
-    return DocumentsTarget(state_surface(), {'documents': canonical_json(entries)}, label='Installed Skills', kind='skill',
+    entries = validate_skills(merge_personal_documents(entries, personal_raw))
+    target = DocumentsTarget(state_surface(), {'documents': canonical_json(entries)}, label='Installed Skills', kind='skill',
         validate_documents=validate_skills, mutable={'description', 'body', 'references'},
         visible=lambda entry: not entry['disabled'],
         text_budget=16_000_000,
         freeze_documents=lambda documents: capture_library(documents, context.workspace).freeze())
+    target.user_skill_ids = user_ids
+    return target

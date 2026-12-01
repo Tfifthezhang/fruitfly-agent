@@ -112,8 +112,12 @@ class ParameterCandidateTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory)
             skill = root / '.skills/example/SKILL.md'; skill.parent.mkdir(parents=True)
             skill.write_text('---\nname: example\ndescription: ' + 'evidence ' * 100 + '\n---\nDo the task.\n')
-            baseline = HarnessProfile('default', mechanisms=tuple(MechanismSelection(name) for name in ('local-env', 'read-tool', 'skills')))
-            target = ParameterTarget(catalog.get('skills'), {}, {'max_chars'})
+            baseline = HarnessProfile('default', mechanisms=(
+                MechanismSelection('local-env'),
+                MechanismSelection('read-tool'),
+                MechanismSelection('skills', parameters={'enable_project': True}),
+            ))
+            target = ParameterTarget(catalog.get('skills'), {'enable_project': True}, {'max_chars'})
             values = json.loads(target.snapshot().text); values['settings']['max_chars'] = 256
             candidate = apply_profile_binding(baseline, 'configuration', 'component.skills', target.export_text(json.dumps(values)))
             omitted = []

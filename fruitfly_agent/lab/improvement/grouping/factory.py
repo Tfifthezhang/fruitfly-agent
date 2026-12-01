@@ -15,16 +15,22 @@ from .registration import normalize
 
 def create_profiler(config, artifacts, *, instruction: str, settings: dict[str, Any], identity: Any, sessions=None):
     """Instantiate the registered profiler for the active grouping method."""
-    if settings.get('method') != 'stage_contrastive':
-        raise ValueError('only stage_contrastive supports model profiling')
-    from .methods.stage_contrastive import StageContrastiveProfiler
-    return StageContrastiveProfiler(
-        config, artifacts, instruction=instruction, settings=settings, identity=identity, sessions=sessions,
-    )
+    method = settings.get('method')
+    if method == 'causal_contrastive':
+        from .methods.causal_contrastive import CausalContrastiveProfiler
+        return CausalContrastiveProfiler(
+            config, artifacts, instruction=instruction, settings=settings, identity=identity, sessions=sessions,
+        )
+    if method == 'coding_causal_contrastive':
+        from .methods.coding_causal_contrastive import StageContrastiveProfiler
+        return StageContrastiveProfiler(
+            config, artifacts, instruction=instruction, settings=settings, identity=identity, sessions=sessions,
+        )
+    raise ValueError('only contrastive grouping methods support model profiling')
 
 
 async def execute_group_stage(ports, spec, inputs) -> ActivityResult:
-    """Execute one of the 4 registered grouping methods over a frozen research pool."""
+    """Execute one of the registered grouping methods over a frozen research pool."""
     if len(inputs.batches) != 1:
         raise ValueError('group requires exactly one pool batch')
     source, = inputs.batches
@@ -39,16 +45,25 @@ async def execute_group_stage(ports, spec, inputs) -> ActivityResult:
     stage_doc = None
     producer: dict[str, Any] = {}
 
-    if settings['method'] == 'stage_contrastive':
-        from .methods.stage_contrastive import (
-            CHECKPOINT_KIND, PROFILE_KIND, offline_stage_profiles, validate_stage_profiles,
-        )
+    if settings['method'] in {'causal_contrastive', 'coding_causal_contrastive'}:
+        if settings['method'] == 'causal_contrastive':
+            from .methods.causal_contrastive import (
+                CHECKPOINT_KIND, PROFILE_KIND,
+                offline_causal_profiles as offline_profiles,
+                validate_causal_profiles as validate_profiles,
+            )
+        else:
+            from .methods.coding_causal_contrastive import (
+                CHECKPOINT_KIND, PROFILE_KIND,
+                offline_stage_profiles as offline_profiles,
+                validate_stage_profiles as validate_profiles,
+            )
         stage_supplied = [value for value in context if isinstance(value, dict) and value.get('kind') == PROFILE_KIND]
         stage_checkpoints = [value for value in context if isinstance(value, dict) and value.get('kind') == CHECKPOINT_KIND]
         if len(stage_supplied) > 1 or len(stage_checkpoints) > 1 or (stage_supplied and stage_checkpoints):
-            raise ValueError('stage_contrastive accepts one stage profile table or one stage checkpoint')
+            raise ValueError(f"{settings['method']} accepts one profile table or one checkpoint")
         if stage_supplied:
-            stage_doc = validate_stage_profiles(stage_supplied[0], pool)
+            stage_doc = validate_profiles(stage_supplied[0], pool)
         elif settings['profile_mode'] == 'model':
             if ports.group_profiler is None:
                 raise ValueError('register the grouping analysis role for model profiling')
@@ -58,11 +73,11 @@ async def execute_group_stage(ports, spec, inputs) -> ActivityResult:
                     checkpoint=stage_checkpoints[0] if stage_checkpoints else None,
                     retry_pending=spec.parameters.get('retry_pending', False),
                 ), stage='organizer')
-            stage_doc = validate_stage_profiles(stage_doc, pool)
+            stage_doc = validate_profiles(stage_doc, pool)
         elif settings['profile_mode'] == 'supplied':
-            raise ValueError('stage_contrastive supplied mode requires a stage-contrastive-profiles artifact')
+            raise ValueError(f"{settings['method']} supplied mode requires a {PROFILE_KIND} artifact")
         else:
-            stage_doc = offline_stage_profiles(pool, ports.read_bytes, settings)
+            stage_doc = offline_profiles(pool, ports.read_bytes, settings)
 
         outputs.append(ports.put('stage-profiles.json', stage_doc))
         producer = stage_doc.get('producer', {})

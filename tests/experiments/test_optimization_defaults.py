@@ -148,7 +148,7 @@ class OptimizationDefaultsTests(unittest.IsolatedAsyncioTestCase):
             raw = yaml.safe_load(path.read_text())
             catalog = builtin_catalog()
             for method, field in (('fixed', 'batch_size'), ('random', 'batch_size'), ('text', 'batch_size'),
-                                  ('stage_contrastive', 'similarity_weight')):
+                                  ('coding_causal_contrastive', 'similarity_weight')):
                 raw['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
                     'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
                     'parameters': {'settings': {'method': method}}}}

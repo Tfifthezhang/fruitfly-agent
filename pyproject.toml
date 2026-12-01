@@ -83,7 +83,8 @@ include = ["fruitfly_agent*", "fruitfly_eval*"]
 "fruitfly_agent.lab.improvement.assessment.methods.model" = ["defaults.yaml"]
 "fruitfly_agent.lab.improvement.assessment.methods.measured" = ["defaults.yaml"]
 "fruitfly_agent.lab.improvement.grouping.methods.fixed" = ["defaults.yaml"]
-"fruitfly_agent.lab.improvement.grouping.methods.stage_contrastive" = ["defaults.yaml"]
+"fruitfly_agent.lab.improvement.grouping.methods.causal_contrastive" = ["defaults.yaml"]
+"fruitfly_agent.lab.improvement.grouping.methods.coding_causal_contrastive" = ["defaults.yaml"]
 "fruitfly_agent.lab.improvement.scheduling.methods.sequential_stratum" = ["defaults.yaml"]
 "fruitfly_agent.lab.improvement.scheduling.methods.parallel_tournament" = ["defaults.yaml"]
 "fruitfly_agent.lab.improvement.editor.methods.workspace" = ["defaults.yaml"]
@@ -103,7 +104,7 @@ include = ["fruitfly_agent*", "fruitfly_eval*"]
 "fruitfly_agent.lab.tools.methods.web_fetch" = ["defaults.yaml"]
 
 [tool.mypy]
-mypy_path = "$MYPY_CONFIG_FILE_DIR/typings"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/tests/typings"
 python_version = "3.11"
 follow_imports = "silent"
 check_untyped_defs = true

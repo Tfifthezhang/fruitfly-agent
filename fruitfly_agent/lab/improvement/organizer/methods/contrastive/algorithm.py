@@ -5,6 +5,7 @@ from dataclasses import asdict
 import json
 import re
 from typing import Any
+from uuid import uuid4
 
 from fruitfly_agent.improvement.contracts.organization import EvidenceView
 from fruitfly_agent.improvement.contracts.tasks import Resource
@@ -116,13 +117,19 @@ class ContrastiveOrganizer:
         last_err: Exception | None = None
         for attempt in range(2):
             captured: dict[str, Any] = {}
+            attempt_id = uuid4().hex
 
             def _retain(result):
                 captured['text'] = result.text if hasattr(result, 'text') else str(result)
                 usage = getattr(result, 'usage', None)
-                if usage is not None:
-                    services.record('response', role='organizer',
-                                    usage=usage.to_dict() if hasattr(usage, 'to_dict') else usage)
+                stop_reason = getattr(result, 'stop_reason', 'stop')
+                services.record(
+                    'response',
+                    attempt_id=attempt_id,
+                    role='organizer',
+                    status='completed' if stop_reason == 'stop' else 'interrupted',
+                    usage=usage.to_dict() if hasattr(usage, 'to_dict') else usage,
+                )
 
             services.check()
             query_msg = user_msg if attempt == 0 else (
@@ -131,6 +138,8 @@ class ContrastiveOrganizer:
                 + json.dumps(citation_map, ensure_ascii=False)
                 + '\nOriginal prompt:\n' + user_msg[:24000]
             )
+            services.record('request', id=attempt_id, role='organizer', model=getattr(self.config, 'model', ''))
+            services.observe('model')
             raw = await self.complete(system, query_msg, signal=services.signal, on_response=_retain)
             text = captured.get('text') or (raw if isinstance(raw, str) else getattr(raw, 'text', str(raw)))
             ref = self.artifacts.put(text.encode('utf-8'))

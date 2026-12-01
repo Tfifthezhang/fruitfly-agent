@@ -54,3 +54,69 @@ def advance_schedule_state(
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(next_state.to_dict(), indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     return next_state, winner
+
+
+def select_group_positions(
+    group_plan_path: Path,
+    *,
+    positions: tuple[int, ...] | list[int] | None = None,
+    workspace: Path | None = None,
+    runtime_config: Path | None = None,
+    state_path: Path | None = None,
+    profile_id: str | None = None,
+) -> tuple[int, ...]:
+    """Resolve explicit group positions or fall back to improvement-scheduling."""
+    plan = json.loads(group_plan_path.read_text(encoding='utf-8'))
+    total = len(plan.get('groups', ()))
+    if positions is not None:
+        resolved = tuple(dict.fromkeys(int(p) for p in positions))
+        if not resolved or any(p < 0 or p >= total for p in resolved):
+            raise ValueError('group positions must refer to valid entries in group-plan.json')
+        return resolved
+    if workspace is None or runtime_config is None:
+        return tuple(range(min(3, total)))
+    decision, _, _ = plan_next_generation(
+        workspace, runtime_config, group_plan_path, state_path=state_path, profile_id=profile_id,
+    )
+    return tuple(s.position for s in decision.selections)
+
+
+async def run_multi_group_proposals(
+    positions: tuple[int, ...] | list[int],
+    *,
+    pool_artifact: str,
+    alias_prefix: str,
+    run_stage,
+) -> list[dict[str, Any]]:
+    """Run group -> organize -> propose for each selected position with isolated aliases."""
+    results: list[dict[str, Any]] = []
+    for pos in tuple(dict.fromkeys(int(p) for p in positions)):
+        group_alias = f'{alias_prefix}-g{pos}-group'
+        evidence_alias = f'{alias_prefix}-g{pos}-evidence'
+        candidate_alias = f'{alias_prefix}-g{pos}-candidate'
+        group_res = await run_stage(
+            'group',
+            inputs={'batches': [pool_artifact]},
+            position=pos,
+            publish_as=group_alias,
+        )
+        org_res = await run_stage(
+            'organize',
+            inputs={'batches': [group_alias]},
+            publish_as=evidence_alias,
+        )
+        prop_res = await run_stage(
+            'propose',
+            inputs={'batches': [group_alias], 'evidence': [evidence_alias]},
+            publish_as=candidate_alias,
+        )
+        results.append({
+            'position': pos,
+            'group_alias': group_alias,
+            'evidence_alias': evidence_alias,
+            'candidate_alias': candidate_alias,
+            'group': group_res,
+            'organize': org_res,
+            'propose': prop_res,
+        })
+    return results

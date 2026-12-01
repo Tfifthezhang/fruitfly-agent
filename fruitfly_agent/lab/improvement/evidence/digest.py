@@ -23,8 +23,9 @@ ENV_RE = re.compile(
     re.IGNORECASE,
 )
 WRITE_BASH_RE = re.compile(
-    r'(?:<<\s*[\'"]?\w+|(?<!\d)>{1,2}\s*/|\bsed\s+-i\b|\btee\s+|\bcp\s+|\bmv\s+|'
-    r'\bcat\s*>\s*|\bpython3?\s+-c\b.*open\()',
+    r'(?:(?<!\d)>{1,2}\s*(?!/dev/null)\S+|\bsed\s+-i\b|\btee\s+|\bcp\s+|\bmv\s+|\bcat\s*>\s*|'
+    r'\bopen\([^)]*,\s*(?:mode\s*=\s*)?[\'"][^\'"]*[wax+][^\'"]*[\'"]|'
+    r'\.(?:write_text|write_bytes|to_excel|to_csv|to_parquet|to_json|save)\()',
     re.IGNORECASE,
 )
 VERIFY_RE = re.compile(
@@ -116,12 +117,18 @@ def compute_trajectory_features(
     error_count = 0
     max_consec_err = 0
     cur_err = 0
+    call_tool_by_id = {
+        c['call_id']: c['tool']
+        for c in calls
+        if c.get('call_id') and c.get('tool')
+    }
     for r in results:
         if r['is_error']:
             error_count += 1
             cur_err += 1
             max_consec_err = max(max_consec_err, cur_err)
-            errors_by_tool[str(r.get('tool') or 'unknown').lower()] += 1
+            tool_name = r.get('tool') or call_tool_by_id.get(r.get('call_id')) or 'unknown'
+            errors_by_tool[str(tool_name).lower()] += 1
         else:
             cur_err = 0
 
@@ -147,7 +154,9 @@ def compute_trajectory_features(
     output_tokens = 0
     usage_rows = getattr(facts, 'usage', None)
     if usage_rows is None:
-        facts_doc = read_json_artifact(record, 'diagnostics/execution-facts.json', read) or {}
+        facts_doc = (read_json_artifact(record, 'execution-facts.json', read)
+                     or read_json_artifact(record, 'diagnostics/execution-facts.json', read)
+                     or {})
         usage_rows = facts_doc.get('usage')
     if isinstance(usage_rows, (list, tuple)):
         for row in usage_rows:

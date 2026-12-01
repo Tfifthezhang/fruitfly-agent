@@ -167,13 +167,29 @@ class SkillResourceTests(unittest.IsolatedAsyncioTestCase):
         references.mkdir()
         (references / 'guide.md').write_text('Original reference')
 
-    def assemble(self, session):
+    def assemble(self, session, *, enable_project=True):
         from fruitfly_agent.lab.catalog import builtin_catalog, PermissionPolicy, MechanismSelection
         from fruitfly_agent.runtime_spec import HarnessProfile
-        profile = HarnessProfile('test', str(self.workspace.model_path), 'offline',
-            tuple(MechanismSelection(name) for name in ('local-env', 'read-tool', 'skills')))
+        selections = (
+            MechanismSelection('local-env'),
+            MechanismSelection('read-tool'),
+            MechanismSelection('skills', parameters={'enable_project': enable_project}),
+        )
+        profile = HarnessProfile('test', str(self.workspace.model_path), 'offline', selections)
         return self.workspace.assemble(profile, session, catalog=builtin_catalog(),
             permission_policy=PermissionPolicy.unrestricted(self.root))
+
+    def test_project_skills_disabled_by_default(self):
+        from fruitfly_agent.core.session import Session
+        with Session(self.root / 'default.jsonl') as session:
+            runtime = self.assemble(session, enable_project=False)
+            try:
+                names = {s.name for s in runtime.components['skill-resources'].skills}
+                self.assertNotIn('example', names)
+                self.assertIn('skill-creator', names)
+                self.assertIn('skill-installer', names)
+            finally:
+                runtime.config.readable_resources.close()
 
     async def test_provider_directory_body_and_relative_text_use_one_snapshot_until_reassembly(self):
         from fruitfly_agent.core.session import Session

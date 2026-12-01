@@ -33,6 +33,13 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             path = workspace(root)
+            cfg_path = root / '.fruitfly/default-config.yaml'
+            cfg_doc = yaml.safe_load(cfg_path.read_text())
+            cfg_doc['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
+                'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
+                'parameters': {'settings': {'method': 'fixed'}},
+            }}
+            cfg_path.write_text(yaml.safe_dump(cfg_doc))
             baseline = yaml.safe_load(path.read_text())['baseline']
             profile = profile_document(executor='executor', mechanisms=[{
                 'id': 'improvement-comparison', 'parameters': {'settings': {'method': 'measured'}},
@@ -85,11 +92,18 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             path = workspace(root)
+            cfg_path = root / '.fruitfly/default-config.yaml'
+            cfg_doc = yaml.safe_load(cfg_path.read_text())
+            cfg_doc['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
+                'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
+                'parameters': {'settings': {'method': 'fixed'}},
+            }}
+            cfg_path.write_text(yaml.safe_dump(cfg_doc))
             baseline = yaml.safe_load(path.read_text())['baseline']
             runtime = path.with_name(baseline['config'])
             profile = profile_document(executor='executor', mechanisms=[{
                 'id': 'improvement-editor', 'parameters': {'settings': {'method': 'gepa-reflection'}},
-            }, {'id': 'improvement-grouping', 'parameters': {'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline'}}}])
+            }, {'id': 'improvement-grouping', 'parameters': {'settings': {'method': 'coding_causal_contrastive', 'profile_mode': 'offline'}}}])
             runtime.write_text(yaml.safe_dump({'default_profile': 'baseline', 'profiles': {'baseline': profile}}))
             task = TaskMaterial('task', 'Produce a deliverable')
             identity = content_hash('conditions')
@@ -173,6 +187,13 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             path = workspace(root)
+            cfg_path = root / '.fruitfly/default-config.yaml'
+            cfg_doc = yaml.safe_load(cfg_path.read_text())
+            cfg_doc['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
+                'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
+                'parameters': {'settings': {'method': 'fixed'}},
+            }}
+            cfg_path.write_text(yaml.safe_dump(cfg_doc))
             baseline = yaml.safe_load(path.read_text())['baseline']
             batch = ResearchBatch((TaskMaterial('first', 'First instruction'),
                                    TaskMaterial('second', 'Second instruction')), ())
@@ -231,7 +252,7 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
             runtime_data = yaml.safe_load(runtime.read_text())
             runtime_data['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
                 'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
-                'parameters': {'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline'}}}}
+                'parameters': {'settings': {'method': 'coding_causal_contrastive', 'profile_mode': 'offline'}}}}
             runtime.write_text(yaml.safe_dump(runtime_data))
             authored['next']['stage'] = 'group'
             path.write_text(yaml.safe_dump(authored))
@@ -380,6 +401,13 @@ class StageCliTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             path = workspace(root)
+            cfg_path = root / '.fruitfly/default-config.yaml'
+            cfg_doc = yaml.safe_load(cfg_path.read_text())
+            cfg_doc['profiles']['baseline']['I']['improvement-grouping'] = {'inline': {
+                'id': 'improvement-grouping', 'role': 'I', 'implementation': 'improvement-grouping',
+                'parameters': {'settings': {'method': 'fixed'}},
+            }}
+            cfg_path.write_text(yaml.safe_dump(cfg_doc))
             baseline = yaml.safe_load(path.read_text())['baseline']
             system = path.parent / baseline['config']
             raw_system = yaml.safe_load(system.read_text())

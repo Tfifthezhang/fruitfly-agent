@@ -41,25 +41,27 @@ class GroupingTarget:
 
     def describe_fields(self, text=None):
         settings = self.parameters if text is None else self.parse(text)
-        if settings['settings']['method'] == 'stage_contrastive':
+        method = settings['settings']['method']
+        if method in {'causal_contrastive', 'coding_causal_contrastive'}:
             return (OptimizationField(
                 _SIMILARITY, 'integer', 'Cross-domain background similarity penalty weight',
                 settings['settings']['similarity_weight'],
-                GroupingTarget({'settings': {'method': 'stage_contrastive'}}).parameters['settings']['similarity_weight'],
+                GroupingTarget({'settings': {'method': method}}).parameters['settings']['similarity_weight'],
                 minimum=0, maximum=16,
             ),)
         return (OptimizationField(
             _FIELD, 'integer', 'Maximum number of tasks per group',
-            settings['settings']['batch_size'], GroupingTarget().parameters['settings']['batch_size'],
+            settings['settings']['batch_size'], GroupingTarget({'settings': {'method': 'fixed'}}).parameters['settings']['batch_size'],
             minimum=1, maximum=MAX_BATCH_SIZE,
         ),)
 
     def validate_options(self, options):
-        field = _SIMILARITY if self.parameters['settings']['method'] == 'stage_contrastive' else _FIELD
+        is_contrastive = self.parameters['settings']['method'] in {'causal_contrastive', 'coding_causal_contrastive'}
+        field = _SIMILARITY if is_contrastive else _FIELD
         if (not isinstance(options, dict) or set(options) - {'editable_fields'}
                 or options.get('editable_fields', [field]) != [field]):
-            if self.parameters['settings']['method'] == 'stage_contrastive':
-                raise ValueError('stage_contrastive grants only similarity_weight')
+            if is_contrastive:
+                raise ValueError(f"{self.parameters['settings']['method']} grants only similarity_weight")
             raise ValueError('grouping grants select the bounded batch size')
 
     def validate(self, text):
@@ -69,7 +71,7 @@ class GroupingTarget:
         self.validate_options(options)
         authored = self.parse(text)
         prior = self.parameters['settings']
-        editable = 'similarity_weight' if prior['method'] == 'stage_contrastive' else 'batch_size'
+        editable = 'similarity_weight' if prior['method'] in {'causal_contrastive', 'coding_causal_contrastive'} else 'batch_size'
         expected = deepcopy(self.parameters)
         expected['settings'][editable] = authored['settings'][editable]
         if authored != expected:

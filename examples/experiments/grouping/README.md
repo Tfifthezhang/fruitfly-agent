@@ -47,7 +47,8 @@ once (`profile_mode: model`) and replay it (`profile_mode: supplied`) across:
 - **Cross-Domain ablation**: `similarity_weight: 0` vs `similarity_weight: 2..6`
 
 See [Grouping](../../../fruitfly_agent/lab/improvement/grouping/README.md),
-[Stage-Contrastive Grouping](../../../fruitfly_agent/lab/improvement/grouping/methods/stage_contrastive/README.md),
+[Causal-Contrastive Grouping](../../../fruitfly_agent/lab/improvement/grouping/methods/causal_contrastive/README.md),
+[Coding Causal-Contrastive Grouping](../../../fruitfly_agent/lab/improvement/grouping/methods/coding_causal_contrastive/README.md),
 [Contrastive Organizer](../../../fruitfly_agent/lab/improvement/organizer/methods/contrastive/README.md)
 and [Scheduling](../../../fruitfly_agent/lab/improvement/scheduling/README.md).
 Offline checks: `tests.lab.test_research_grouping`,

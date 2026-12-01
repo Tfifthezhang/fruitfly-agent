@@ -61,13 +61,68 @@ class GEPAReflectionTests(IsolatedAsyncioTestCase):
             editor = create_editor(AgentLoopConfig(provider=FauxProvider()), MemoryArtifacts(), None)
         self.assertEqual(editor.implementation_id, 'workspace-editor-v1')
 
-    def test_multicomponent_scope_fails_before_optional_dependency_or_model_construction(self):
+    def test_multicomponent_scope_admits_text_and_rejects_numeric_only_before_model(self):
         from fruitfly_agent.lab.improvement.editor.factory import validate_proposal_scope
         with patch.object(compat, 'signature', side_effect=AssertionError('Dependency loaded')):
-            with self.assertRaisesRegex(ValueError, 'exactly the authorized base_prompt'):
-                validate_proposal_scope({'method': 'gepa-reflection'}, ('base_prompt', 'improvement-editor'), {})
-            validate_proposal_scope({'method': 'gepa-reflection'}, ('base_prompt',),
-                {'base_prompt': {'editable_fields': ['parameters.instructions.system']}})
+            with self.assertRaisesRegex(ValueError, 'authorized text instruction field'):
+                validate_proposal_scope(
+                    {'method': 'gepa-reflection'}, ('bash-tool',),
+                    {'bash-tool': {'editable_fields': ['parameters.settings.default_timeout_seconds']}},
+                )
+            validate_proposal_scope(
+                {'method': 'gepa-reflection'}, ('base_prompt', 'bash-tool'),
+                {'base_prompt': {'editable_fields': ['parameters.instructions.system']},
+                 'bash-tool': {'editable_fields': ['parameters.instructions.description']}},
+            )
+
+    async def test_gepa_can_select_and_edit_non_base_prompt_text_surface(self):
+        from fruitfly_agent.lab.tools.registration import definitions as tool_definitions
+        from fruitfly_agent.lab.catalog.adapters.parameters import ParameterTarget
+
+        artifacts = MemoryArtifacts()
+        read_def = next(d for d in tool_definitions() if d.descriptor.mechanism_id == 'read-tool')
+        read_target = ParameterTarget(read_def, {'description': 'Read a file.'}, ('description',))
+        components = ComponentRegistry((
+            TextComponentAdapter(BasePromptTarget('Verify output.'), 'system-prompt'),
+            TextComponentAdapter(read_target, 'mechanism-parameters'),
+        ))
+        plan = RunPlan(
+            'gepa-multi', version(), ('base_prompt', 'read-tool'),
+            component_options={
+                'base_prompt': {'editable_fields': ['parameters.instructions.system']},
+                'read-tool': {'editable_fields': ['parameters.instructions.description']},
+            },
+        )
+        components.configure(plan.component_options)
+        baseline = components.snapshot()
+        task = TaskMaterial('task', 'Read output before finishing.')
+        record = await Runner().execute(plan, task, baseline)
+        scope = [{'task_id': task.task_id, 'material_id': task.material_id, 'run_ids': [record.run_id]}]
+        packet = {'membership': scope, 'scope_id': content_hash(canonical_json(scope)), 'group_findings': [],
+                  'cards': [{'task_id': task.task_id, 'input': {'artifact_id': content_hash(task.instruction)},
+                             'executions': [{'run_id': record.run_id, 'events': None,
+                                 'output': {'artifact_id': content_hash(record.output)}, 'observations': [],
+                                 'observation_supply': 'not_supplied'}]}]}
+        resource = Resource('organization/reflection-packet.json', artifacts.put(canonical_json(packet).encode()))
+        request = ResearchProposalRequest(plan, (task,), baseline, (record,), (resource,))
+        provider = FauxProvider()
+        provider.respond_text(json.dumps({'selected': [{
+            'component_id': 'read-tool', 'field': 'parameters.instructions.description',
+            'entry_id': None, 'sub_field': None,
+        }]}))
+        provider.respond_text('Read a file and verify its contents against source requirements.')
+        provider.respond_text(json.dumps({'reasons': [{'component_id': 'read-tool',
+            'explanation': 'Clarify read-tool verification guidance.',
+            'expected_effect': 'Agents use read-tool to verify outputs.', 'evidence_ids': [record.run_id]}],
+            'decision': {'kind': 'candidate', 'explanation': 'Updated read-tool description',
+                         'baseline_applicability': 'Applies to file verification.'}}))
+        with patch.object(compat, 'signature', return_value=FixtureSignature):
+            editor = create_editor(AgentLoopConfig(provider=provider), artifacts, components,
+                                   options={'method': 'gepa-reflection'})
+        async with StageServices(plan) as services:
+            candidate = await editor.edit('propose', request, services)
+            self.assertEqual(candidate.changed_ids, ('read-tool',))
+            self.assertEqual(services.used['model'], 3)
 
     async def test_funnel_from_digest_and_contrastive_organizer_to_gepa_reflection(self):
         from fruitfly_agent.core.data_model import AssistantMessage, TextBlock

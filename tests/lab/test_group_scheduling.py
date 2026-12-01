@@ -21,7 +21,7 @@ from tests.support.configuration import component_parameters, with_component_par
 def _sample_plan():
     return {
         'kind': 'trajectory-group-plan',
-        'method': 'stage_contrastive',
+        'method': 'coding_causal_contrastive',
         'groups': [
             {'stage': 'env_prerequisite', 'score': 6.0, 'template_complete': True,
              'run_ids': ['r1', 'r2'], 'support_run_ids': ['s1']},

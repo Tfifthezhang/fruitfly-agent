@@ -36,6 +36,7 @@ For each selected Skill, prepare a clean staging directory `<tmp>/staged/<skill-
 1. Copy the Skill directory contents (`SKILL.md`, `references/`, `scripts/`, `assets/`, `templates/`, etc.) into `<tmp>/staged/<skill-id>`, excluding `.git/`, `node_modules/`, `__pycache__/`, `.env`, `secrets.env`, and any symlinks.
 2. Verify `<tmp>/staged/<skill-id>/SKILL.md`:
    - Must start with YAML frontmatter containing lowercase `name` matching `^[a-z0-9][a-z0-9_-]*$` and a non-empty `description`.
+   - When migrating from another Harness (such as `.agents/`, `.claude/skills/`, `.cursor/skills/`, or `AGENTS.md`), strip unsupported harness-specific frontmatter fields, map tool references to standard FruitFlyAgent tools (`read`, `write`, `edit`, `bash`), and synthesize valid `name`/`description` frontmatter while preserving the core instructions and `references/`.
    - If the repository uses a non-standard `SKILL.md` (or only `README.md` with no `SKILL.md`), synthesize valid frontmatter in `<tmp>/staged/<skill-id>/SKILL.md` while preserving the original instructions.
 3. Keep `scripts/`, `assets/`, `templates/`, and `references/` intact inside the staged directory (up to 16,384 files, 10 MiB per file, 100 MiB total).
 

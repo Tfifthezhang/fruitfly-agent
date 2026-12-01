@@ -46,9 +46,19 @@ def inventory(root: Path, descriptor: BenchmarkDescriptor, variant: str, *,
             if excluded is not None:
                 excluded.append({'id': identity, 'reason': 'outside declared smoke selection'})
             continue
-        instruction = path.parent / 'instruction.md'
-        if not instruction.is_file():
-            raise ValueError('selected task has no instruction.md: ' + name)
+        steps = config.get('steps')
+        if isinstance(steps, list) and steps:
+            for step in steps:
+                step_name = step.get('name') if isinstance(step, dict) else None
+                if not isinstance(step_name, str) or not step_name:
+                    raise ValueError('selected multistep task has invalid step declaration: ' + name)
+                step_instruction = path.parent / 'steps' / step_name / 'instruction.md'
+                if not step_instruction.is_file():
+                    raise ValueError(f'selected multistep task step {step_name} has no instruction.md: ' + name)
+        else:
+            instruction = path.parent / 'instruction.md'
+            if not instruction.is_file():
+                raise ValueError('selected task has no instruction.md: ' + name)
         row = {'id': identity, 'name': name, 'path': str(path.parent.resolve()), 'configuration': config}
         requirements = inspect_resources(row)
         if variant == 'no_gpu' and requirements['gpu_requirements']:
@@ -93,8 +103,10 @@ def freeze_dataset(root: Path, cache: Path, descriptor: BenchmarkDescriptor, var
     validate_tree(destination)
     if tree_identity(destination) != identity:
         raise ValueError('frozen dataset changed; preserve the source and prepare new material')
+    dataset_toml = tomllib.loads((destination / 'dataset.toml').read_text())
+    dataset_id = (dataset_toml.get('dataset') or {}).get('id') or descriptor.dataset
     return {'root': str(destination), 'original': str(root), 'sha256': identity,
-            'dataset': descriptor.dataset, 'variant': variant,
+            'dataset': dataset_id, 'variant': variant,
             'tasks': inventory(destination, descriptor, variant, inspect_resources=inspect_resources)}
 
 
@@ -102,7 +114,9 @@ def check_dataset(receipt: dict[str, Any], descriptor: BenchmarkDescriptor, vari
                   inspect_resources: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
     root = Path(receipt['root'])
     validate_tree(root)
-    if receipt['dataset'] != descriptor.dataset or receipt['variant'] != variant:
+    dataset_toml = tomllib.loads((root / 'dataset.toml').read_text())
+    dataset_id = (dataset_toml.get('dataset') or {}).get('id') or descriptor.dataset
+    if receipt['dataset'] not in {descriptor.dataset, dataset_id} or receipt['variant'] != variant:
         raise ValueError('prepared dataset identity differs from the request')
     if tree_identity(root) != receipt['sha256']:
         raise ValueError('prepared dataset or shared verifier resources changed')

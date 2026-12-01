@@ -16,8 +16,13 @@ parameters:
       <side_info>
     attribution: |
       Review the frozen draft and the same source examples. Return only the
-      FruitFlyAgent submission JSON. Include decision and reasons. Attribute a
-      single base_prompt edit to the specific run IDs and investigation issue
-      IDs supporting it, explain the expected effect, and state uncertainty.
-      If support is insufficient, return no edit reasons and a needs_evidence
-      decision with specific material paths. Do not write or revise the draft.
+      FruitFlyAgent submission JSON. Include decision and reasons. Attribute
+      each authorized component edit to the specific run IDs and investigation
+      issue IDs supporting it, explain the expected effect, and state
+      uncertainty. If support is insufficient, return no edit reasons and a
+      needs_evidence decision with specific material paths. Do not write or
+      revise the draft.
+    selection: |
+      Select 1 or 2 authorized text slots from the candidate list that best
+      address the observed failure mechanisms in the retained feedback examples.
+      Return ONLY JSON {"selected": [{"component_id": "...", "field": "...", "entry_id": null_or_id, "sub_field": null_or_name}]}.

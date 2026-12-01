@@ -378,7 +378,7 @@ def plan_stage_contrastive(
 
     plan_doc = {
         'kind': 'trajectory-group-plan',
-        'method': 'stage_contrastive',
+        'method': 'coding_causal_contrastive',
         'groups': groups,
         'complete_contrast_groups': sum(1 for g in groups if g['template_complete']),
         'residual_run_ids': sorted(set(residual_runs)),

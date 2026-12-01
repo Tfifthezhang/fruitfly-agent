@@ -14,14 +14,27 @@ def compose(pool, source, settings, position, members, *, features=None, read_by
     method = settings['method']
     research_decision = {}
     chosen = None
-    if method == 'stage_contrastive':
+    if method in {'causal_contrastive', 'coding_causal_contrastive'}:
         if members is not None:
-            raise ValueError('stage_contrastive does not accept fixed members')
-        from .methods.stage_contrastive import offline_stage_profiles, plan_stage_contrastive, validate_stage_profiles
-        resolved = (validate_stage_profiles(stage_profiles, pool) if stage_profiles is not None
-                    else offline_stage_profiles(pool, read_bytes, settings))
+            raise ValueError(f'{method} does not accept fixed members')
+        if method == 'causal_contrastive':
+            from .methods.causal_contrastive import (
+                offline_causal_profiles as offline_profiles,
+                plan_causal_contrastive as plan_groups,
+                validate_causal_profiles as validate_profiles,
+            )
+            profile_scope = 'domain-agnostic causal version-space signatures; causal efficacy requires downstream verification'
+        else:
+            from .methods.coding_causal_contrastive import (
+                offline_stage_profiles as offline_profiles,
+                plan_stage_contrastive as plan_groups,
+                validate_stage_profiles as validate_profiles,
+            )
+            profile_scope = '4-stage observable trajectory signatures; causal efficacy requires downstream verification'
+        resolved = (validate_profiles(stage_profiles, pool) if stage_profiles is not None
+                    else offline_profiles(pool, read_bytes, settings))
         records_by_id = {r.run_id: r for r in pool.records}
-        partition = plan_stage_contrastive(pool, resolved, read_bytes, settings)
+        partition = plan_groups(pool, resolved, read_bytes, settings)
         partition['source_pool'] = source
         partition['plan_id'] = content_hash(canonical_json({k: v for k, v in partition.items() if k != 'plan_id'}))
         if position >= len(partition['groups']):
@@ -39,7 +52,7 @@ def compose(pool, source, settings, position, members, *, features=None, read_by
             'quality': chosen['quality'],
             'group_plan': partition,
             'background_similarity': chosen['quality']['background_similarity'],
-            'profile_scope': '4-stage observable trajectory signatures; causal efficacy requires downstream verification',
+            'profile_scope': profile_scope,
             'discrimination': chosen['quality']['discrimination'],
         }
     elif method in METHODS:
@@ -50,7 +63,7 @@ def compose(pool, source, settings, position, members, *, features=None, read_by
         selected = select_text(tasks, features, method=method, position=position,
                                size=settings['batch_size'], seed=settings['seed'])
 
-    grants = selected if method in {'fixed', 'stage_contrastive'} else dict.fromkeys(selected)
+    grants = selected if method in {'fixed', 'causal_contrastive', 'coding_causal_contrastive'} else dict.fromkeys(selected)
     runs_by_task: dict[str, list[str]] = {task: [] for task in grants}
     records = []
     for record in pool.records:
@@ -70,13 +83,13 @@ def compose(pool, source, settings, position, members, *, features=None, read_by
     parent = {'assurance': 'unknown'}
     if len(harnesses) == 1 and all(task.environment_id != 'retained-eval-evidence' for task in pool.tasks):
         parent = {'assurance': 'recorded', 'harness_id': next(iter(harnesses))}
-    if method == 'stage_contrastive' and chosen is not None and chosen['identity'] is not None:
+    if method in {'causal_contrastive', 'coding_causal_contrastive'} and chosen is not None and chosen['identity'] is not None:
         parent = {'assurance': 'recorded', 'harness_id': chosen['identity'][0],
                   'conditions_id': chosen['identity'][1]}
     decision = {**research_decision, 'source_pool': source, 'settings': settings, 'position': position,
                 'policy_id': content_hash(canonical_json(settings)),
                 'members': [{'task_id': task, 'run_ids': runs_by_task[task]} for task in selected],
-                'incomplete_group': False if method == 'stage_contrastive' else len(selected) != settings['batch_size'],
+                'incomplete_group': False if method in {'causal_contrastive', 'coding_causal_contrastive'} else len(selected) != settings['batch_size'],
                 'coverage': {'pool_tasks': len(tasks), 'chosen_tasks': len(selected),
                              'chosen_runs': len(records), 'tasks_without_runs': sum(not runs for runs in runs_by_task.values())},
                 'parent': parent}

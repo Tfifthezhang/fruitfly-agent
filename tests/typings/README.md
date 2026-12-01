@@ -1,6 +1,6 @@
 # Check optional dependency interfaces
 
-[Up: Tests](../tests/README.md#static-types)
+[Up: Tests](../README.md#static-types)
 
 This directory supplies development-only partial stubs through `mypy_path`.
 It contains no runtime implementations and is not installed with FruitFlyAgent.

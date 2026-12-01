@@ -10,7 +10,7 @@ from fruitfly_agent.improvement.contracts.tasks import Resource, TaskMaterial
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
 from fruitfly_agent.lab.improvement.evidence import MemoryArtifacts
 from fruitfly_agent.lab.improvement.grouping.improvement import GroupingTarget, candidate_group
-from fruitfly_agent.lab.improvement.grouping.methods.stage_contrastive import (
+from fruitfly_agent.lab.improvement.grouping.methods.coding_causal_contrastive import (
     PROFILE_KIND,
     StageContrastiveProfiler,
     classify_outcome,
@@ -95,16 +95,16 @@ def _make_pool():
 
 class StageContrastiveGroupingTests(unittest.TestCase):
     def test_normalize_and_validation(self):
-        cfg = normalize({'settings': {'method': 'stage_contrastive'}})
-        self.assertEqual(cfg['settings']['method'], 'stage_contrastive')
+        cfg = normalize({'settings': {'method': 'coding_causal_contrastive'}})
+        self.assertEqual(cfg['settings']['method'], 'coding_causal_contrastive')
         self.assertEqual(cfg['settings']['failures_per_group'], 2)
         self.assertTrue(cfg['settings']['allow_anchor_reuse'])
         self.assertEqual(cfg['settings']['similarity_weight'], 2)
         self.assertIn('profile', cfg['instructions'])
         with self.assertRaises(ValueError):
-            normalize({'settings': {'method': 'stage_contrastive', 'batch_size': 3}})
+            normalize({'settings': {'method': 'coding_causal_contrastive', 'batch_size': 3}})
         with self.assertRaises(ValueError):
-            normalize({'settings': {'method': 'stage_contrastive', 'failures_per_group': 1}})
+            normalize({'settings': {'method': 'coding_causal_contrastive', 'failures_per_group': 1}})
         with self.assertRaises(ValueError):
             normalize({'settings': {'method': 'fixed', 'failures_per_group': 2}})
 
@@ -127,7 +127,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
 
     def test_contrastive_pairing_prefers_cross_domain_and_attaches_anchor(self):
         pool, art = _make_pool()
-        settings = normalize({'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline', 'similarity_weight': 6}})['settings']
+        settings = normalize({'settings': {'method': 'coding_causal_contrastive', 'profile_mode': 'offline', 'similarity_weight': 6}})['settings']
         # Construct clean stage profiles to verify exact algorithm behavior.
         stage_profiles = {
             'kind': PROFILE_KIND,
@@ -178,7 +178,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
 
     def test_improvement_target_and_candidate_execution(self):
         pool, art = _make_pool()
-        baseline = normalize({'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline', 'similarity_weight': 0}})
+        baseline = normalize({'settings': {'method': 'coding_causal_contrastive', 'profile_mode': 'offline', 'similarity_weight': 0}})
         target = GroupingTarget(baseline)
         fields = target.describe_fields()
         self.assertEqual(len(fields), 1)
@@ -210,7 +210,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
         pool, art = _make_pool()
         settings = normalize({
             'settings': {
-                'method': 'stage_contrastive',
+                'method': 'coding_causal_contrastive',
                 'profile_mode': 'offline',
                 'sizing_mode': 'adaptive',
                 'max_failures': 3,
@@ -228,7 +228,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
                 {'type': 'toolCall', 'name': 'bash', 'input': json.dumps({'command': 'python3 stress_test.py > /app/output.toml'})},
             ]}},
         ])
-        from fruitfly_agent.lab.improvement.grouping.methods.stage_contrastive.digest import extract_digest_for_pool
+        from fruitfly_agent.lab.improvement.grouping.methods.coding_causal_contrastive.digest import extract_digest_for_pool
         dig = extract_digest_for_pool(pool, pool.tasks[0], rec, art.read)
         self.assertTrue(dig['features']['multi_write_deliverable'])
         self.assertIn('/app/output.toml', dig['features']['repeated_write_paths'])
@@ -298,7 +298,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
                 on_response(SimpleNamespace(text=reply, usage=None))
             return reply
 
-        settings = normalize({'settings': {'method': 'stage_contrastive', 'profile_mode': 'model', 'profile_max_requests': 16}})
+        settings = normalize({'settings': {'method': 'coding_causal_contrastive', 'profile_mode': 'model', 'profile_max_requests': 16}})
         profiler = StageContrastiveProfiler.__new__(StageContrastiveProfiler)
         profiler.config = None
         profiler.artifacts = art
@@ -340,12 +340,12 @@ class StageContrastiveGroupingTests(unittest.TestCase):
                 normalize({'settings': {'method': obsolete}})
 
         # Core 4 methods validate cleanly.
-        for method in ('fixed', 'random', 'text', 'stage_contrastive'):
+        for method in ('fixed', 'random', 'text', 'coding_causal_contrastive'):
             self.assertEqual(normalize({'settings': {'method': method}})['settings']['method'], method)
 
         # max_anchors=0 yields homogeneous failure-only ablation arm (Arm 4).
         pool, art = _make_pool()
-        settings = normalize({'settings': {'method': 'stage_contrastive', 'profile_mode': 'offline', 'max_anchors': 0}})['settings']
+        settings = normalize({'settings': {'method': 'coding_causal_contrastive', 'profile_mode': 'offline', 'max_anchors': 0}})['settings']
         profiles = offline_stage_profiles(pool, art.read, settings)
         plan = plan_stage_contrastive(pool, profiles, art.read, settings)
         self.assertTrue(plan['groups'])

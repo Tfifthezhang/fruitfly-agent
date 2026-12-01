@@ -17,7 +17,8 @@ Set the component ID and implementation to `improvement-grouping`, with role
 | `fixed` | Authored list at `stages.group.position` from `stages.group.members` (supports task IDs or `{task_id, run_ids}`). | `batch_size`, `seed` |
 | `random` | Deterministic seeded partition of tasks in batches of `batch_size` (with smaller tail). | `batch_size`, `seed` |
 | `text` | Task-description term Jaccard neighbors around a seeded anchor in `features.json`. | `batch_size`, `seed` |
-| [`stage_contrastive`](methods/stage_contrastive/README.md) | 4-stage contrastive trajectory batching over `terminal_fail`, `timeout`, and `error` failures paired with reusable Near-Miss passing anchors. | `sizing_mode`, `failures_per_group`, `max_failures`, `max_anchors`, `similarity_weight`, `profile_mode` |
+| [`causal_contrastive`](methods/causal_contrastive/README.md) | Domain-agnostic contrastive trajectory batching with continuous-reward stratification and reusable anchors. | `sizing_mode`, `failures_per_group`, `max_failures`, `max_anchors`, `similarity_weight`, `near_miss_threshold`, `profile_mode` |
+| [`coding_causal_contrastive`](methods/coding_causal_contrastive/README.md) | 4-stage Coding contrastive trajectory batching over `terminal_fail`, `timeout`, and `error` failures paired with reusable Near-Miss passing anchors. | `sizing_mode`, `failures_per_group`, `max_failures`, `max_anchors`, `similarity_weight`, `profile_mode` |
 
 Cross-method settings (for example passing `batch_size` to `stage_contrastive`,
 or profiling parameters to `fixed`/`random`/`text`) are rejected by `normalize`.

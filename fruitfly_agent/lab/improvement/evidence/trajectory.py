@@ -57,12 +57,20 @@ def classify_outcome(pool, record, read) -> tuple[str, str]:
 
 def task_display_name(task, record, read) -> str:
     """Extract a readable short task name when available."""
+    task_doc = read_json_artifact(record, 'diagnostics/task.json', read)
+    if isinstance(task_doc, dict):
+        for key in ('name', 'task_name', 'title'):
+            val = task_doc.get(key)
+            if isinstance(val, str) and val.strip():
+                short = val.strip().rsplit('/', 1)[-1]
+                if short and not short.startswith('archive-'):
+                    return short
     events = read_json_artifact(record, 'evidence/events.json', read)
     if events and isinstance(events.get('events'), list):
         for ev in events['events']:
             orig = ev.get('original_source') if isinstance(ev, dict) else None
             path = orig.get('path', '') if isinstance(orig, dict) else ''
-            match = re.search(r'terminal-bench/([^/]+?)__', path)
+            match = re.search(r'(?:terminal-bench|workbuddy|harbor/[^/]+)/([^/]+?)__', path)
             if match:
                 return match.group(1)
     first_line = (task.instruction or '').strip().splitlines()[0] if task.instruction else ''

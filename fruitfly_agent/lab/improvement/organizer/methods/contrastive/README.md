@@ -3,7 +3,7 @@
 [Up: Organizer](../../README.md)
 
 Select `method: contrastive` under `improvement-organizer.parameters.settings`
-for small contrastive groups produced by [stage_contrastive](../../../grouping/methods/stage_contrastive/README.md).
+for small contrastive groups produced by [causal_contrastive](../../../grouping/methods/causal_contrastive/README.md) or [coding_causal_contrastive](../../../grouping/methods/coding_causal_contrastive/README.md).
 
 ## Design
 

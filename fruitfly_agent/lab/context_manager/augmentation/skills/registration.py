@@ -1,7 +1,7 @@
 """Public registration entry for the current progressive Skill loader."""
 from .methods.indexed_documents.registration import definition
 from .methods.installation_tool.algorithm import install
-from fruitfly_agent.lab.catalog.classification import TOOLS, SKILLS
+from fruitfly_agent.lab.catalog.classification import CONTEXT, AUGMENTATION, SKILLS
 from fruitfly_agent.lab.catalog.models import MechanismEffects, define_mechanism
 from fruitfly_agent.lab.tools.improvement import native_tool
 
@@ -15,7 +15,7 @@ def installation_tool():
         implementation_path='fruitfly_agent/lab/context_manager/augmentation/skills/methods/installation_tool/algorithm.py',
         documentation_path='fruitfly_agent/lab/context_manager/augmentation/skills/README.md',
         default_resource=('fruitfly_agent.lab.context_manager.augmentation.skills.methods.installation_tool', 'defaults.yaml'),
-        feature_path=(TOOLS, SKILLS),
+        feature_path=(CONTEXT, AUGMENTATION, SKILLS),
     ))
 
 
