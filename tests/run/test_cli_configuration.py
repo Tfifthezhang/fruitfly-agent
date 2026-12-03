@@ -20,13 +20,14 @@ from fruitfly_agent.interactive.contracts.startup import ConfigurationEditResult
 class CliRunTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.home = home
         self.enterContext(patch.object(Path, 'home', return_value=home))
 
     async def test_cwd_selects_env_file_and_process_values_take_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / ".fruitfly").mkdir()
-            (root / ".fruitfly/secrets.env").write_text("TEST_SETTING=file\nFILE_ONLY=present\n", encoding="utf-8")
+            (self.home / ".fruitfly").mkdir()
+            (self.home / ".fruitfly/secrets.env").write_text("TEST_SETTING=file\nFILE_ONLY=present\n", encoding="utf-8")
             launch = root / "launch"
             launch.mkdir()
             (launch / ".env").write_text("TEST_SETTING=wrong-workspace\nFILE_ONLY=wrong\n", encoding="utf-8")
@@ -47,7 +48,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
     async def test_incomplete_first_run_exits_without_creating_session(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _write_catalog(root / ".fruitfly/models.yaml", {"a": "model-a", "b": "model-b"})
+            _write_catalog(self.home / ".fruitfly/models.yaml", {"a": "model-a", "b": "model-b"})
             setup = Mock()
             setup.run.return_value = 'exit'
             with patch.object(cli, "load_env", return_value={}), patch.object(
@@ -61,7 +62,8 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
     async def test_complete_interactive_run_requires_start_before_welcome_without_model_request(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _write_catalog(root / '.fruitfly/models.yaml', {'only': 'model-a'})
+            _write_catalog(self.home / '.fruitfly/models.yaml', {'only': 'model-a'})
+            _write_catalog(root / 'home-fixture/.fruitfly/models.yaml', {'only': 'model-a'})
             provider = FauxProvider()
             registry = Mock()
             registry.create.return_value = provider
@@ -77,7 +79,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn('/config', output.getvalue())
             for obsolete in ('Start new session', 'unsaved changes', '(next)'):
                 self.assertNotIn(obsolete, output.getvalue())
-            self.assertTrue((root / '.fruitfly/config.yaml').is_file())
+            self.assertTrue((root / 'home-fixture/.fruitfly/config.yaml').is_file())
             self.assertEqual(provider.calls, [])
 
     async def test_configure_flag_opens_configuration_before_creating_a_session(self):
@@ -98,24 +100,27 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await cli.run_cli(_args(configure=True, **values)), 2)
                 factory.assert_not_called()
 
-    async def test_missing_model_key_opens_repair_and_cancellation_creates_no_session(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_catalog(root / '.fruitfly/models.yaml', {'only': 'model-a'})
-            output = io.StringIO()
-            with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'load_env', return_value={}), patch(
-                    'sys.stdin', io.StringIO('2\nback\n/cancel\nq\n')), patch.object(cli, 'AgentApplication') as application, contextlib.redirect_stdout(output):
-                self.assertEqual(await cli.run_cli(_args(cwd=tmp)), 0)
-            self.assertIn('Set API key', output.getvalue())
-            application.assert_not_called()
-            self.assertFalse((root / '.fruitfly/config.yaml').exists())
-            self.assertFalse((root / '.fruitfly/secrets.env').exists())
-            self.assertFalse((root / '.fruitfly/sessions').exists())
+    async def test_missing_model_key_allows_return_and_explicit_repair_cancellation_without_session(self):
+        for explicit_repair in (False, True):
+            with self.subTest(explicit_repair=explicit_repair), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _write_catalog(self.home / '.fruitfly/models.yaml', {'only': 'model-a'})
+                output = io.StringIO()
+                inputs = '2\n1\n3\n/cancel\nback\nq\nq\n' if explicit_repair else '2\nback\nq\nq\n'
+                with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'load_env', return_value={}), patch(
+                        'sys.stdin', io.StringIO(inputs)), patch.object(cli, 'AgentApplication') as application, contextlib.redirect_stdout(output):
+                    self.assertEqual(await cli.run_cli(_args(cwd=tmp)), 0)
+                self.assertEqual('Set API key' in output.getvalue(), explicit_repair)
+                self.assertGreaterEqual(output.getvalue().count('Status: Configuration needs attention'), 2)
+                application.assert_not_called()
+                self.assertFalse((root / '.fruitfly/config.yaml').exists())
+                self.assertFalse((root / '.fruitfly/secrets.env').exists())
+                self.assertFalse((root / '.fruitfly/sessions').exists())
 
     async def test_invalid_configuration_reports_its_path_without_overwriting_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            path = root / '.fruitfly/config.yaml'
+            path = self.home / '.fruitfly/config.yaml'
             path.parent.mkdir()
             body = 'unexpected: true\n'
             path.write_text(body)
@@ -130,6 +135,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
     async def test_startup_save_failure_returns_to_panel_without_creating_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            _write_catalog(self.home / '.fruitfly/models.yaml', {'only': 'model-a'})
             _write_catalog(root / '.fruitfly/models.yaml', {'only': 'model-a'})
             factory = RunApplicationFactory(cwd=root, user_root=(root) / '.fruitfly-user', environment={'TEST_API_KEY': 'offline-fixture'}, allow_incomplete=True)
             output = io.StringIO()

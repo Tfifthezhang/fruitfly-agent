@@ -31,11 +31,11 @@ def _offload_bundled(store, entries, *, write: bool):
     return result
 
 
-def install_skill(store, target, workspace, source, confirmation, admit, checksum=None, *, scope, seed):
+def install_skill(store, target, workspace, source, confirmation, admit, checksum=None, *, scope, seed, source_root=None):
     if any(ord(character) < 32 or ord(character) == 127 for character in source):
         raise ValueError('Skill source contains terminal control characters')
     if '://' in source:
-        raise ValueError('Remote URLs must be fetched and prepared locally via the skill-installer skill')
+        raise ValueError('Remote URLs must be fetched and prepared locally via /skill-creator')
     directory = workspace / Path(source).expanduser()
 
     def prepare(state, *, write=False):
@@ -56,12 +56,30 @@ def install_skill(store, target, workspace, source, confirmation, admit, checksu
         message = f'Install {names} from {directory} into {store.root}. Confirm with {digest}'
         return SkillInstallPreview(digest, message)
 
+    created = []
+
     def publish(state):
         _, digest, _ = prepare(state, write=False)
         if digest != confirmation:
             raise ValueError('Skill source or installed library changed after preview')
         materialized, _, _ = prepare(state, write=True)
+        if source_root is not None and target.source_files is not None:
+            from .source_tree import publish_tree
+            existing_ids = {entry['id'] for entry in json.loads(store.artifacts.read_text(state['libraries'][target.library_id]))} if target.library_id in state['libraries'] else {entry['id'] for entry in json.loads(seed)}
+            for entry in json.loads(materialized):
+                if entry['id'] not in existing_ids:
+                    files = target.source_files(entry, store.artifacts.read_bytes)
+                    path = publish_tree(source_root, entry['name'], files)
+                    created.append((path, files))
         state['libraries'][target.library_id] = store.artifacts.put_text(materialized).artifact_id
 
-    store.mutate(publish)
+    try:
+        store.mutate(publish)
+    except BaseException:
+        import shutil
+        for path, files in reversed(created):
+            actual = {entry.relative_to(path).as_posix(): entry.read_bytes() for entry in path.rglob('*') if entry.is_file() and not entry.is_symlink()}
+            if actual == files and not any(entry.is_symlink() for entry in path.rglob('*')):
+                shutil.rmtree(path)
+        raise
     return 'Skill saved; the next task will load the updated library'

@@ -83,12 +83,14 @@ def discover_resumable_sessions(cwd: Path, *, current_path: Path | None = None, 
                                 state_root: Path | None = None, include_legacy: bool = True) -> tuple[ResumableSession, ...]:
     """Read history without repairing files; show unavailable sessions with reasons."""
     state_dir = cwd / ".fruitfly"
-    paths = list((state_dir / "sessions").glob("*.jsonl")) if include_legacy else []
+    paths = list((state_dir / "sessions").glob("*.jsonl")) if include_legacy and state_root is None else []
     if state_root is not None:
-        paths.extend((state_root / "sessions").glob("*.jsonl"))
+        paths.extend((state_root / "sessions").glob("*/session.jsonl"))
     legacy = state_dir / "session.jsonl"
-    if include_legacy and legacy.is_file():
+    if include_legacy and state_root is None and legacy.is_file():
         paths.append(legacy)
+    if state_root is None:
+        paths.extend((state_dir / "sessions").glob("*/session.jsonl"))
     current = current_path.resolve() if current_path is not None else None
     candidates = []
     index = SessionIndex((state_root or state_dir) / 'cache' / 'session-index')
@@ -117,7 +119,8 @@ def discover_resumable_sessions(cwd: Path, *, current_path: Path | None = None, 
 
 def new_session_path(cwd: Path, *, state_root: Path | None = None) -> Path:
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    return (state_root or cwd / ".fruitfly") / "sessions" / f"{timestamp}-{uuid.uuid4().hex[:8]}.jsonl"
+    root = state_root or cwd / ".fruitfly"
+    return root / "sessions" / f"{timestamp}-{uuid.uuid4().hex[:8]}" / "session.jsonl"
 
 
 def _inspect_candidate(path: Path, resolved: Path) -> ResumableSession | None:

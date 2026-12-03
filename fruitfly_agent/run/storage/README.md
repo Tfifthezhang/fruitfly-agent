@@ -23,7 +23,7 @@ Persist immutable text, candidate records, and readable outputs. Storage validat
 
 | Data | Location |
 |---|---|
-| Immutable text and media | Daily CLI uses `.fruitfly/state/artifacts/`. Embedded research hosts use `.fruitfly/artifacts/`. |
+| Immutable text and media | Daily CLI uses `~/.fruitfly/projects/<project-id>/artifacts/`. Embedded research hosts use `.fruitfly/artifacts/`. |
 | Candidates | `.fruitfly/improvement/candidates/` |
 | Experiment summaries | `.fruitfly/improvement/runs/`; all submitted outcomes, including no candidate |
 | Readable results | `.fruitfly/improvement/task-results/` |
@@ -159,3 +159,37 @@ Measured comparison bundles publish `comparison.json` and byte-preserving
 `summary.md`, `metrics.csv` and `tasks.csv` resources. All are retained in the same
 artifact dependency closure. Metric definitions belong to
 [Assessment](../../lab/improvement/assessment/methods/measured/README.md).
+
+## Resolve daily locations
+
+[locations.py](locations.py) owns pure project identities and Session locations.
+Daily automatic configuration discovery uses `~/.fruitfly/config.yaml`.
+Daily records belong to `~/.fruitfly/projects/<project-id>/`: Sessions use
+`sessions/<session-id>/session.jsonl`, with `operations/`, `work/` and
+`subagents/<agent-id>/session.jsonl` beneath the same Session directory.
+Project memory Markdown remains in the working directory's `.fruitfly/memory/`.
+Research output remains project-owned. Locations do not interpret content or
+select algorithms. Core accepts explicit Session paths; Lab receives injected
+runtime factories and stores.
+
+## Import existing project records explicitly
+
+Preview without writes:
+
+```bash
+.venv/bin/python -m fruitfly_agent.run.storage.workspace_migration --cwd /path/to/project
+```
+
+Add `--apply` to copy verified closed Sessions, side resources and immutable
+artifacts. `--include-configuration` also copies project settings, component files
+and credentials into the personal directory. Existing different files reject the
+operation; source files remain untouched. Close project sessions before applying.
+The operation performs no model calls. New startup does not invoke this import.
+
+The same import validates retained checkpoints through their registered owners
+and renders Skill packages and layered memory Markdown into native project
+content directories. Internal checkpoints move to the global project state;
+immutable dependencies are copied and hash-checked. Unresolved retained operations
+and conflicting outputs reject migration. `--include-configuration` also
+materializes existing personal retained content when present. Successful imports
+record `state/migration.json`; sources remain available for inspection.

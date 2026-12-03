@@ -31,7 +31,7 @@ through file tools. Assembly and directory loading make no model requests.
 
 Counters and evidence identities accumulate in the shared memory store at
 `.fruitfly/memory/state.json` for the default embedding host. The daily CLI
-uses distinct checkpoints under `~/.fruitfly/memory/workspaces/`. The
+uses project checkpoints under `~/.fruitfly/projects/<project-id>/state/memory/`. The
 workspace checkpoint owns source evidence and maintenance progress.
 `/memory share ID` publishes a personal copy that other workspaces can load.
 The copied entry retains its provenance. Personal copies do not enter a
@@ -83,8 +83,9 @@ operations, and publishes one checkpoint. Repeating an unchanged import is safe.
 Resolve conflicting identities or pending batches explicitly. Source checkpoints
 remain available. Import does not call a model; retry is a separate action.
 
-New notes use `user` scope and retain applicability for project-specific facts.
-Historical `project` notes retain their scope. Store publication and the revision
+Project notes use `project` scope; personal notes use `user` scope. Both scopes
+contain the same five content kinds. Personal Markdown lives in `~/.fruitfly/memory/`
+and project Markdown in the selected project's `.fruitfly/memory/`. Store publication and the revision
 loaded by each session are displayed separately. Bodies stay on-demand.
 
 ## Structure retained entries

@@ -49,7 +49,7 @@ Interactive recovery displays original saved conversation through the same histo
 
 ## Use local project instructions
 
-The interactive and single-task CLI read `agent.md` from the actual local
+The interactive and single-task CLI read `AGENTS.md` from the actual local
 working directory before constructing the runtime. With `--cwd`, this is the
 selected directory. The filename matches exactly, including case. Empty files
 are ignored. Present files must be regular UTF-8 files of at most 32 KiB.
@@ -282,3 +282,13 @@ restarting. See [Configuration](../../CONFIGURATION.md) and
 Clipboard selection uses the same image validation and frozen submission as file
 selection. It reads the clipboard of the CLI host, not a remote tool environment.
 Missing platform clipboard support leaves explicit local path input available.
+
+## Select daily or frozen inputs
+
+Daily startup discovers only `~/.fruitfly/config.yaml`, its declared catalogs and
+sibling `secrets.env`. Project catalogs and secret files are not bootstrap inputs.
+Explicit daily `--config` files must reside inside `~/.fruitfly`. A new headless
+task can instead use `--system-bundle DIR`, containing `config.yaml` and its
+complete declared material. This conflicts with `--config` and resume. Frozen
+input selection is independent of `--unrestricted`, which only selects execution
+permissions. Frozen execution has no personal retained-content overlay.

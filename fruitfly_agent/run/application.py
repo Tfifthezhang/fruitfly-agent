@@ -87,7 +87,7 @@ class RunApplicationFactory:
         self.refresh_requires_idle_maintenance = daily_paths is None
         self.state_root = daily_paths.workspace_state if daily_paths is not None else None
         self.personal_libraries = (PersonalLibraries(daily_paths.personal_root)
-                                   if self.state_root is not None and retained_state_enabled else None)
+                                   if daily_paths is not None and retained_state_enabled else None)
         self._base_catalog = catalog or builtin_catalog()
         self._base_improvement_bindings = improvement_bindings
         from .runtime.permissions import default_permission_policy
@@ -114,7 +114,7 @@ class RunApplicationFactory:
         self.provider_registry = provider_registry
         self.data_artifact_bindings = dict(data_artifact_bindings or {})
         legacy_artifacts = self.cwd / '.fruitfly' / 'artifacts'
-        self.artifact_store = (DataArtifactStore(self.state_root / 'state/artifacts', legacy_root=legacy_artifacts)
+        self.artifact_store = (DataArtifactStore(self.state_root / 'artifacts')
                                if self.state_root is not None else DataArtifactStore(legacy_artifacts))
         candidate_root = (self.cwd / ".fruitfly" / "improvement" / "candidates").resolve()
         try:
@@ -132,13 +132,14 @@ class RunApplicationFactory:
         self._active_profile: HarnessProfile | None = None
         self._current_targets: dict[str, TextProjection] = {}
         self._selection = self._resolve()
+        self._bind_personal_sources(self._selection.profile)
         self._configuration = RunConfigurationController(
             self._selection,
             self.catalog,
             self.artifact_store,
             read_only=self.read_only_configuration,
             secret_resolver=self.environment.get if self.read_only_configuration else None,
-            default_config_path=self.cwd / ".fruitfly/default-config.yaml",
+            default_config_path=(self.daily_paths.personal_root / "default-config.yaml" if self.daily_paths is not None else self.cwd / ".fruitfly/default-config.yaml"),
         )
         if not self.read_only_configuration:
             self._configure_setup()
@@ -152,18 +153,21 @@ class RunApplicationFactory:
         from .storage.retained_scopes import RetainedScopes
         from fruitfly_agent.lab.catalog import configuration_surfaces
         surfaces = configuration_surfaces(self.catalog)
+        self._bind_personal_sources(self.selection.profile)
+
         dedicated = {name: RetainedStateStore(
-            self.state_root /
+            daily_paths.workspace_state / 'state' /
                 surface.storage_directory, self.artifact_store,
             snapshot_directory='.fruitfly/' + surface.storage_directory)
             for name, (_, surface) in surfaces.items()
             if daily_paths is not None and surface.storage_directory is not None}
-        retained_artifacts = DataArtifactStore(self.user_root / 'artifacts')
+        retained_artifacts = self.artifact_store if daily_paths is not None else DataArtifactStore(self.user_root / 'artifacts')
+        memory_store: RetainedStateStore
         if daily_paths is not None:
             from .storage.markdown_memory import MarkdownMemoryStore
             memory_store = MarkdownMemoryStore(self.user_root / 'memory', retained_artifacts,
-                directory=self.state_root /
-                    'memory', snapshot_directory='.fruitfly/retained/user')
+                directory=self.cwd / '.fruitfly/memory', snapshot_directory='.fruitfly/retained/user',
+                source_files=execution_workspace.source_files if execution_workspace is not None else None)
         else:
             memory_store = RetainedStateStore(self.user_root / 'memory', retained_artifacts,
                 snapshot_directory='.fruitfly/retained/user')
@@ -177,6 +181,7 @@ class RunApplicationFactory:
             permission_policy=self.permission_policy,
             use_project_instructions=use_project_instructions,
             state_root=self.state_root,
+            project_source_files=execution_workspace.source_files if execution_workspace is not None else None,
             personal_libraries=self.personal_libraries,
             describe=lambda runtime: describe_runtime(runtime, self.catalog),
             describe_environment=describe_execution_environment,
@@ -198,7 +203,13 @@ class RunApplicationFactory:
 
     @property
     def read_only_configuration(self) -> bool:
-        return self._selection.config_path.resolve() == (self.cwd / ".fruitfly/default-config.yaml").resolve()
+        baseline = (self.daily_paths.personal_root / "default-config.yaml" if self.daily_paths is not None else self.cwd / ".fruitfly/default-config.yaml")
+        return self._selection.config_path.resolve() == baseline.resolve()
+
+    def _bind_personal_sources(self, profile):
+        if self.personal_libraries is not None:
+            from fruitfly_agent.lab.catalog import personal_source_loaders
+            self.personal_libraries.source_loaders = personal_source_loaders(profile, self.catalog)
 
     def _configure_setup(self):
         self._configuration.model_setup = RunModelSetup(
@@ -293,13 +304,14 @@ class RunApplicationFactory:
         self._requested_profile_id = None
         self._allow_incomplete = False
         self._selection = self._resolve()
+        self._bind_personal_sources(self._selection.profile)
         self._configuration = RunConfigurationController(
             self._selection,
             self.catalog,
             self.artifact_store,
             read_only=self.read_only_configuration,
             secret_resolver=self.environment.get if self.read_only_configuration else None,
-            default_config_path=self.cwd / ".fruitfly/default-config.yaml",
+            default_config_path=(self.daily_paths.personal_root / "default-config.yaml" if self.daily_paths is not None else self.cwd / ".fruitfly/default-config.yaml"),
         )
         if not self.read_only_configuration:
             self._configure_setup()
@@ -329,22 +341,12 @@ class RunApplicationFactory:
 
     def prepare_workspace_storage(self) -> None:
         if self.daily_paths is not None:
-            from fruitfly_agent.improvement.contracts.versions import canonical_json
-            from .storage.workspace_migration import migrate_daily_workspace
-            migrate_daily_workspace(self.daily_paths)
-            from fruitfly_agent.lab.catalog import configuration_surfaces
+            from .storage.locations import ProjectIdentity, record_project
+            identity = (ProjectIdentity.local(self.cwd) if self.execution_workspace is None else
+                        ProjectIdentity('remote-' + self.execution_workspace.identity,
+                                        self.execution_workspace.directory, 'remote'))
+            record_project(self.daily_paths.workspace_state, identity)
             active = self.retained_store.user
-            if self.retained_state_enabled and self.execution_workspace is None and not active.read()['libraries']:
-                root = self.cwd / '.fruitfly'
-                if (root / 'memory/state.json').is_file() or any((root / 'retained').glob('*/state.json')):
-                    validators = {
-                        key: lambda entries, surface=surface: json.loads(
-                            surface.normalize({'content': {'documents': canonical_json(entries)}})['content']['documents']
-                        )
-                        for key, (_, surface) in configuration_surfaces(self.catalog).items()
-                        if key in self.retained_store.user_libraries
-                    }
-                    self.retained_store.import_workspace(self.cwd, workspace=self.cwd, validators=validators)
             if self.retained_state_enabled:
                 active.materialize_checkpoint()
 
@@ -443,7 +445,7 @@ class RunApplicationFactory:
     async def open(self, *, resume: bool, session_path: Path | None, profile_override=None,
                    frozen_project_instructions=None) -> RuntimeHandle:
         if (self.execution_workspace is not None and session_path is not None
-                and not session_path.resolve().is_relative_to(self.state_root / 'sessions')):
+                and (self.state_root is None or not session_path.resolve().is_relative_to(self.state_root / 'sessions'))):
             raise ValueError('session does not belong to the active execution workspace')
         if profile_override is None:
             self.prepare_workspace_storage()
@@ -463,6 +465,8 @@ class RunApplicationFactory:
             if current.identity != self.execution_workspace.identity:
                 raise ValueError('remote workspace identity changed before recovery')
             instructions = current.instructions
+            self._preparer.project_source_files = current.source_files
+            self.retained_store.user.source_files = current.source_files
         return await self.open(resume=True, session_path=path, frozen_project_instructions=instructions)
 
     async def prepare_retained_refresh(self, *, session_path: Path) -> RuntimeHandle | None:
@@ -472,8 +476,8 @@ class RunApplicationFactory:
         libraries = self.retained_store.read()['libraries']
         active_personal = self._current_components.get('personal-documents', {})
         changed = any(
-            isinstance(self._current_targets.get(key), RetainedDocuments)
-            and project_documents(self._current_targets[key].retained_documents, active_personal.get(key))
+            isinstance(target := self._current_targets.get(key), RetainedDocuments)
+            and project_documents(target.retained_documents, active_personal.get(key))
             != self.retained_store.artifacts.read_text(reference)
             for key, reference in libraries.items()
         )
@@ -529,6 +533,7 @@ class RunApplicationFactory:
         def commit():
             prepared.commit(activate or (lambda: None))
             self._selection = prepared.selection
+            self._bind_personal_sources(prepared.selection.profile)
 
         handle.activate_callback = commit
         return handle

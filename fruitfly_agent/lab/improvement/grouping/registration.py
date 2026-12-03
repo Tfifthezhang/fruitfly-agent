@@ -39,7 +39,7 @@ def normalize(parameters):
         }
         if type(settings['seed']) is not int:
             raise ValueError('grouping requires an integer seed')
-        extra_keys = (*CONTRASTIVE_KEYS, 'profile_mode', 'profile_max_requests', 'profile_max_characters')
+        extra_keys: tuple[str, ...] = (*CONTRASTIVE_KEYS, 'profile_mode', 'profile_max_requests', 'profile_max_characters')
         if method == 'causal_contrastive':
             extra_keys = (*extra_keys, 'near_miss_threshold')
         for key in extra_keys:

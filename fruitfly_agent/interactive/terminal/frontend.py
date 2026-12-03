@@ -201,47 +201,10 @@ class TerminalFrontend:
             if command is None:
                 try:
                     content = self._composer.prepare(submitted)
-                    validate = self.bindings.validate_input
-                    if validate is not None:
-                        validate(content)
-                    if self.session.running and self.session.steer(content):
-                        self._composer.clear()
-                        self.renderer.write_system("message added to current run\n")
-                        continue
                 except (OSError, RuntimeError, TypeError, ValueError) as exc:
                     self.renderer.write_system(f'cannot submit: {exc}. Draft retained; edit the input or press Enter to retry.\n')
                     continue
-                enqueue = self.bindings.enqueue
-                if enqueue is None:
-                    task = asyncio.create_task(self.session.submit(content))
-                    self.renderer.write_system("running; Ctrl+C cancels in an interactive terminal\n")
-                    try:
-                        await task
-                    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-                        self.renderer.write_system(f'cannot submit: {exc}. Draft retained.\n')
-                        continue
-                    self._composer.clear()
-                else:
-                    was_running = self.session.running
-                    try:
-                        position = enqueue(content)
-                    except (RuntimeError, ValueError) as exc:
-                        self.renderer.write_system(f"cannot submit: {exc}\n")
-                        continue
-                    self._composer.clear()
-                    if was_running or position > 1:
-                        self.renderer.write_system(
-                            f"queued prompt ({position} pending)\n"
-                        )
-                    wait = self.bindings.wait
-                    if wait is not None and self._inline_display is None:
-                        # A readline frame and streamed model output cannot safely
-                        # own the same cursor in the fallback path.  A real ANSI
-                        # terminal uses isolated output and input regions instead.
-                        self.renderer.write_system("running; Ctrl+C cancels in an interactive terminal\n")
-                        await self._wait_for_run(wait)
-                if self._inline_display is None:
-                    self.renderer.finish_line()
+                await self._submit_content(content, clear_composer=True)
                 continue
             self._composer.release_command(submitted)
             try:
@@ -257,13 +220,64 @@ class TerminalFrontend:
                 return 0
             if result is None:
                 result = self.command_router.execute(command, self.session)
-            self.renderer.write_command_result(result)
+            if result.text or result.panel is not None:
+                self.renderer.write_command_result(result)
+            if result.submit_prompt is not None:
+                await self._submit_content(result.submit_prompt, clear_composer=False)
+                continue
             if result.should_exit:
                 self.bindings.cancel()
                 wait = self.bindings.wait
                 if wait is not None:
                     await wait()
                 return 0
+
+    async def _submit_content(self, content, *, clear_composer: bool) -> None:
+        try:
+            validate = self.bindings.validate_input
+            if validate is not None:
+                validate(content)
+            if self.session.running and self.session.steer(content):
+                if clear_composer:
+                    self._composer.clear()
+                self.renderer.write_system("message added to current run\n")
+                return
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            self.renderer.write_system(f'cannot submit: {exc}. Draft retained; edit the input or press Enter to retry.\n')
+            return
+        enqueue = self.bindings.enqueue
+        if enqueue is None:
+            task = asyncio.create_task(self.session.submit(content))
+            self.renderer.write_system("running; Ctrl+C cancels in an interactive terminal\n")
+            try:
+                await task
+            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+                self.renderer.write_system(f'cannot submit: {exc}. Draft retained.\n')
+                return
+            if clear_composer:
+                self._composer.clear()
+        else:
+            was_running = self.session.running
+            try:
+                position = enqueue(content)
+            except (RuntimeError, ValueError) as exc:
+                self.renderer.write_system(f"cannot submit: {exc}\n")
+                return
+            if clear_composer:
+                self._composer.clear()
+            if was_running or position > 1:
+                self.renderer.write_system(
+                    f"queued prompt ({position} pending)\n"
+                )
+            wait = self.bindings.wait
+            if wait is not None and self._inline_display is None:
+                # A readline frame and streamed model output cannot safely
+                # own the same cursor in the fallback path.  A real ANSI
+                # terminal uses isolated output and input regions instead.
+                self.renderer.write_system("running; Ctrl+C cancels in an interactive terminal\n")
+                await self._wait_for_run(wait)
+        if self._inline_display is None:
+            self.renderer.finish_line()
 
     def _authorization_pending(self):
         service = self.bindings.authorization()

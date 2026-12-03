@@ -18,8 +18,8 @@ class DirectorySkillSource:
     def load(self):
         root = self.directory.resolve()
         skill = load_skill_document(root / 'SKILL.md')
-        references = {}
-        bundled = {}
+        references: dict[str, str] = {}
+        bundled: dict[str, str] = {}
         total_bundled = 0
         for parent, folders, files in os.walk(root):
             folders[:] = sorted(f for f in folders if f not in {'.git', '.fruitfly', '__pycache__', 'node_modules'})

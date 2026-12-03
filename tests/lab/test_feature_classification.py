@@ -56,7 +56,7 @@ class FeatureClassificationTests(unittest.TestCase):
         self.assertTrue(memory.descriptor.normalize_parameters({})['maintenance_enabled'])
         self.assertEqual('memory', memory.selection_group)
         self.assertEqual(('context', 'augmentation', 'memory'), tuple(n.id for n in memory.feature_path))
-        self.assertEqual((), catalog.get('skills').input_parameters)
+        self.assertEqual(('enable_builtin', 'enable_user', 'enable_project'), catalog.get('skills').input_parameters)
         mechanisms, _ = mechanism_views(profile, catalog, [])
         self.assertFalse(next(m for m in mechanisms if m.mechanism_id == 'component-improvement').visible)
         components = {c.component_id: c for c in resolve_harness(profile, catalog).components}

@@ -125,8 +125,8 @@ def build_prepared_runtime(
     project_source = {}
     if project_instructions:
         reference = store.put_text(project_instructions).artifact_id
-        project_source = {'project_instructions': {'path': 'agent.md', 'content_hash': reference}}
-        prompt_text += '\n\n## Workspace guidance (agent.md)\n\n' + project_instructions
+        project_source = {'project_instructions': {'path': 'AGENTS.md', 'content_hash': reference}}
+        prompt_text += '\n\n## Workspace guidance (AGENTS.md)\n\n' + project_instructions
     models, selected_model_profile, main_spec = resolve_profile_models(
         profile,
         config_path,
@@ -221,7 +221,8 @@ def build_prepared_runtime(
             + ", ".join(unsupported_bindings)
         )
     from fruitfly_agent.run.storage.work_products import WorkProductStore
-    work_products = work_product_store or WorkProductStore(session.path.with_suffix(session.path.suffix + ".work"), store)
+    from fruitfly_agent.run.storage.locations import SessionLocations
+    work_products = work_product_store or WorkProductStore(SessionLocations(session.path).work, store)
     from .child_runtime import ChildRuntimeFactory
     child_factory = ChildRuntimeFactory(build=build_prepared_runtime, profile=profile,
         config_path=config_path, catalog=catalog, environment=environment, cwd=cwd,
@@ -285,6 +286,9 @@ def build_prepared_runtime(
         )
     inventory = verify_runtime(resolve_harness(profile, catalog, tool_providers=prepared), assembled.config,
         tuple(value for key, value in assembled.components.items() if key.startswith(TEXT_TARGET_PREFIX)))
+    host_tools = assembled.components.get('host-tools', ())
+    if host_tools:
+        assembled = replace(assembled, config=replace(assembled.config, tools=(*assembled.config.tools, *host_tools)))
     service_identity = tuple(dict(entry) for provider in prepared.values() for entry in provider.identity)
     manifest_version = 8 if service_identity else 7
     from fruitfly_agent.lab.catalog import configuration_inventory

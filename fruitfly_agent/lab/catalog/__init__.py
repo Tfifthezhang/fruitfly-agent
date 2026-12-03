@@ -104,3 +104,12 @@ from .role_runtime import assemble_role
 from fruitfly_agent.lab.agents.resources import bind_resource_reader
 from fruitfly_agent.lab.tools.resources import ResourceRegistry
 __all__ += ['assemble_role', 'bind_resource_reader', 'ResourceRegistry']
+
+from .configuration import prepare_content_inputs
+__all__ += ['prepare_content_inputs']
+
+from .configuration import PreparedContent
+__all__ += ['PreparedContent']
+
+from .configuration import personal_source_loaders
+__all__ += ['personal_source_loaders']

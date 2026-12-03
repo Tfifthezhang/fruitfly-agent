@@ -34,7 +34,8 @@ def parse_command(text: str) -> InteractiveCommand | None:
     if "/" in name or "\\" in name:
         return None
     name = _ALIASES.get(name, name)
-    return InteractiveCommand(name=name, arguments=tuple(parts[1:]))
+    raw_arguments = stripped[1 + len(parts[0]):].lstrip()
+    return InteractiveCommand(name=name, arguments=tuple(parts[1:]), raw_arguments=raw_arguments)
 
 
 class CommandRouter:

@@ -25,7 +25,8 @@ def classify_outcome(pool, record, read) -> tuple[str, str]:
     """Return (outcome_type, termination_reason) without discarding timeouts/errors."""
     outcome = official_outcome(pool, record)
     outcome_doc = read_json_artifact(record, 'diagnostics/outcome.json', read) or {}
-    err_obj = outcome_doc.get('error') if isinstance(outcome_doc.get('error'), dict) else {}
+    raw_error = outcome_doc.get('error')
+    err_obj = raw_error if isinstance(raw_error, dict) else {}
     termination = read_json_artifact(record, 'diagnostics/termination.json', read) or {}
     process = read_json_artifact(record, 'agent/0/process.json', read) or {}
     status_doc = read_json_artifact(record, 'agent/0/trajectory-status.json', read) or {}

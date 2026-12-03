@@ -1,6 +1,7 @@
 """Validated retained collections that use ordinary configuration materialization."""
 import json
 from dataclasses import dataclass, field
+from typing import Callable
 from fruitfly_agent.core.mechanisms import MechanismDescriptor, MechanismContribution, ParameterDescriptor
 
 from fruitfly_agent.lab.catalog.adapters.parameters import ParameterTarget
@@ -57,6 +58,8 @@ class DocumentsTarget(ParameterTarget):
                     'Descriptions, bodies and applicability; identity and sources remain protected.', ''),))
         schema = CollectionSchema(descriptor)
         super().__init__(schema, parameters, {'documents'})
+        self.source_files: Callable | None = None
+        self.user_skill_ids: frozenset[str] = frozenset()
         self.kind = kind
         self.visible = visible or (lambda entry: True)
         self.component_kind = surface.kind
@@ -144,7 +147,7 @@ class DocumentsTarget(ParameterTarget):
         return [entry for entry in self.list_entries() if self.visible(entry)]
 
 
-def collection_surface(identity, *, normalize, default_resource, factory, storage_scope='workspace', storage_directory=None):
+def collection_surface(identity, *, normalize, default_resource, factory, storage_scope='workspace', storage_directory=None, capture_personal=None, prepare_inputs=None, content_directory=None, materialize_content=None):
     """One declaration generates configuration, grants, inventory and runtime target."""
     from fruitfly_agent.lab.catalog.configuration import ConfigurationSurface
     from fruitfly_agent.improvement.contracts.optimization import OptimizationSpec
@@ -156,4 +159,4 @@ def collection_surface(identity, *, normalize, default_resource, factory, storag
         edit_options=options, default_resource=default_resource,
         optimization=OptimizationSpec('S', 'parameters', required_capabilities=frozenset({'configuration-materialization'})),
         target_factory=factory, kind='retained-collection', schema='mechanism-parameters-v1',
-        storage_scope=storage_scope, storage_directory=storage_directory)
+        storage_scope=storage_scope, storage_directory=storage_directory, capture_personal=capture_personal, prepare_inputs=prepare_inputs, content_directory=content_directory, materialize_content=materialize_content)

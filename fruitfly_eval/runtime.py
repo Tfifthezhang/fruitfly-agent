@@ -26,6 +26,8 @@ def prepare_runtime(
     catalog = builtin_catalog()
     system = load_harness_config(original_config, catalog=catalog)
     selected = system.select(runtime.get("profile"))
+    from fruitfly_agent.lab.catalog import prepare_content_inputs
+    selected = prepare_content_inputs(selected, catalog, workspace, {})
     profile_id = selected.profile_id
     prompt, bindings = selected.prompt, selected.artifact_bindings
     source_catalog = Path(selected.model_catalog)
@@ -129,4 +131,12 @@ def prepare_runtime(
         "connected_models": [name for name in sorted(required_models) if source_models[name].access],
         "files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (config_path, model_path)}}
     (output_dir / "runtime.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    (output_dir / 'snapshot.json').write_text(json.dumps({
+        'schema_version': 1,
+        'config_sha256': receipt['files']['config.yaml'],
+        'model_catalog_sha256': receipt['files']['models.yaml'],
+        'resources': [{'path': str(path.relative_to(output_dir)),
+                       'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+                      for path in sorted((output_dir / 'artifacts').glob('*'))],
+    }), encoding='utf-8')
     return config_path, model_path, tuple(sorted(secret_names))

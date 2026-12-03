@@ -16,7 +16,7 @@ API access remains available through the existing model specification.
 
 In `/config`, open model → Add model and choose Subscription before selecting the service.
 Subscription setup connects/reuses an account, then opens a searchable, paged
-model picker. Only selected models enter project configuration. Favorites and
+model picker. Only selected models enter the chosen configuration; daily setup saves under `~/.fruitfly/`. Favorites and
 recent selections are separate local preferences. Connections manages account
 labels, reauthorization, project references and explicit sign-out. Advanced model
 settings stages validated request options without changing the active runtime.

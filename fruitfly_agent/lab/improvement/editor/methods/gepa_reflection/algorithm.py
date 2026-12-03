@@ -155,7 +155,8 @@ class GEPAReflectionEditor:
             sel_prompt = canonical_json({'authorized_text_slots': catalog_view, 'examples': examples})
             sel_raw = await self._request('select', sel_prompt, packet, services, transcript)
             sel_obj = _extract_json_obj(sel_raw)
-            chosen_specs = sel_obj.get('selected') if isinstance(sel_obj.get('selected'), list) else []
+            raw_selected = sel_obj.get('selected')
+            chosen_specs = raw_selected if isinstance(raw_selected, list) else []
             selected_slots = []
             for spec in chosen_specs[:2]:
                 if not isinstance(spec, dict):
@@ -220,7 +221,7 @@ class GEPAReflectionEditor:
     def admit(plan):
         if not getattr(plan, 'component_ids', ()):
             raise ValueError('GEPA reflection requires at least one authorized component')
-        text_fields = []
+        text_fields: list[str] = []
         for cid in plan.component_ids:
             options = plan.component_options.get(cid, {})
             text_fields.extend(f for f in options.get('editable_fields', ()) if _is_text_field(f))

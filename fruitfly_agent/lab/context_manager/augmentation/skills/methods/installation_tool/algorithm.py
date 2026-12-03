@@ -6,7 +6,6 @@ from uuid import uuid4
 from fruitfly_agent.core.data_model import AgentToolResult, TextBlock
 from fruitfly_agent.core.tool_runtime import AgentTool
 from fruitfly_agent.core.tool_runtime.authorization import AuthorizationDecision, AuthorizationPrompt, ToolPermission
-from fruitfly_agent.improvement.contracts.versions import EXPERIMENT_BLOCKERS_COMPONENT
 from fruitfly_agent.lab.catalog.tool_providers import TOOL_AUTHORIZATION_POLICIES
 
 
@@ -25,11 +24,7 @@ class SkillInspectionPolicy:
         yield AuthorizationDecision(answer == 'once', 'Skill inspection ' + answer)
 
 
-def install(state, context, parameters):
-    request = context.host_actions.get('request-skill-install')
-    if request is None:
-        raise ValueError('Skill installation tool requires a daily interactive installation host')
-
+def mount_install_skill_tool(state, request):
     async def execute(call):
         source = call.args['source']
         scope = call.args['scope']
@@ -47,8 +42,5 @@ def install(state, context, parameters):
         }}, execute, execution_mode='sequential', permission=ToolPermission('inspect-skill-source'),
         requires_exclusive_batch=True)
     policies = {**state.components.get(TOOL_AUTHORIZATION_POLICIES, {}), tool.name: SkillInspectionPolicy()}
-    state = state.with_component(TOOL_AUTHORIZATION_POLICIES, policies)
-    return replace(state.with_component(EXPERIMENT_BLOCKERS_COMPONENT,
-        (*state.components.get(EXPERIMENT_BLOCKERS_COMPONENT, ()),
-         'Skill installation requires human confirmation and mutable daily state')),
-        config=replace(state.config, tools=(*state.config.tools, tool)))
+    host_tools = (*state.components.get('host-tools', ()), tool)
+    return state.with_component(TOOL_AUTHORIZATION_POLICIES, policies).with_component('host-tools', host_tools)

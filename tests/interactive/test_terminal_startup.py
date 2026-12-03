@@ -14,6 +14,22 @@ from tests.support.terminal import MenuScriptedLines
 
 
 class StartupPanelTests(unittest.TestCase):
+    def test_leaving_incomplete_configuration_does_not_reopen_setup_or_reset_draft(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                configuration = MockConfiguration()
+                configuration.changed = changed
+                configuration.reset = Mock(wraps=configuration.reset)
+                output = io.StringIO()
+                lines = ('back', 'q') if changed else ('back',)
+                editor = TerminalConfigurationFrontend(configuration, output_stream=output,
+                    line_editor=MenuScriptedLines(output, *lines))
+                editor._repair_startup = Mock(side_effect=AssertionError('Back must not start setup'))
+                self.assertFalse(editor.run_for_startup().saved)
+                editor._repair_startup.assert_not_called()
+                configuration.reset.assert_not_called()
+                self.assertEqual(configuration.changed, changed)
+
     def panel(self, *lines):
         output = io.StringIO()
         return TerminalStartupFrontend(output_stream=output,

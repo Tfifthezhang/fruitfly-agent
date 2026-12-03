@@ -19,12 +19,15 @@ from fruitfly_agent.run.storage.personal_libraries import project_documents
 class RetainedRuntimeService:
     def __init__(self, *, session, session_id, components, store, enabled=True, conditions_id='', emit_activity=None, workspace=None, personal_libraries=None, execution_env=None):
         self.session, self.session_id, self.store = session, session_id, store
+        self.diagnostics = tuple(components.get('content-diagnostics', ()))
         self.targets = {value.library_id: value for value in components.values()
             if isinstance(value, RetainedDocuments)}
         self.collections = {target.kind: target for target in self.targets.values()}
         if len(self.collections) != len(self.targets):
             raise ValueError('retained collection kinds must have a unique active owner')
         self.registered_workers = tuple(components.get('maintenance-workers', ()))
+        if getattr(getattr(store, 'user', store), 'source_files', None) is not None:
+            self.registered_workers = ()
         # Worker availability controls both observation and explicit user runs.
         # Automatic scheduling is an independent policy gate.
         self.workers = self.registered_workers
@@ -308,7 +311,7 @@ class RetainedRuntimeService:
             if self.personal_libraries is not None:
                 markdown_paths.update(self.personal_libraries.stores['memory'].file_paths())
 
-        return {'entries': entries, 'pending': [dict(v, id=k) for k, v in state['pending'].items()
+        return {'entries': entries, 'diagnostics': self.diagnostics, 'pending': [dict(v, id=k) for k, v in state['pending'].items()
             if v['status'] == 'pending' and v['key'] == key], 'error': self.error,
             'operations': [dict(row, id=identity, recoverable='journal' in row) for identity, row in state['operations'].items()
                 if row['status'] in {'running', 'unknown', 'failed', 'retry-authorized', 'retry-generation'}],
@@ -350,6 +353,8 @@ class RetainedRuntimeService:
         return await self._install_skill(source, scope, preview.confirmation, checksum)
 
     async def _install_skill(self, identity, scope, confirmation, checksum):
+        if scope == 'project' and getattr(getattr(self.store, 'user', self.store), 'source_files', None) is not None:
+            raise ValueError('remote project publication requires a source writer; local fallback is disabled')
         target = self.collections.get('skill')
         if target is None or self.workspace is None or self.skill_package_admission is None:
             raise ValueError('Skill installation is unavailable')
@@ -362,7 +367,8 @@ class RetainedRuntimeService:
             store = self.store.store_for(target.library_id)
             seed = self._project_documents(target)
         task = asyncio.create_task(asyncio.to_thread(install_skill, store, target, self.workspace,
-            identity, confirmation, self.skill_package_admission, checksum, scope=scope, seed=seed))
+            identity, confirmation, self.skill_package_admission, checksum, scope=scope, seed=seed,
+            source_root=(self.personal_libraries.root / 'skills' if scope == 'user' else self.workspace / '.fruitfly/skills')))
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -378,6 +384,14 @@ class RetainedRuntimeService:
         return result.message if isinstance(result, SkillInstallPreview) else result
 
     def review(self, identity, action):
+        if action == 'invoke-skill':
+            target = self.collections.get('skill')
+            if target is None:
+                raise ValueError('Skills mechanism must be enabled in /config to use /skill-creator')
+            entry = next((row for row in target.list_entries() if row['id'] == identity), None)
+            if entry is None:
+                raise ValueError('skill is unavailable: ' + identity)
+            return entry['body']
         if action == 'prepare-skill':
             target = self.collections.get('skill')
             if target is None or self.execution_env is None:

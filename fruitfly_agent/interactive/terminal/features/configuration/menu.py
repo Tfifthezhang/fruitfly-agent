@@ -166,10 +166,6 @@ class TerminalConfigurationFrontend:
                 return ConfigurationLaunchResult(start=False)
             while True:
                 quit_requested = self._configure_loop(back_detail="Review changes before returning")
-                if startup and not quit_requested and not self.configuration.snapshot().ready:
-                    if not self._repair_startup():
-                        self.configuration.reset()
-                        return ConfigurationLaunchResult(start=False)
                 snapshot = self.configuration.snapshot()
                 if not snapshot.changed:
                     return ConfigurationLaunchResult(start=False)
@@ -456,6 +452,10 @@ class TerminalConfigurationFrontend:
             if selected == len(rows) - 1 and event.action == MenuAction.ACTIVATE:
                 return False
             action = actions[selected]
+            if action.kind == 'boolean' and action.parameter is not None:
+                self._call(self.configuration.set_parameter, action.key, action.parameter.name,
+                           str(not action.parameter.value).lower())
+                continue
             if event.action == MenuAction.ACTIVATE and action.kind == 'expand':
                 if len(action.options) > 1:
                     expanded = None if expanded == action.key else action.key

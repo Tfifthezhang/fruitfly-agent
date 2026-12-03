@@ -24,7 +24,8 @@ from .maintenance import RetainedRuntimeService
 from .recovery import (new_session_path, check_session_manifest, record_session_manifest,
                        session_manifests)
 from .media import load_image
-from fruitfly_agent.run.configuration.project_instructions import load_project_instructions
+from fruitfly_agent.run.configuration.project_instructions import (load_project_instructions,
+    decode_project_instructions, PROJECT_INSTRUCTIONS_FILENAME)
 from fruitfly_agent.lab.catalog import EXECUTION_ENVIRONMENT_CHECK, EXECUTION_ENVIRONMENT_RESPONSE, EXECUTION_WORKSPACE_RESOLVER
 
 
@@ -39,7 +40,7 @@ class PreparedRuntime:
 class RuntimePreparer:
     def __init__(self, *, workspace, catalog, environment, artifacts, provider_registry,
                  pinned_bindings, task_pack_sources, permission_policy, build, describe, describe_environment,
-                 describe_services=None, approve_start=None, adapt_operations=None, retained_store=None, prepare_retained_profile=None, adapt_retained=None, adapt_subagents=None, use_project_instructions=False, state_root=None, personal_libraries=None):
+                 describe_services=None, approve_start=None, adapt_operations=None, retained_store=None, prepare_retained_profile=None, adapt_retained=None, adapt_subagents=None, use_project_instructions=False, state_root=None, personal_libraries=None, project_source_files=None):
         self.cwd = workspace
         self.catalog = catalog
         self.environment = environment
@@ -60,6 +61,7 @@ class RuntimePreparer:
         self.prepare_retained_profile = prepare_retained_profile
         self.adapt_retained = adapt_retained
         self.use_project_instructions = use_project_instructions
+        self.project_source_files = project_source_files
         self.state_root = state_root
         self.personal_libraries = personal_libraries
 
@@ -97,7 +99,8 @@ class RuntimePreparer:
             lease.release()
             raise ValueError("session path already contains data; use --resume or a new session path")
         resources: list[object] = []
-        observations = LifecycleObservations(session, path.parent / (path.name + '.operations'))
+        from fruitfly_agent.run.storage.locations import SessionLocations
+        observations = LifecycleObservations(session, SessionLocations(path).operations)
         context = ObservationContext(sink=observations.emit, run_id=uuid4().hex)
         with bind_observation(context):
             observed = start_operation('application.recover' if resume else 'application.prepare', origin='application')
@@ -125,7 +128,13 @@ class RuntimePreparer:
                 prepared_tools = await prepare_tool_providers(profile, self.catalog,
                     workspace=self.cwd, environment=environment, approve_start=self.approve_start,
                     resources=resources, artifacts=self.artifact_store)
-                personal = self.personal_libraries.snapshot() if self.personal_libraries is not None and (not isolated or resume) else {}
+                from fruitfly_agent.lab.catalog import personal_source_loaders
+                personal = self.personal_libraries.snapshot(source_loaders=personal_source_loaders(profile, self.catalog)) if self.personal_libraries is not None and (not isolated or resume) else {}
+                content_diagnostics: list[str] = []
+                if self.state_root is not None and not isolated:
+                    from fruitfly_agent.lab.catalog import prepare_content_inputs
+                    profile = await asyncio.to_thread(prepare_content_inputs, profile, self.catalog, self.cwd, personal, self.project_source_files, content_diagnostics)
+
                 retained = None
                 approvals = None
 
@@ -154,7 +163,8 @@ class RuntimePreparer:
                     host_actions={'request-skill-install': request_skill_install}
                         if self.retained_store is not None and (not isolated or resume) else {},
                 )
-                runtime = replace(runtime, components={**runtime.components, 'personal-documents': personal})
+                runtime = replace(runtime, components={**runtime.components, 'personal-documents': personal,
+                    'content-diagnostics': tuple(content_diagnostics)})
                 if resume:
                     check_session_manifest(session, runtime, resume=True)
                 runtime = replace(runtime, config=replace(runtime.config,
@@ -215,11 +225,20 @@ class RuntimePreparer:
                 if self.retained_store is not None:
                     runtime = replace(runtime, components={**runtime.components,
                         'persistent-state-snapshots': (*runtime.components.get('persistent-state-snapshots', ()), self.retained_store)})
+                resolver = runtime.components.get(EXECUTION_WORKSPACE_RESOLVER)
+                project_roots = tuple(dict.fromkeys(root for item in self.catalog.resolve(profile.mechanisms)
+                    if item.definition.project_sources is not None
+                    for root in item.definition.project_sources(item.parameters)))
+                async def resolve_workspace(requested):
+                    roots = (*project_roots, PROJECT_INSTRUCTIONS_FILENAME) if self.use_project_instructions else project_roots
+                    binding = await resolver(requested, source_roots=roots)
+                    instructions = decode_project_instructions(binding.source_files.get(PROJECT_INSTRUCTIONS_FILENAME, b''))
+                    return replace(binding, instructions=instructions)
                 handle = RuntimeHandle(
                     session=interaction,
                     execution_environment_check=runtime.components.get(EXECUTION_ENVIRONMENT_CHECK),
                     execution_environment_response=runtime.components.get(EXECUTION_ENVIRONMENT_RESPONSE),
-                    execution_workspace_resolver=runtime.components.get(EXECUTION_WORKSPACE_RESOLVER),
+                    execution_workspace_resolver=resolve_workspace if resolver is not None else None,
                     manifest=runtime.manifest.to_dict(),
                     components=runtime.components,
                     close_callback=release,

@@ -191,9 +191,9 @@ def plan_stage_contrastive(
                         if a['task_id'] == b['task_id']:
                             continue
                         score, align, sim = _pair_failure_score(a, b, stage, tokens, weights, sim_weight)
-                        cand = (score, -sim, tie(a['run_id']), tie(b['run_id']), i, j)
-                        if best_pair is None or cand[:2] > best_pair[:2] or (cand[:2] == best_pair[:2] and cand[2:4] < best_pair[2:4]):
-                            best_pair = cand
+                        pair_candidate = (score, -sim, tie(a['run_id']), tie(b['run_id']), i, j)
+                        if best_pair is None or pair_candidate[:2] > best_pair[:2] or (pair_candidate[:2] == best_pair[:2] and pair_candidate[2:4] < best_pair[2:4]):
+                            best_pair = pair_candidate
                 if best_pair is None:
                     break
                 _, _, _, _, idx_a, idx_b = best_pair

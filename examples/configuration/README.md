@@ -9,7 +9,8 @@ For your own implementation, follow [Catalog registration](../../fruitfly_agent/
 The [configuration overview](../../CONFIGURATION.md#navigate-the-configuration-tree)
 is the navigation root; this page owns template setup rather than another schema table.
 
-For independent experiments, `fruitfly-agent-lab init` creates the default
+Daily CLI setup uses `~/.fruitfly/`. Research setup remains project-local and
+uses explicit system inputs. For independent experiments, `fruitfly-agent-lab init` creates the default
 system/model files from installed templates, without an experiment executor. It creates
 the shared `models.yaml` and empty `subscriptions.yaml` only when absent, preserves daily files and existing
 regular model catalogs/secrets, and rejects other conflicting configuration files.
@@ -20,34 +21,34 @@ container starts during initialization.
 
 | Template | Workspace destination | Contents |
 |---|---|---|
-| [models.example.yaml](models.example.yaml) | `.fruitfly/models.yaml` | Both DeepSeek Flash protocol profiles in one file |
-| [subscriptions.example.yaml](subscriptions.example.yaml) | `.fruitfly/subscriptions.yaml` | Empty selected-subscription catalog; the interactive picker supplies model metadata |
-| [additional-models.example.yaml](additional-models.example.yaml) | Merge into `.fruitfly/models.yaml` | Explicit Qwen3.8-Flash examples in three protocols; keep existing aliases and roles |
-| [.env.example](.env.example) | `.fruitfly/secrets.env` | Empty model/search keys and optional SSH account/password variables |
-| [ssh.example.yaml](ssh.example.yaml) | `.fruitfly/config.yaml` | Minimal remote profile; addresses are placeholders, credentials stay in the secret file |
-| [mcp.example.yaml](mcp.example.yaml) | `.fruitfly/mcp.yaml` | Optional local stdio servers, explicit selected tools and limits; edit placeholders before enabling `mcp-tools` |
-| [default-config.example.yaml](default-config.example.yaml) | `.fruitfly/default-config.yaml` | Single baseline file selecting model roles and registered H/S/I defaults |
-| [context-budget.example.yaml](context-budget.example.yaml) | `.fruitfly/components/context-budget.yaml` | Optional custom reduction thresholds relative to each model’s available input capacity |
+| [models.example.yaml](models.example.yaml) | `~/.fruitfly/models.yaml` | Both DeepSeek Flash protocol profiles in one file |
+| [subscriptions.example.yaml](subscriptions.example.yaml) | `~/.fruitfly/subscriptions.yaml` | Empty selected-subscription catalog; the interactive picker supplies model metadata |
+| [additional-models.example.yaml](additional-models.example.yaml) | Merge into `~/.fruitfly/models.yaml` | Explicit Qwen3.8-Flash examples in three protocols; keep existing aliases and roles |
+| [.env.example](.env.example) | `~/.fruitfly/secrets.env` | Empty model/search keys and optional SSH account/password variables |
+| [ssh.example.yaml](ssh.example.yaml) | `~/.fruitfly/config.yaml` | Minimal remote profile; addresses are placeholders, credentials stay in the secret file |
+| [mcp.example.yaml](mcp.example.yaml) | `~/.fruitfly/mcp.yaml` | Optional local stdio servers, explicit selected tools and limits; edit placeholders before enabling `mcp-tools` |
+| [default-config.example.yaml](default-config.example.yaml) | `~/.fruitfly/default-config.yaml` | Single baseline file selecting model roles and registered H/S/I defaults |
+| [context-budget.example.yaml](context-budget.example.yaml) | `~/.fruitfly/components/context-budget.yaml` | Optional custom reduction thresholds relative to each model’s available input capacity |
 | [eval-host.example.yaml](eval-host.example.yaml) | `.fruitfly/eval-host.yaml` | Machine-local Linux runtime mounts and dependency/cache settings; configure path variables before use |
 
 Copy the single default configuration only when its destination is absent.
-From the repository root, copy these files for a fresh workspace:
+From the repository root, copy these files for a fresh personal configuration:
 
 ```bash
-mkdir -p .fruitfly
-cp -n examples/configuration/models.example.yaml .fruitfly/models.yaml
-cp -n examples/configuration/default-config.example.yaml .fruitfly/default-config.yaml
-cp -n .fruitfly/default-config.yaml .fruitfly/config.yaml
-cp -n examples/configuration/.env.example .fruitfly/secrets.env
+mkdir -p ~/.fruitfly
+cp -n examples/configuration/models.example.yaml ~/.fruitfly/models.yaml
+cp -n examples/configuration/default-config.example.yaml ~/.fruitfly/default-config.yaml
+cp -n ~/.fruitfly/default-config.yaml ~/.fruitfly/config.yaml
+cp -n examples/configuration/.env.example ~/.fruitfly/secrets.env
 ```
 
 The daily and baseline files can share the same model catalog. Set the key
-variable named by the selected entry in `.fruitfly/secrets.env` or the process
+variable named by the selected entry in `~/.fruitfly/secrets.env` or the process
 environment. Adjust `models.roles.executor` in each profile to select its alias.
 Paths under `models.catalog` and component `file` references are relative to
 the system configuration file.
 
-Registered defaults resolve through installed owner resources. Reuse `.fruitfly/models.yaml`, or create it from the model
+Registered defaults resolve through installed owner resources. Reuse `~/.fruitfly/models.yaml`, or create it from the model
 template if missing. Select aliases separately in daily and baseline
 `models.roles`. **/config → Restore default configuration** stages the
 default harness settings while retaining the daily model and credentials. Save
@@ -61,8 +62,8 @@ starting a session. Inspection resolves model aliases and component references
 without constructing Providers.
 
 ```bash
-.venv/bin/python -m fruitfly_agent.run.configuration.inspection --config .fruitfly/config.yaml
-.venv/bin/python -m fruitfly_agent.run.configuration.inspection --config .fruitfly/default-config.yaml
+.venv/bin/python -m fruitfly_agent.run.configuration.inspection --config ~/.fruitfly/config.yaml
+.venv/bin/python -m fruitfly_agent.run.configuration.inspection --config ~/.fruitfly/default-config.yaml
 ```
 
 The default system selects H context directories, S `memory-library` and
@@ -90,7 +91,7 @@ transfer, Linux runtime installation and machine/request file generation in orde
 
 Both profiles access DeepSeek, with a DeepSeek key. `sdk` selects the client library and `protocol` selects the API format; neither selects OpenAI or Anthropic's own models. In the wizard choose **DeepSeek**, then Responses, Messages or Chat Completions; SDK follows automatically. The parameters editor uses service defaults; these authored templates explicitly select `high`. DeepSeek documents these endpoints in [model details](https://api-docs.deepseek.com/quick_start/pricing/), [Responses](https://api-docs.deepseek.com/api/create-response/), and [Messages compatibility](https://api-docs.deepseek.com/guides/anthropic_api/).
 
-Create `.fruitfly/` and copy templates only if the destinations are absent. Set `DEEPSEEK_API_KEY` in the secret file or process environment. Select one profile in the terminal, or set `FRUITFLY_MODEL_PROFILE` before first one-shot startup. Keep both profiles in the same catalog or remove the one you do not need.
+Create `~/.fruitfly/` and copy templates only if the destinations are absent. Set `DEEPSEEK_API_KEY` in the secret file or process environment. Select one profile in the terminal, or set `FRUITFLY_MODEL_PROFILE` before first one-shot startup. Keep both profiles in the same catalog or remove the one you do not need.
 
 The example uses a 1,000,000-token working window within the documented 1M context,
 with output capped at 32768 tokens, including thinking. These are working budgets,
@@ -120,7 +121,7 @@ Blank keeps service defaults; explicit values override them.
 For explicit authored examples, merge selected entries from
 [additional-models.example.yaml](additional-models.example.yaml) into the existing
 `models` mapping. Keep existing aliases and roles. Set `DASHSCOPE_API_KEY` in
-`.fruitfly/secrets.env` or the process environment. The key and endpoint must match
+`~/.fruitfly/secrets.env` or the process environment. The key and endpoint must match
 your account and region. Select the new alias in the daily model menu or relevant
 config's `models.roles`.
 

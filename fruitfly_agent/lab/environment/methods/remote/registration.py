@@ -81,7 +81,7 @@ def install(state, context, parameters):
     backend = context.own(SshEnv(replace(config, known_hosts=str(known_hosts)), username=username, password=password))
     prompt = ('Execution environment: remote SSH server ' + config.host + ':' + str(config.port) +
               '. File and Bash tools use remote directory ' + config.cwd +
-              '. Sessions, skills and context sources remain on the local host; files are not synchronized.')
+              '. Sessions and frozen readable resources remain on the client. Project content is captured from the selected remote workspace.')
     state = replace(state, config=replace(state.config, env=backend,
         system_prompt=(state.config.system_prompt + '\n\n' + prompt).strip()))
     return state.with_component(EXECUTION_ENVIRONMENT_COMPONENT,

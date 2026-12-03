@@ -113,7 +113,7 @@ class CausalContrastiveProfiler:
                     prior_entries[item['run_id']] = item
 
         entries = []
-        usage_rows = []
+        usage_rows: list[dict[str, Any]] = []
         accepted = 0
         fallback = 0
         requests_made = 0

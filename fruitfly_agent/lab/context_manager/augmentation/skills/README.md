@@ -91,12 +91,14 @@ digest. The portable package allows up to 64,000 bytes across 32 bundled files.
 Use `/skills prepare ID` to place the verified resources in a fresh temporary
 directory in the active local or SSH execution environment. Preparation does
 not execute a script or install its dependencies. Use the ordinary execution
-permission flow to run a prepared script. The optional `skill-install-tool`
-exposes `install_skill` in a daily runtime. It asks for one-time permission
-to inspect the selected source and separate permission to publish the verified
-package. The editable tool description uses the native H tool contract.
-Source pins, destination, and consent are protected. Isolated executors reject
-this live installation capability. The host owns approval and activation; package text grants no tools.
+permission flow to run a prepared script. In a daily interactive runtime,
+`skills` also mounts `install_skill` automatically (without a separate `/config`
+mechanism switch) so explicit `/skill-creator <instruction>` runs can ask for
+one-time permission to inspect the selected source and separate permission to
+publish the verified package. Isolated executors never receive this live
+installation capability. The host owns approval and activation; package text
+grants no tools. Scope switches (`enable_builtin`, `enable_user`,
+`enable_project`) are editable under `Skills -> Settings…` in `/config`.
 
 ## Files and offline checks
 
@@ -119,3 +121,15 @@ characters for `skill-library`, with binary/script/asset `bundled_files`
 offloaded to `DataArtifactStore` as `bundled_artifacts` up to `16384` files,
 `10 MiB` per file, and `100 MiB` total). Oversized collections fail admission;
 retained entries are not silently truncated.
+
+## Discover project sources
+
+The project source switch covers `.fruitfly/skills/`, `.agents/skills/`,
+`.claude/skills/`, `.agent/skills/` and `.skills/` beneath the selected working
+directory. The native personal source is `~/.fruitfly/skills/`. Foreign personal
+directories are not automatically discovered. [discovery.py](discovery.py) owns
+these source rules and diagnostics. Portable admission captures relative text,
+scripts and assets. Names remain authored names; source-relative stable IDs keep
+same-named procedures distinguishable. Sources are read without rewriting them.
+The built-in, user and project switches default to enabled; explicit saved false
+values remain false. Invalid optional procedures produce diagnostics.

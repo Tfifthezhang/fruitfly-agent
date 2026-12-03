@@ -14,6 +14,5 @@ for recovery. An unknown call is archived; future evidence can be processed
 independently. A failed refresh leaves the currently loaded notes available.
 
 `/skills` lists installed Skills. Use `/skills read ID` to read a procedure.
-Install with `/skills install SOURCE --project` or `/skills install SOURCE --user`.
-For HTTPS ZIP sources supply `--sha256 DIGEST`. Use `/skills prepare ID` to stage
-verified files in the active execution environment.
+Create or install Skills explicitly with `/skill-creator <instruction or URL/path>`.
+Use `/skills prepare ID` to stage verified files in the active execution environment.

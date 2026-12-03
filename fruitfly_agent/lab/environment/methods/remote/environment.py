@@ -123,7 +123,7 @@ class SshEnv:
         """Verify a response on the active SSH transport using a short-lived channel."""
         return await asyncio.to_thread(self._check_connection)
 
-    async def resolve_workspace(self, requested: str) -> ExecutionWorkspace:
+    async def resolve_workspace(self, requested: str, *, source_roots=()) -> ExecutionWorkspace:
         def resolve():
             sftp = self._ready()
             prefix = self.cwd
@@ -135,24 +135,13 @@ class SshEnv:
             directory = sftp.normalize(posixpath.join(prefix, requested_path))
             if not stat.S_ISDIR(sftp.stat(directory).st_mode):
                 raise ValueError('remote workspace is not a directory')
-            guidance = posixpath.join(directory, 'agent.md')
-            try:
-                info = sftp.lstat(guidance)
-            except FileNotFoundError:
-                instructions = ''
-            else:
-                if not stat.S_ISREG(info.st_mode):
-                    raise ValueError('remote agent.md must be a regular file')
-                with sftp.open(guidance, 'rb') as stream:
-                    raw = stream.read(32 * 1024 + 1)
-                if len(raw) > 32 * 1024:
-                    raise ValueError('remote agent.md exceeds the 32 KiB project instructions limit')
-                instructions = raw.decode('utf-8')
+            from fruitfly_agent.lab.environment.project_files import capture_project_files
+            source_files = capture_project_files(sftp, directory, source_roots)
             key = self._client.get_transport().get_remote_server_key().asbytes()
             binding = sha256(key + json.dumps([self.config.host, self.config.port,
                 self._username, directory]).encode()).hexdigest()
             return ExecutionWorkspace(directory, binding, 'remote-env', 'cwd',
-                                      instructions if instructions.strip() else '')
+                                      '', source_files)
         return await asyncio.to_thread(resolve)
 
     def _check_connection(self) -> str:

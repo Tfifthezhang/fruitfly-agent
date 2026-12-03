@@ -57,12 +57,12 @@ For additional models, use **/config → model → Add model…**, or run `fruit
 The [model template](examples/configuration/models.example.yaml) provides `deepseek-flash-openai` (Responses API) and `deepseek-flash-anthropic` (Messages API) in one file. Both use `deepseek-flash` and a `DEEPSEEK_API_KEY`; `sdk` selects the client library and `protocol` selects the API format. See the [example setup and limits](examples/configuration/README.md). A Chat Completions-only endpoint cannot use the Responses adapter. Keep only profiles you need; rename them if desired. Use separate `api_key_env` names if profiles need different keys.
 
 On a fresh installation, Configure writes models and secrets under
-`~/.fruitfly/`. Existing project configuration remains available. The startup
+`~/.fruitfly/`. Project configuration does not override these settings. The startup
 panel displays the chosen configuration file. API setup writes `models.yaml`
 and `secrets.env` beside it. Subscription setup writes `subscriptions.yaml`
 and uses the selected keyring or private-file backend. A Go `credential.env` reference instead reads its named variable from the workspace secret environment. These local files are excluded from distributions. Existing models, catalog comments, and unrelated environment entries are retained. Manual configuration with the public templates remains available for advanced model parameters and capabilities; see [Configuration](CONFIGURATION.md).
 
-Leave `FRUITFLY_MODEL_PROFILE` unset or blank to choose interactively. A sole model is selected automatically. Use `--cwd /path/to/workspace` to read that workspace's configuration and `.fruitfly/secrets.env`; process environment variables take precedence.
+Leave `FRUITFLY_MODEL_PROFILE` unset or blank to choose interactively. A sole model is selected automatically. Use `--cwd /path/to/workspace` to select tool paths and project content. Runtime settings and secrets still come from `~/.fruitfly/`; process environment variables take precedence.
 
 **Live tasks contact the configured model service and may incur charges. Local file and shell tools use your current user permissions and do not provide a sandbox.**
 

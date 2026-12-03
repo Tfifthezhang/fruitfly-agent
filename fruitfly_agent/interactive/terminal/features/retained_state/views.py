@@ -89,6 +89,7 @@ def render_state(state, *, kind='skill', detailed=False):
             ' · ' + entry.get('kind', '') + ' · ' + entry.get('status', ''))
         lines.extend((entry.get('name', entry['id']), '  ' + ' '.join(entry['description'].split()),
             '  ' + details.removeprefix(' · '), ''))
+    lines.extend('Source diagnostic: ' + message for message in state.get('diagnostics', ()))
     if not lines:
         lines.append('No retained documents.')
     if 'user_chars' in state:

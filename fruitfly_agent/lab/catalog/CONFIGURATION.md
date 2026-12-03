@@ -417,3 +417,30 @@ It receives normalized effective parameters and field options during offline
 proposal grants. Syntax-level grant normalization alone cannot admit a field that
 belongs to a different selected algorithm. The grouping owner uses this contract
 for size, diversity and adaptive background-weight grants.
+
+## Capture personal content through its owner
+
+A retained surface may declare `capture_personal(root, parameters, existing_documents)`. Run binds
+that callback to its effective enabled owner parameters and supplies the personal
+content root. The callback reconciles authored sources with existing retained entries, returns
+validated attributed entries, and performs no
+model work or publication. Storage merges entries by protected identity and
+rejects conflicts. Run does not import a concrete content scanner. Disabled
+source scopes return no discovered entries. Ordinary saves retain authored
+component references; source capture is an execution input.
+
+A retained surface can also declare `prepare_inputs(parameters, owner_parameters,
+workspace, personal_documents)`. The shared `prepare_content_inputs` operation
+invokes active owners explicitly before assembly and binds their normalized S
+values through existing component bindings. Daily Run performs this read-only
+preparation outside the event loop; export and isolated materialization capture
+complete values before writing. Frozen execution does not invoke live source
+capture. Source callbacks do not create Providers or publish content.
+
+Retained owners can declare protected `content_directory` and
+`materialize_content(documents, read_artifact)` metadata. Explicit migration uses
+these declarations to validate old content and render native source files. The
+host selects physical roots, verifies source revisions and rejects conflicting
+destinations. The callback returns relative file names and bytes; it performs no
+publication, activation or model calls. These declarations add no configuration
+fields or editing grants.

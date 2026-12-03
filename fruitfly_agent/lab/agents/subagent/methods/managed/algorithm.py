@@ -17,7 +17,7 @@ def install(state, context, parameters):
             raise ValueError('child runtime host does not support explicit component grants')
         child_factory = restrict(inheritance.components)
     binding = context.provider_for_role('subagent')
-    store = context.own(SubagentStore(context.session_path.parent / (context.session_path.name + '.subagents'), context.artifact_store, index=context.session))
+    store = context.own(SubagentStore(None, context.artifact_store, index=context.session))
     async def prepare(request):
         return await child_factory(request.identity, binding.profile, (context.component_id,))
     service = context.own(SubagentService(prepare, store,

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Callable
 from tempfile import NamedTemporaryFile
 
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
@@ -106,9 +107,11 @@ class PersonalLibraries:
             'memory': MarkdownMemoryStore(root / 'state' / 'memory', artifacts, directory=root / 'memory', scope='user'),
             'skill': RetainedStateStore(root / 'state' / 'skills', artifacts),
         }
+        self.source_loaders: dict[str, Callable] = {}
+        self.root = root
         self.promotion_queue = PromotionQueueStore(root / 'state' / 'promotion_queue.json')
 
-    def snapshot(self):
+    def snapshot(self, *, source_loaders=None):
         result = {}
         for store in self.stores.values():
             for key, reference in store.read()['libraries'].items():
@@ -117,6 +120,8 @@ class PersonalLibraries:
                 if key in result:
                     raise ValueError('personal libraries have conflicting owners')
                 result[key] = store.artifacts.read_text(reference)
+        for key, load in (self.source_loaders if source_loaders is None else source_loaders).items():
+            result[key] = canonical_json(load(self.root, result.get(key)))
         return result
 
     def publish(self, target, entry):

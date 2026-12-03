@@ -111,20 +111,23 @@ class ReductionSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def test_total_maintenance_deadline_retires_slow_auxiliary_request(self):
         from fruitfly_agent.core.model_stream import AssistantMessageEventStream
         closed = asyncio.Event()
+        entered = asyncio.Event()
         class Waiting:
             def __call__(self, view, *, signal=None):
                 async def events():
                     try:
+                        entered.set()
                         await asyncio.Event().wait()
                         yield None
                     finally:
                         closed.set()
                 return AssistantMessageEventStream(events())
         original = snapshot()
-        method = reducer(Waiting(), update_timeout_seconds=.02, auxiliary_timeout_seconds=60)
+        method = reducer(Waiting(), update_timeout_seconds=.2, auxiliary_timeout_seconds=60)
         started = time.monotonic()
         decision = await asyncio.wait_for(method.check_budget(original), 1)
         self.assertLess(time.monotonic() - started, 1)
+        self.assertTrue(entered.is_set())
         self.assertTrue(closed.is_set())
         self.assertEqual(0, decision.state['covered'])
         self.assertIsNone(decision.messages)

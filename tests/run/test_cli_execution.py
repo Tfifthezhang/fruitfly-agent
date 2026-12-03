@@ -21,6 +21,8 @@ from tests.support.run import _write_catalog, _args
 class CliRunTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.home = home
+        _write_catalog(home / '.fruitfly/models.yaml', {'offline': 'offline-model'})
         self.enterContext(patch.object(Path, 'home', return_value=home))
 
     async def test_headless_commands_require_explicit_tool_approval(self):
@@ -137,7 +139,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
             output = io.StringIO()
             registry = Mock()
             registry.create.return_value = provider
-            with patch.object(cli, "load_env", return_value={}), patch(
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry",
                 return_value=registry,
             ), patch.object(
@@ -178,13 +180,13 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "session.jsonl"
-            model_path = root / ".fruitfly/models.yaml"
+            model_path = self.home / ".fruitfly/models.yaml"
             _write_catalog(model_path, {"offline": "model-old"})
             first = FauxProvider()
             first.respond_text("saved")
             registry = Mock()
             registry.create.return_value = first
-            with patch.object(cli, "load_env", return_value={}), patch(
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry",
                 return_value=registry,
             ), contextlib.redirect_stdout(io.StringIO()):
@@ -197,7 +199,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
             _write_catalog(model_path, {"offline": "model-new"})
             first.respond_text("continued")
             errors = io.StringIO()
-            with patch.object(cli, "load_env", return_value={}), patch(
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry",
                 return_value=registry,
             ), contextlib.redirect_stderr(errors):
@@ -230,7 +232,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
             provider.respond_text("saved")
             registry = Mock()
             registry.create.return_value = provider
-            with patch.object(cli, "load_env", return_value={}), patch(
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry",
                 return_value=registry,
             ), contextlib.redirect_stdout(io.StringIO()):
@@ -246,7 +248,7 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
                 await task
                 return True
             startup.wait_for_start.side_effect = wait
-            with patch.object(cli, "load_env", return_value={}), patch.object(
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch.object(
                 cli, "TerminalStartupFrontend", return_value=startup
             ), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry",

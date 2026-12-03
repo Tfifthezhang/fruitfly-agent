@@ -19,6 +19,10 @@ offline, and returns a `ConfigurationEditResult` to the host's
 [startup panel](../startup/README.md). It never requests a session launch.
 Save failure retains the draft for retry. Active-session confirmation retains
 **Save and apply to this conversation** and delegates persistence to Application.
+Leaving the shared editor never starts a repair wizard or discards a draft
+implicitly. Incomplete configuration remains visible on the startup panel, where
+Start stays unavailable. Unsaved edits still require save, continue, discard or
+close-with-draft confirmation.
 
 The standalone embedding helper `run()` returns launch intent for complete configuration without reading
 input or rendering a home menu. `run(configure=True)` opens the configuration
@@ -51,6 +55,13 @@ to protocols. Per-service/protocol drafts retain edits, while new protocol choic
 refresh addresses and defaults. SDK is a host-resolved constant, never a question,
 and appears in review. Quit or field cancellation leaves no staged model.
 The terminal does not classify vendors, map protocols to SDKs, or construct clients.
+
+Subscription model review returns to the model directory on Back or cancellation,
+including after a duplicate-label error. Only **Stage model** validates and stages
+the model; a failed validation allows another label without changing the draft.
+Staging a model from Connections returns to Configuration for review and saving.
+Cancelling model selection keeps Connections open. Back from Connections returns
+to its caller without changing the model draft.
 
 `ModelSetupService.field` refreshes protocol-dependent field defaults. The host's
 protocol description warns that some models may not support the chosen protocol.
@@ -163,7 +174,7 @@ details. Page capacity follows terminal height. Resize keeps the focused model
 when it is still present and switches to a single column when space is limited.
 Page Up and Page Down scroll the detail column. Search, refresh, pagination,
 and Back remain in separate groups. The numbered interface uses fixed-size
-pages. Back from model review keeps the entered alias for editing.
+pages. Back from model review returns to the model directory without staging.
 
 The picker uses the same page capacity when entering a page and rendering live
 updates, so short terminals can traverse every model without repeating a page.

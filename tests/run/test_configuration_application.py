@@ -197,7 +197,8 @@ class ConfigurationApplicationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(app.status.session_path, path)
         self.assertEqual(app.status.message_count, 0)
         await app.close()
-        other = AgentApplication(RunApplicationFactory(cwd=Path(path).parents[2], user_root=(Path(path).parents[2]) / '.fruitfly-user', environment={}, provider_registry=Mock()))
+        root = Path(path).parents[3]
+        other = AgentApplication(RunApplicationFactory(cwd=root, user_root=root / '.fruitfly-user', environment={}, provider_registry=Mock()))
         with self.assertRaisesRegex(ValueError, 'nothing to resume'):
             await other.start(resume=True, session_path=Path(path))
 

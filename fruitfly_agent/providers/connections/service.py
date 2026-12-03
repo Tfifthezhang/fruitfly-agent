@@ -20,7 +20,7 @@ class ConnectionService:
     def __init__(self, *, directory: Path | None = None, cache_directory: Path | None = None,
                  store: Any = None, registry: ConnectionRegistry | None = None):
         self.directory = directory or auth_directory()
-        self.cache = CatalogCache(cache_directory or Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'fruitfly-agent/models')
+        self.cache = CatalogCache(cache_directory or Path.home() / '.fruitfly/cache/models')
         self.store = store
         self._injected_store = store is not None
         self.registry = registry or builtin_connections()

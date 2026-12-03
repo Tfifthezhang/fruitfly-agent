@@ -48,3 +48,23 @@ def retained_handler(*, kind, describe, read, review, run=None):
         retry = '|run [OPERATION]|details [OPERATION]|edit ID|apply ID [HASH]|share ID|retry OPERATION|discard OPERATION|import WORKSPACE' if kind == 'memory' else ''
         return CommandResult(text='usage: /' + command.name + ' [' + retry.lstrip('|') + ('|' if retry else '') + 'read ID|commit UPDATE|reject UPDATE]\n')
     return execute
+
+
+def skill_creator_handler(review):
+    async def execute(command):
+        instruction = (command.raw_arguments or ' '.join(command.arguments)).strip()
+        if not instruction:
+            return CommandResult(text='usage: /skill-creator <instruction or URL/path>\n')
+        try:
+            procedure = await review('skill-creator', 'invoke-skill')
+        except (ValueError, RuntimeError, StopIteration, OSError) as exc:
+            return CommandResult(text='Skill creator: ' + str(exc) + '\n')
+        prompt = (
+            'Follow the skill-creator procedure below to handle this explicit /skill-creator request.\n\n'
+            '<skill name="skill-creator">\n'
+            f'{procedure}\n'
+            '</skill>\n\n'
+            f'User request:\n{instruction}'
+        )
+        return CommandResult(submit_prompt=prompt)
+    return execute

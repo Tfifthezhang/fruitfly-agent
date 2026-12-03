@@ -167,7 +167,7 @@ def plan_causal_contrastive(pool, stage_profiles: dict[str, Any], read_bytes, se
                 chosen_ids = {c['run_id'] for c in chosen}
 
                 def pick_anchors(pool_list: list[dict[str, Any]], cap: int) -> list[dict[str, Any]]:
-                    picked = []
+                    picked: list[dict[str, Any]] = []
                     for _ in range(cap):
                         cands = [
                             a for a in pool_list

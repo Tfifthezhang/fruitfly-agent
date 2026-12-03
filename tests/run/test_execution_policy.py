@@ -119,10 +119,13 @@ class ExecutionPolicyTests(unittest.IsolatedAsyncioTestCase):
             provider.respond_tool_call("read", {"path": ".env"})
             provider.respond_text("done")
             registry = Mock(create=Mock(return_value=provider))
-            with patch.object(cli, "load_env", return_value={"FIXTURE_MODEL_KEY": "fixture"}), patch(
+            personal = root / 'home/.fruitfly'
+            personal.mkdir(parents=True)
+            workspace_files(personal)
+            with patch.object(Path, 'home', return_value=root / 'home'), patch.object(cli, "load_env", return_value={"FIXTURE_MODEL_KEY": "fixture"}), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry", return_value=registry
             ), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(await cli.run_cli(_args(cwd=directory, config="config.yaml", task="fixture", unrestricted=True)), 0)
+                self.assertEqual(await cli.run_cli(_args(cwd=directory, config=str(personal / "config.yaml"), task="fixture", unrestricted=True)), 0)
             tool = next(m for m in provider.calls[-1]["messages"] if m.role == "toolResult")
             self.assertFalse(tool.is_error)
             self.assertIn("fixture content", tool.text)

@@ -9,10 +9,15 @@ STATES = {'queued', 'running', 'cancelling', 'completed', 'failed', 'cancelled',
 
 class SubagentStore:
     def __init__(self, root, artifacts, *, index=None):
-        self.root = Path(root)
+        self.root = Path(root) if root is not None else None
         self.artifacts = artifacts
         self.owns_index = index is None
-        self.index = index if index is not None else Session(self.root / 'index.jsonl')
+        if index is None:
+            if self.root is None:
+                raise ValueError('subagent store needs an index or explicit directory')
+            self.index = Session(self.root / 'index.jsonl')
+        else:
+            self.index = index
         self.rows = {}
         self.closed = False
         try:

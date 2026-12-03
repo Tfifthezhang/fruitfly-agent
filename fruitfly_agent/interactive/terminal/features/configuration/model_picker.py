@@ -95,6 +95,8 @@ def choose_subscription_model(form: Any, service: Any, integration: str, account
                 subtitle=f'{alias}\n{integration} · {model.id}\nContext window: {context}\nOutput budget: {output}'
                          + ('\nRequest overrides: ' + overrides if overrides else ''),
                 values=('Back', 'Stage model'), current='Back')
+            if confirmation is CANCELLED or confirmation == 'Back':
+                break
             if confirmation == 'Stage model':
                 arguments = (integration, account, model.id, alias, context, output)
                 if parameters is not None:

@@ -146,7 +146,8 @@ def compute_trajectory_features(
     has_final_answer = any(e['kind'] == 'assistant' for e in events[-3:]) if events else False
 
     reading_scope = read_json_artifact(record, 'diagnostics/reading-scope.json', read) or {}
-    extensions = reading_scope.get('extensions') if isinstance(reading_scope.get('extensions'), dict) else {}
+    raw_extensions = reading_scope.get('extensions')
+    extensions = raw_extensions if isinstance(raw_extensions, dict) else {}
     raw_comp = extensions.get('compaction', 0)
     compaction_count = int(raw_comp.get('observed_count', 0) if isinstance(raw_comp, dict) else (raw_comp or 0))
 
@@ -167,7 +168,7 @@ def compute_trajectory_features(
                 input_tokens += int(row.get('input_tokens', 0) or 0)
                 output_tokens += int(row.get('output_tokens', 0) or 0)
 
-    flat_features = {
+    flat_features: dict[str, Any] = {
         'total_events': len(events),
         'tool_call_count': len(calls),
         'bash_count': bash_count,
@@ -194,7 +195,7 @@ def compute_trajectory_features(
     }
 
     error_rate = round(error_count / len(calls), 3) if calls else 0.0
-    harness_signals = {
+    harness_signals: dict[str, dict[str, Any]] = {
         'prompt_discipline': {
             'bash_count': bash_count,
             'write_edit_count': write_edit_count,

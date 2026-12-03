@@ -52,7 +52,7 @@ class TerminalConfigurationFrontendTest(unittest.TestCase):
         self.assertTrue(all('Enabled' not in r.label and 'Disabled' not in r.label for r in rows))
         compaction = next(m for m in mechanisms if m.mechanism_id == 'working-memory-reduction')
         self.assertEqual(next(p.value for p in compaction.parameters if p.name == 'memory_tokens'), 12345)
-        for identity, names in [('live-http', ['endpoint']), ('skills', [])]:
+        for identity, names in [('live-http', ['endpoint']), ('skills', ['enable_builtin', 'enable_user', 'enable_project'])]:
             item = next(m for m in mechanisms if m.mechanism_id == identity)
             _, actions = settings_rows(item, original=snapshot)
             self.assertEqual([a.parameter.name for a in actions if a.kind == 'parameter'], names)

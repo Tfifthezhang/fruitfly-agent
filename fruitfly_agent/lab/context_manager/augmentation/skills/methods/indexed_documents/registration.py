@@ -10,13 +10,17 @@ from fruitfly_agent.lab.context_manager.augmentation.skills.improvement import r
 from fruitfly_agent.lab.context_manager.augmentation.skills.library import skill_entry_scope, state_surface, capture_library
 from fruitfly_agent.lab.context_manager.augmentation.skills.resources import capture_skills
 from fruitfly_agent.lab.context_manager.augmentation.skills.directory_source import admit_directory
+from fruitfly_agent.lab.context_manager.augmentation.skills.methods.installation_tool.algorithm import mount_install_skill_tool
 from .config import parameters
 from .algorithm import SkillCatalogTransformer
 from .index import render_catalog
 
 
 def snapshot(values, workspace):
-    return capture_skills(require_workspace_path(workspace, values['root'], name='Skill root'), workspace).freeze()
+    from fruitfly_agent.lab.context_manager.augmentation.skills.library import prepare_inputs
+    from fruitfly_agent.lab.catalog.adapters.collections import parse_documents
+    prepared = prepare_inputs({'content': {'documents': ''}}, values, workspace, None)
+    return capture_library(parse_documents(prepared.parameters['content']['documents']), workspace).freeze()
 
 
 def definition():
@@ -30,6 +34,8 @@ def definition():
         documentation_path='fruitfly_agent/lab/context_manager/augmentation/skills/README.md',
         configuration_surfaces=(state_surface(),), configuration_snapshot=snapshot,
         default_resource=(__package__, 'defaults.yaml'),
+        project_sources=lambda values: (values['root'], '.agents/skills', '.claude/skills', '.agent/skills', '.skills') if values['enable_project'] else (),
+        input_parameters=('enable_builtin', 'enable_user', 'enable_project'),
         parameter_paths={
             'root': 'settings.root',
             'usage': 'instructions.usage',
@@ -42,7 +48,7 @@ def definition():
 
 def install(state, context, values):
     target = state.components[TEXT_TARGET_PREFIX + 'skill-library']
-    user_ids = getattr(target, 'user_skill_ids', frozenset())
+    user_ids: frozenset[str] = getattr(target, 'user_skill_ids', frozenset())
     enabled_scopes = {
         'builtin': bool(values.get('enable_builtin', True)),
         'user': bool(values.get('enable_user', False)),
@@ -60,5 +66,8 @@ def install(state, context, values):
         text += '\nSkill loading diagnostics:\n' + '\n'.join(captured.diagnostics[:8])
     state = state.with_component('skill-resources', captured)
     state = state.with_component('skill-package-admission', admit_directory)
+    request = context.host_actions.get('request-skill-install')
+    if request is not None:
+        state = mount_install_skill_tool(state, request)
     return state.with_context_stage(ContextStage('skills', 'augmentation',
         SkillCatalogTransformer(text, values['max_chars'], directory), order=30))

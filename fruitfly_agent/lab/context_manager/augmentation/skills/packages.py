@@ -43,7 +43,7 @@ def validate_skills(entries):
         if not isinstance(entry, dict) or set(entry) - {'standard_metadata', 'bundled_files', 'bundled_artifacts'} != {'id', 'name', 'description', 'body', 'references', 'origin', 'disabled'}:
             raise ValueError('invalid Skill fields')
         if (not isinstance(entry['id'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]*', entry['id'])
-                or entry['id'] in identities or entry['name'] != entry['id'] or type(entry['disabled']) is not bool):
+                or entry['id'] in identities or not isinstance(entry['name'], str) or not entry['name'].strip() or type(entry['disabled']) is not bool):
             raise ValueError('invalid or duplicate Skill identity')
         identities.add(entry['id'])
         for key, limit in (('description', 4000), ('body', 131072)):
@@ -131,3 +131,16 @@ def package_entry(skill, references, source, revision, license, *, bundled_files
         **({'bundled_files': bundled_files} if bundled_files else {}),
         'origin': {'source': source, 'revision': revision,
             'digest': content_hash(canonical_json(origin_content)), 'license': metadata.get('license', license)}}
+
+
+def source_files(entry, read_artifact):
+    """Render one validated package as portable source files."""
+    import yaml
+    entry = validate_skills([entry])[0]
+    metadata = {'name': entry['name'], 'description': entry['description'],
+                'disable-model-invocation': entry['disabled'], **entry.get('standard_metadata', {})}
+    result = {'SKILL.md': ('---\n' + yaml.safe_dump(metadata, sort_keys=False) + '---\n\n' + entry['body']).encode()}
+    result.update({name: text.encode() for name, text in entry['references'].items()})
+    result.update({name: base64.b64decode(data, validate=True) for name, data in entry.get('bundled_files', {}).items()})
+    result.update({name: read_artifact(reference) for name, reference in entry.get('bundled_artifacts', {}).items()})
+    return result

@@ -24,7 +24,14 @@ def builtin_entries():
         meta = yaml.safe_load(header)
         # Repository navigation is not a portable runtime reference.
         body = body.replace('[Up: Built-in coding Skills](../README.md)\n\n', '')
-        skill = Skill(meta['name'], meta['description'], body.strip(), name, source_text=raw)
+        skill = Skill(
+            meta['name'],
+            meta['description'],
+            body.strip(),
+            name,
+            disable_model_invocation=bool(meta.get('disable-model-invocation', False)),
+            source_text=raw,
+        )
         result.append(package_entry(skill, {}, 'FruitFlyAgent builtin', '0.1', 'MIT'))
     return validate_skills(result)
 
@@ -60,7 +67,7 @@ def state_surface():
             text = canonical_json(validate_skills(parse_documents(text)))
         return {'content': {'documents': text}}
     return collection_surface('skill-library', normalize=normalize,
-        default_resource=(__package__, 'skill-library.yaml'), factory=create_target, storage_directory='skills')
+        default_resource=(__package__, 'skill-library.yaml'), factory=create_target, storage_directory='skills', capture_personal=capture_personal, prepare_inputs=prepare_inputs, content_directory='skills', materialize_content=materialize_content)
 
 
 def skill_entry_scope(entry, *, user_ids=frozenset()):
@@ -74,21 +81,18 @@ def skill_entry_scope(entry, *, user_ids=frozenset()):
 
 def create_target(state, context, parameters):
     values = parameters['content']
-    personal_raw = getattr(context, 'personal_documents', {}).get('skill-library')
+    personal_raw = (getattr(context, 'personal_documents', {}).get('skill-library')
+                    if context.model_parameters.get('enable_user', True) else None)
     user_ids = frozenset(e['id'] for e in parse_documents(personal_raw)) if personal_raw else frozenset()
     if values['documents']:
         entries = validate_skills(parse_documents(values['documents']))
     else:
-        entries = builtin_entries()
-        from fruitfly_agent.lab.catalog.assembly import require_workspace_path
-        root = require_workspace_path(context.workspace, context.model_parameters['root'], name='Skill root')
-        captured = capture_skills(root, context.workspace)
-        for skill in captured.skills:
-            directory = Path(skill.file_path).parent.relative_to(context.workspace).as_posix()
-            references = {f.path[len(directory) + 1:]: f.content for f in captured.snapshot.files
-                if f.path.startswith(directory + '/') and f.path != Path(skill.file_path).relative_to(context.workspace).as_posix()}
-            entries.append(package_entry(skill, references, str(Path(skill.file_path).relative_to(context.workspace)),
-                'workspace', 'User supplied; review source terms'))
+        entries = builtin_entries() if context.model_parameters.get('enable_builtin', True) else []
+        if context.model_parameters.get('enable_project', True):
+            from .discovery import discover, PROJECT_ROOTS
+            discovered, diagnostics = discover(context.workspace,
+                (context.model_parameters['root'], *PROJECT_ROOTS))
+            entries.extend(discovered)
         entries = validate_skills(entries)
     entries = validate_skills(merge_personal_documents(entries, personal_raw))
     target = DocumentsTarget(state_surface(), {'documents': canonical_json(entries)}, label='Installed Skills', kind='skill',
@@ -96,5 +100,54 @@ def create_target(state, context, parameters):
         visible=lambda entry: not entry['disabled'],
         text_budget=16_000_000,
         freeze_documents=lambda documents: capture_library(documents, context.workspace).freeze())
+    from .packages import source_files
+    target.source_files = source_files
     target.user_skill_ids = user_ids
     return target
+
+
+def capture_personal(root, parameters, existing=None):
+    if not parameters.get('enable_user', True):
+        return []
+    from .discovery import discover
+    entries, _ = discover(root, ('skills',), scope='user')
+    prior = validate_skills(parse_documents(existing)) if existing else []
+    by_id = {entry['id']: entry for entry in prior}
+    names = {entry['name'] for entry in entries}
+    result = {entry['id']: entry for entry in prior
+              if entry['name'] not in names and not entry['origin']['source'].startswith('user:')}
+    for entry in entries:
+        original = by_id.get(entry['id'])
+        result[entry['id']] = original if original is not None and original['origin'] == entry['origin'] else entry
+    return validate_skills(list(result.values()))
+
+
+def prepare_inputs(parameters, values, workspace, personal):
+    from .discovery import discover, PROJECT_ROOTS
+    from fruitfly_agent.lab.catalog.configuration import PreparedContent
+    diagnostics = []
+    original = parse_documents(parameters['content']['documents']) if parameters['content']['documents'] else []
+    original_by_id = {entry['id']: entry for entry in original}
+    retained = [entry for entry in original if not entry['origin']['source'].startswith('project:')]
+    entries = {entry['id']: entry for entry in (retained or builtin_entries())}
+    if values.get('enable_project', True):
+        discovered, diagnostics = discover(workspace, (values['root'], *PROJECT_ROOTS))
+        names = {entry['name'] for entry in discovered}
+        entries = {key: entry for key, entry in entries.items() if entry['name'] not in names or entry['origin']['source'] == 'FruitFlyAgent builtin'}
+        for entry in discovered:
+            prior = original_by_id.get(entry['id'])
+            entries[entry['id']] = prior if prior is not None and prior['origin'] == entry['origin'] else entry
+    if values.get('enable_user', True) and personal:
+        entries.update({entry['id']: entry for entry in parse_documents(personal)})
+    user_ids = {entry['id'] for entry in parse_documents(personal)} if personal else set()
+    effective = [entry for entry in entries.values() if values.get('enable_' + skill_entry_scope(entry, user_ids=user_ids), True)]
+    return PreparedContent({'content': {'documents': canonical_json(validate_skills(effective))}}, tuple(diagnostics))
+
+
+def materialize_content(documents, read_artifact):
+    from .packages import source_files
+    result = {}
+    for entry in validate_skills(parse_documents(documents)):
+        for name, data in source_files(entry, read_artifact).items():
+            result[entry['id'] + '/' + name] = data
+    return result

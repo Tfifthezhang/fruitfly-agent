@@ -36,11 +36,11 @@ Unknown fields and obsolete flat profile fields are rejected.
 | Source | Default location | Contents |
 |---|---|---|
 | Model template | [models.example.yaml](examples/configuration/models.example.yaml) | DeepSeek Flash profiles for Responses and Messages APIs in one file; configure a key before use |
-| Shared model catalog | `.fruitfly/models.yaml` in the working directory | Daily and experiment model definitions: SDK, API protocol, model ID, endpoint, capabilities, limits, key variable name or subscription account reference |
-| Secrets | `.fruitfly/secrets.env` or process environment | API keys and SSH account/password values |
-| Harness configuration | `.fruitfly/config.yaml` | Profiles, model roles and selected H/S/I component documents |
+| Shared model catalog | `~/.fruitfly/models.yaml` for daily operation | Daily and experiment model definitions: SDK, API protocol, model ID, endpoint, capabilities, limits, key variable name or subscription account reference |
+| Secrets | `~/.fruitfly/secrets.env` or process environment | API keys and SSH account/password values |
+| Harness configuration | `~/.fruitfly/config.yaml` | Profiles, model roles and selected H/S/I component documents |
 | Component defaults | Owner YAML resources in `fruitfly_agent/lab/` | One registered default document per parameterized component, including its H/S/I role |
-| Optional MCP services | `.fruitfly/mcp.yaml` | Local stdio commands, selected tool names, limits and secret-variable references |
+| Optional MCP services | `~/.fruitfly/mcp.yaml` | Local stdio commands, selected tool names, limits and secret-variable references |
 | Default configuration | `.fruitfly/default-config.yaml` | Independent baseline; editable manually, read-only in terminal configuration |
 | Eval host settings | `.fruitfly/eval-host.yaml` | Machine-local runtime mounts, task source and dependency/cache preparation; see [Harbor settings](fruitfly_eval/harbor/README.md) |
 | Experiment settings | `.fruitfly/experiment.yaml` | Baseline/tasks, edit grants, execution, evidence, evaluation, stopping and RSI |
@@ -49,22 +49,21 @@ Unknown fields and obsolete flat profile fields are rejected.
 
 `--cwd`, `--config`, and `--profile` select the process's workspace and configuration. `--approve-tools` explicitly answers tool confirmation requests for a fresh non-interactive task in a trusted isolated environment; protected paths remain denied. A relative catalog path resolves from the system config; component/task references resolve from their declaring files. Saving persists choices. An active runtime changes only through explicit Application replacement, including configuration application or recovery.
 
-Daily configuration selection checks explicit `--config`, the workspace's
-`.fruitfly/config.yaml`, and `~/.fruitfly/config.yaml` in that order. An existing
-workspace catalog can bootstrap a project with no saved configuration. A fresh
-installation uses the personal directory for its initial configuration.
+Daily configuration discovery uses `~/.fruitfly/config.yaml` and its sibling
+model catalog and secret file. Project configuration, catalogs and secrets do not
+participate in automatic discovery. Explicit configuration inputs remain separate.
 The CLI reads `secrets.env` beside the selected configuration. Process environment
 values take precedence, including explicit empty values. A configured model
 catalog path resolves relative to its settings file. Root `.env` and root
 `models.yaml` are outside automatic discovery.
 
-The daily CLI stores local Sessions in `.fruitfly/sessions/` and immutable
-runtime artifacts in `.fruitfly/state/artifacts/`. Read-only workspaces use a
-stable directory under `~/.fruitfly/state/`. SSH workspaces keep separate client
-state under the selected local project's `.fruitfly/remote/`. The startup
+The daily CLI stores Sessions under `~/.fruitfly/projects/<project-id>/sessions/`
+and immutable runtime artifacts under that project record's `artifacts/`. Local
+and SSH projects have independent identities; project writability does not select
+a different storage location. The startup
 panel's **Working directory** choice selects the local project. Use `/cd PATH`
 in a session to activate a fresh session in the target execution directory.
-The local working directory controls tool paths and the exact `agent.md`
+The local working directory controls tool paths and the exact `AGENTS.md`
 project instructions file. See [Run](fruitfly_agent/run/README.md#use-local-project-instructions).
 
 Daily and experiment configs reference the shared `models.yaml`. Each profile's
@@ -79,7 +78,7 @@ alias; an active runtime and frozen experiment inputs retain their loaded values
 The CLI opens an offline startup panel. Choose Configure, use `/config` in chat,
 or run `fruitfly-agent --configure` to edit settings. **Restore default configuration**
 is the final action before Back.
-It reads `.fruitfly/default-config.yaml` and stages its prompt, mechanisms,
+It reads `~/.fruitfly/default-config.yaml` for daily operation and and stages its prompt, mechanisms,
 parameters, execution limits and artifact bindings in the selected daily profile. Existing model
 selection, catalog, credentials and other profiles remain unchanged. Experiment
 bindings absent from the defaults are removed from the draft.
@@ -351,7 +350,7 @@ With no initial choice, a sole catalog entry is selected automatically. With mul
 
 | Data | Location / behavior |
 |---|---|
-| Sessions | `.fruitfly/sessions/`; canonical messages, context decisions, manifest, and concise run records |
+| Sessions | `~/.fruitfly/projects/<project-id>/sessions/`; canonical messages, context decisions, manifest, and concise run records |
 | Experiment history | `.fruitfly/improvement/runs/`; scoped run summaries, including empty, failed and cancelled jobs |
 | Candidates | `.fruitfly/improvement/candidates/`; latest complete result per configuration, profile, target, and task pack |
 | Text contents | `.fruitfly/artifacts/`; immutable content-addressed artifacts |

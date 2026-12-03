@@ -120,7 +120,7 @@ from fruitfly_agent.lab.catalog.defaults import read_default
 assert read_default(builtin_catalog(), 'base_prompt')[0].role == 'H'
 assert read_default(builtin_catalog(), 'skill-library')[0].role == 'S'
 from fruitfly_agent.lab.context_manager.augmentation.skills.library import builtin_entries
-assert len(builtin_entries()) == 6
+assert len(builtin_entries()) == 5
 assert read_default(builtin_catalog(), 'file-memory')[0].role == 'H'
 assert read_default(builtin_catalog(), 'improvement-editor')[0].role == 'I'
 from fruitfly_agent.lab.improvement.grouping.registration import normalize as grouping_parameters

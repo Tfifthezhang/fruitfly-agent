@@ -150,7 +150,7 @@ class KeyringCredentialStore(FileCredentialStore):
         super()._write(account, {k: value.get(k, '') for k in ('account', 'integration', 'label', 'status')})
 
 def auth_directory() -> Path:
-    return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'fruitfly-agent'
+    return Path.home() / '.fruitfly/auth'
 
 def configured_store(directory: Path | None = None) -> FileCredentialStore:
     directory = directory or auth_directory()

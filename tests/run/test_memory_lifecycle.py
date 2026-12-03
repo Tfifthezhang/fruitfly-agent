@@ -145,16 +145,15 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         await apps[0].retained_action(str(package), 'install-user-skill:' + preview.split()[-1])
         await apps[1].start()
         self.assertEqual([shared['body']], [row['body'] for row in apps[1].retained_state('memory')['entries']])
-        self.assertIn('portable', {row['id'] for row in apps[1].retained_state('skill')['entries']})
+        portable = next(row for row in apps[1].retained_state('skill')['entries'] if row['name'] == 'portable')
+        self.assertTrue(portable['origin']['source'].startswith('user:skills/'))
+        self.assertTrue((personal / 'skills/portable/SKILL.md').is_file())
+        self.assertIn('Body', apps[1].retained_document('skill', portable['id']))
         self.assertIn('code-review', {row['id'] for row in apps[1].retained_state('skill')['entries']})
         self.assertNotEqual(store.root, factories[1].retained_store.store_for('memory-library').root)
 
     async def test_model_can_request_installation_only_after_two_approvals(self):
         root, factory, app, provider, _ = await self.fixture()
-        await app.close()
-        factory.configuration.set_mechanism('skill-install-tool', enabled=True)
-        factory.configuration.save()
-        factory.reload_configuration()
         package = root / 'from-model'
         package.mkdir()
         (package / 'SKILL.md').write_text('---\nname: from-model\ndescription: Use for a confirmed task\n---\nBody')
@@ -163,7 +162,6 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
             approvals.append(prompt.summary)
             return 'once'
         app.set_authorization_handler(approve)
-        await app.start()
         provider.respond_tool_call('install_skill', {'source': str(package), 'scope': 'project'})
         provider.respond_text('Ready.')
         result = await app.submit('Request the selected Skill installation.')
@@ -180,7 +178,11 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('from-model', {row['id'] for row in app.retained_state('skill')['entries']})
 
     async def test_local_project_skill_install_activates_on_next_task(self):
-        root, _, app, provider, _ = await self.fixture()
+        root, factory, app, provider, _ = await self.fixture()
+        factory.configuration.set_parameter('skills', 'enable_project', 'true')
+        factory.configuration.save()
+        factory.reload_configuration()
+        await app.apply_configuration()
         package = root / 'source skill'
         package.mkdir()
         (package / 'SKILL.md').write_text(
@@ -494,7 +496,8 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_builtin_skill_installer_and_large_multidir_skill_installation(self):
         from fruitfly_agent.lab.context_manager.augmentation.skills.library import builtin_entries
         builtins = {entry['id']: entry for entry in builtin_entries()}
-        self.assertIn('skill-installer', builtins)
+        self.assertIn('skill-creator', builtins)
+        self.assertTrue(builtins['skill-creator']['disabled'])
 
         root, _, app, provider, _ = await self.fixture()
         package = root / 'rich-skill'
@@ -504,7 +507,7 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         (package / 'templates/slide.html').write_bytes(b'x' * 120_000)
         (package / 'scripts/render.py').write_text('print("ok")\n')
 
-        with self.assertRaisesRegex(ValueError, 'skill-installer'):
+        with self.assertRaisesRegex(ValueError, 'skill-creator'):
             await app.retained_action('https://github.com/example/repo', 'install-skill')
 
         preview = await app.retained_action(str(package), 'install-skill')
@@ -518,3 +521,19 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         await app.start(resume=True, session_path=session_path)
         prepared = await app.retained_action('rich-skill', 'prepare-skill')
         self.assertIn('Prepared', prepared)
+
+    async def test_skill_creator_command_and_scope_switches(self):
+        from fruitfly_agent.interactive.interaction.commands import parse_command
+        from fruitfly_agent.interactive.terminal.features.retained_state.commands import skill_creator_handler
+        _, factory, app, _, _ = await self.fixture()
+        snapshot = factory.configuration.snapshot()
+        skills_view = next(item for item in snapshot.mechanisms if item.mechanism_id == 'skills')
+        self.assertEqual(('enable_builtin', 'enable_user', 'enable_project'), skills_view.input_parameters)
+
+        handler = skill_creator_handler(app.retained_action)
+        usage = await handler(parse_command('/skill-creator'))
+        self.assertIn('usage: /skill-creator', usage.text)
+        result = await handler(parse_command('/skill-creator Install https://github.com/example/repo'))
+        self.assertIsNotNone(result.submit_prompt)
+        self.assertIn('<skill name="skill-creator">', result.submit_prompt)
+        self.assertIn('Install https://github.com/example/repo', result.submit_prompt)

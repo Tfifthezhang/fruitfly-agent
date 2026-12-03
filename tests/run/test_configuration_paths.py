@@ -24,7 +24,10 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_cli_reads_only_canonical_secrets_and_process_values_win(self):
         (self.root / '.env').write_text('OLD_ONLY=fixture\nFAKE_KEY=old-fixture\n')
-        self.paths.secrets.write_text('FAKE_KEY=current-fixture\nNEW_ONLY=value\n')
+        personal_secrets = self.root / 'isolated-home/.fruitfly/secrets.env'
+        personal_secrets.parent.mkdir(parents=True)
+        personal_secrets.write_text('FAKE_KEY=current-fixture\nNEW_ONLY=value\n')
+        self.paths.secrets.write_text('PROJECT_ONLY=ignored-fixture\n')
         frontend = Mock()
         frontend.run.return_value = 'exit'
         errors = io.StringIO()
@@ -39,6 +42,7 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(env['FAKE_KEY'], '')
         self.assertEqual(env['NEW_ONLY'], 'value')
         self.assertNotIn('OLD_ONLY', env)
+        self.assertNotIn('PROJECT_ONLY', env)
         self.assertEqual(errors.getvalue(), '')
 
     async def test_daily_factory_uses_personal_profile_and_captures_exact_workspace_guidance(self):
@@ -50,8 +54,8 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         _write_catalog(personal / 'models.yaml', {'offline': 'fixture'})
         paths = DailyConfigurationPaths.resolve(self.root, None, personal_root=personal)
         self.assertEqual(personal / 'config.yaml', paths.config)
-        guidance = self.root / 'agent.md'
-        uppercase = self.root / 'AGENTS.md'
+        guidance = self.root / 'AGENTS.md'
+        uppercase = self.root / 'agent.md'
         uppercase.write_text('Separate uppercase file')
         guidance.write_text('Use project conventions.\n')
         provider = FauxProvider()
@@ -77,6 +81,18 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         provider.respond_text('Ready again.')
         await app.submit('Continue.')
         self.assertIn('Use updated project conventions.', provider.calls[-1]['system_prompt'])
+
+    def test_daily_paths_ignore_project_configuration_and_catalog(self):
+        from fruitfly_agent.run.configuration.paths import DailyConfigurationPaths
+        personal = self.root / 'personal'
+        (self.root / '.fruitfly/config.yaml').write_text('invalid project config')
+        self.paths.models.write_text('invalid project models')
+        paths = DailyConfigurationPaths.resolve(self.root, None, personal_root=personal)
+        self.assertEqual(personal / 'config.yaml', paths.config)
+        self.assertTrue(paths.workspace_state.is_relative_to(personal / 'projects'))
+        other = DailyConfigurationPaths.resolve(self.root / 'other', None, personal_root=personal)
+        self.assertEqual(paths.config, other.config)
+        self.assertNotEqual(paths.workspace_state, other.workspace_state)
 
     def test_discovery_does_not_fall_back_to_root_models_or_dotenv(self):
         _write_catalog(self.root / 'models.yaml', {'old': 'unused-model'})
@@ -154,7 +170,7 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         for name in ('first', 'second'):
             workspace = self.root / name
             workspace.mkdir()
-            (workspace / 'agent.md').write_text(f'Guidance for {name}.')
+            (workspace / 'AGENTS.md').write_text(f'Guidance for {name}.')
             paths = DailyConfigurationPaths.resolve(workspace, None, personal_root=personal)
             factories.append(RunApplicationFactory(cwd=workspace, environment={}, provider_registry=registry,
                 daily_paths=paths, use_project_instructions=True, user_root=paths.workspace_memory_host))
@@ -220,7 +236,7 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         from tests.support.retained import memory
 
         personal = self.root / 'personal'
-        _write_catalog(self.paths.models, {'offline': 'offline-model'})
+        _write_catalog(personal / 'models.yaml', {'offline': 'offline-model'})
         legacy = RetainedStateStore(self.root / '.fruitfly/memory',
                                     DataArtifactStore(self.root / '.fruitfly/artifacts'))
         reference = legacy.artifacts.put_text(canonical_json([memory()])).artifact_id
@@ -236,6 +252,15 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         )
         factory.prepare_workspace_storage()
         layer_file = self.root / '.fruitfly/memory/preference.md'
+        self.assertFalse(layer_file.exists())
+        from fruitfly_agent.lab.catalog import configuration_surfaces
+        surface = configuration_surfaces(factory.catalog)['memory-library'][1]
+        def validate(entries):
+            import json
+            return json.loads(surface.normalize({'content': {'documents': canonical_json(entries)}})['content']['documents'])
+        factory.retained_store.import_workspace(self.root, workspace=self.root,
+                                               validators={'memory-library': validate})
+        factory.prepare_workspace_storage()
         self.assertTrue(layer_file.is_file())
         self.assertEqual([], list((self.root / '.fruitfly/memory').glob('generated-*.md')))
         app = AgentApplication(factory)
@@ -339,3 +364,34 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual('user', updated[0]['scope'])
         personal.promotion_queue.mark_consumed(due)
         self.assertEqual([], personal.promotion_queue.due(threshold=5))
+
+    async def test_applying_source_switch_changes_actual_skill_input_without_touching_sources(self):
+        from fruitfly_agent.interactive import AgentApplication
+        from fruitfly_agent.run.configuration.paths import DailyConfigurationPaths
+        from tests.support.faux_provider import FauxProvider
+        personal = self.root / 'personal'
+        _write_catalog(personal / 'models.yaml', {'offline': 'fixture'})
+        skill = personal / 'skills/global-example/SKILL.md'
+        skill.parent.mkdir(parents=True)
+        original = '---\nname: global-example\ndescription: Use the personal fixture procedure.\n---\nBody.'
+        skill.write_text(original)
+        paths = DailyConfigurationPaths.resolve(self.root, None, personal_root=personal)
+        provider = FauxProvider()
+        registry = Mock(create=Mock(return_value=provider))
+        factory = RunApplicationFactory(cwd=self.root, environment={'TEST_API_KEY': 'offline-fixture'},
+            provider_registry=registry, daily_paths=paths, user_root=paths.workspace_memory_host)
+        factory.configuration.set_parameter('skills', 'enable_user', 'false')
+        factory.configuration.save()
+        factory.reload_configuration()
+        app = AgentApplication(factory)
+        self.addAsyncCleanup(app.close)
+        await app.start()
+        provider.respond_text('First.')
+        await app.submit('First task.')
+        self.assertNotIn('global-example', provider.calls[-1]['system_prompt'])
+        app.configuration.set_parameter('skills', 'enable_user', 'true')
+        await app.apply_configuration()
+        provider.respond_text('Second.')
+        await app.submit('Second task.')
+        self.assertIn('global-example', provider.calls[-1]['system_prompt'])
+        self.assertEqual(original, skill.read_text())

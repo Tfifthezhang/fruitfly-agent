@@ -207,7 +207,7 @@ class StageContrastiveProfiler:
                             signal=getattr(services, 'signal', None),
                             on_response=_retain,
                         )
-                        text = captured.get('text') or (raw if isinstance(raw, str) else getattr(raw, 'text', str(raw)))
+                        text = captured.get('text') or (raw if isinstance(raw, str) else getattr(raw, 'text', str(raw))) or ''
                         if text.strip():
                             last_exc = None
                             break

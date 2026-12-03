@@ -184,14 +184,16 @@ def manage_connections(form: Any, service: Any) -> None:
         if action is CANCELLED or action == 'back':
             return
         if action.startswith('add:'):
-            run_subscription_setup(form, service, action[4:])
+            if run_subscription_setup(form, service, action[4:]):
+                return
             continue
         account = next(a for a in accounts if a.id == action)
         _, choice = form.choose_value(title=account.label,
-            subtitle='Project connections: ' + (', '.join(account.references) or 'None in this project'),
+            subtitle='Configured models: ' + (', '.join(account.references) or 'None'),
             values=('Choose model…', 'Reauthorize…', 'Rename…', 'Sign out…', 'Back'), current='Choose model…')
         if choice == 'Choose model…':
-            run_subscription_setup(form, service, account.integration, account.id)
+            if run_subscription_setup(form, service, account.integration, account.id):
+                return
         elif choice == 'Reauthorize…':
             option = next(o for o in options if o.id == account.integration)
             _connect_account(form, service, option, account.id)

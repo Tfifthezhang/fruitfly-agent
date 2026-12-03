@@ -62,6 +62,13 @@ def category_rows(
             changed=bool(before) and any(before.get(option) != by_id[option] for option in options),
             help=MenuHelp(current.label if active else label, explanation)))
         actions.append(ConfigurationMenuAction('expand', key, options, active, allow_disabled, declared))
+        if active and not multiple:
+            for parameter in current.parameters:
+                if parameter.kind == 'boolean' and parameter.name in current.input_parameters:
+                    rows.append(MenuRow(parameter.label, marker='[✓]' if parameter.value else '[ ]',
+                        depth=1, section=heading, help=MenuHelp(parameter.label, parameter.description)))
+                    actions.append(ConfigurationMenuAction('boolean', current.mechanism_id,
+                        active=current.mechanism_id, parameter=parameter))
         if multiple and expanded == key:
             for option in options:
                 item = by_id[option]

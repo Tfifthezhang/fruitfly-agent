@@ -128,7 +128,7 @@ class ContrastiveOrganizer:
                     attempt_id=attempt_id,
                     role='organizer',
                     status='completed' if stop_reason == 'stop' else 'interrupted',
-                    usage=usage.to_dict() if hasattr(usage, 'to_dict') else usage,
+                    usage=usage.to_dict() if usage is not None and hasattr(usage, 'to_dict') else usage,
                 )
 
             services.check()
@@ -141,7 +141,7 @@ class ContrastiveOrganizer:
             services.record('request', id=attempt_id, role='organizer', model=getattr(self.config, 'model', ''))
             services.observe('model')
             raw = await self.complete(system, query_msg, signal=services.signal, on_response=_retain)
-            text = captured.get('text') or (raw if isinstance(raw, str) else getattr(raw, 'text', str(raw)))
+            text = captured.get('text') or (raw if isinstance(raw, str) else getattr(raw, 'text', str(raw))) or ''
             ref = self.artifacts.put(text.encode('utf-8'))
             services.record('organization-response', role='organizer', artifact_id=ref)
             try:

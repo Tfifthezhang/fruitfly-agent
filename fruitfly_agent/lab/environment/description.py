@@ -1,5 +1,5 @@
 """Public, non-secret execution metadata published by environment installers."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 EXECUTION_ENVIRONMENT_CHECK = "execution-environment-check"
@@ -15,6 +15,7 @@ class ExecutionWorkspace:
     mechanism: str
     parameter: str
     instructions: str
+    source_files: dict[str, bytes] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

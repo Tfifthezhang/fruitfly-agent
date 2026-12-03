@@ -38,7 +38,7 @@ def state_surface():
         return DocumentsTarget(state_surface(), content, label='Retained memories', kind='memory',
             validate_documents=validate_memories, mutable=MUTABLE, freeze_documents=freeze_notes)
     return collection_surface('memory-library', normalize=normalize,
-        default_resource=(__package__, 'state.yaml'), factory=factory, storage_scope='user')
+        default_resource=(__package__, 'state.yaml'), factory=factory, storage_scope='user', content_directory='memory', materialize_content=materialize_content)
 
 
 def definition():
@@ -69,6 +69,7 @@ def definition():
         selection_group='memory', selection_group_label='Memory',
         default_resource=(__package__, 'defaults.yaml'), parameter_paths=paths,
         configuration_surfaces=(state_surface(),),
+        project_sources=lambda values: ('.fruitfly/memory',),
         input_parameters=('maintenance_enabled', 'extract_after_user_chars', 'consolidate_after_user_turns'),
         model_role_parameters={'memory_maintenance': ModelRoleRequirement('model_profile',
             'Extract and consolidate retained notes when automatic or manually requested.', lazy=True)},
@@ -94,3 +95,10 @@ def install(state, context, values):
     worker = worker_for(values)
     state = state.with_component('maintenance-workers', (*state.components.get('maintenance-workers', ()), worker))
     return state
+
+
+def materialize_content(documents, read_artifact):
+    from fruitfly_agent.lab.context_manager.augmentation.memory.markdown import LayeredMemoryCodec
+    entries = validate_memories(parse_documents(documents))
+    return {LayeredMemoryCodec.filename_for(kind): LayeredMemoryCodec.encode_layer(kind, entries).encode('utf-8')
+            for kind in LayeredMemoryCodec.kinds if any(entry['kind'] == kind for entry in entries)}

@@ -35,11 +35,11 @@ class NativeBridgeTests(unittest.TestCase):
     def test_invocation_preserves_config_and_literal_instruction(self):
         instruction = 'Inspect `file` and $(do-not-execute); then explain.\nNext line.'
         invocation = NativeInvocation('/runtime/bin/python', 'selected profile', instruction,
-            config='/frozen configuration/system.yaml')
+            config='/frozen configuration/config.yaml')
         argv = invocation.argv()
         self.assertEqual(shlex.split(shlex.join(argv)), argv)
         self.assertEqual(argv[-2:], ['--', instruction])
-        self.assertEqual(argv[argv.index('--config') + 1], '/frozen configuration/system.yaml')
+        self.assertEqual(argv[argv.index('--system-bundle') + 1], '/frozen configuration')
         self.assertEqual(argv[argv.index('--profile') + 1], 'selected profile')
         self.assertEqual(argv[argv.index('--session') + 1], '/logs/agent/session.jsonl')
         self.assertNotIn('--model', argv)

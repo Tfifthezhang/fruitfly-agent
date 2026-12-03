@@ -1,7 +1,7 @@
 """Frontend-neutral command envelopes and handler contracts."""
 from __future__ import annotations
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 from fruitfly_agent.interactive.contracts.events import InteractiveEvent
 from fruitfly_agent.interactive.contracts.models import InteractiveStatus
@@ -38,6 +38,7 @@ def format_command_help(descriptions: tuple[CommandDescription, ...], *, include
 class InteractiveCommand:
     name: str
     arguments: tuple[str, ...] = ()
+    raw_arguments: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class CommandResult:
     text: str = ""
     should_exit: bool = False
     panel: CommandPanel | None = None
+    submit_prompt: str | None = None
 
 
 class CommandContext(Protocol):

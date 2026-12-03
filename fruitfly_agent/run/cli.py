@@ -34,7 +34,10 @@ from fruitfly_agent.interactive.contracts.tool_services import ToolServiceStartP
 
 
 def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted, execution_workspace=None):
+    frozen = bool(getattr(args, 'system_bundle', None))
     paths = DailyConfigurationPaths.resolve(cwd, config_override, personal_root=Path.home() / ".fruitfly")
+    if config_override and not frozen and not Path(config_override).is_relative_to((Path.home() / '.fruitfly').resolve()):
+        raise ValueError('daily --config must be inside ~/.fruitfly; use --system-bundle for frozen execution')
     if execution_workspace is not None:
         paths = paths.remote(cwd, execution_workspace.identity)
     environment = {**load_env(paths.secrets), **os.environ}
@@ -64,9 +67,9 @@ def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted,
         tool_service_startup_approval=approve_start,
         extensions=extensions if extensions.registrations else None,
         retained_state_enabled=not single_task,
-        use_project_instructions=not unrestricted,
-        daily_paths=paths if not unrestricted else None,
-        user_root=paths.workspace_memory_host if not unrestricted else None,
+        use_project_instructions=not frozen,
+        daily_paths=paths if not frozen else None,
+        user_root=paths.workspace_memory_host if not frozen else None,
         execution_workspace=execution_workspace,
     )
     return factory, extensions, paths
@@ -86,7 +89,13 @@ async def run_cli(args: argparse.Namespace) -> int:
         unrestricted = getattr(args, "unrestricted", False)
         if unrestricted and (not single_task or args.resume or args.approve_tools):
             raise ValueError("--unrestricted requires a fresh non-interactive task and conflicts with --approve-tools")
+        bundle = getattr(args, 'system_bundle', None)
+        if bundle and (args.config or not single_task or args.resume or configure):
+            raise ValueError('--system-bundle requires a fresh non-interactive task and conflicts with --config')
         config_override = str((cwd / Path(args.config).expanduser()).resolve()) if args.config else None
+        if bundle:
+            from fruitfly_agent.run.configuration.bundle import validate_system_bundle
+            config_override = str(validate_system_bundle(cwd / Path(bundle).expanduser()))
 
         def open_workspace(directory, execution_workspace=None):
             return _workspace_factory(args, directory, config_override, single_task=single_task,
@@ -99,7 +108,7 @@ async def run_cli(args: argparse.Namespace) -> int:
                 return 0
         else:
             factory.prepare_workspace_storage()
-            session_path = resolve_session_path(args, cwd, state_root=paths.workspace_state if not unrestricted else None)
+            session_path = resolve_session_path(args, cwd, state_root=paths.workspace_state if not bundle else None)
             application = AgentApplication(factory)
         if args.approve_tools:
             async def approve_tool(prompt):
@@ -356,8 +365,9 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         default=None,
-        help="settings file (defaults to project then personal configuration)",
+        help="settings file inside ~/.fruitfly (default: ~/.fruitfly/config.yaml)",
     )
+    parser.add_argument("--system-bundle", metavar="DIR", help="execute a complete frozen system without personal content discovery")
     parser.add_argument(
         "--profile",
         default=None,

@@ -91,6 +91,7 @@ class MechanismDefinition:
     execution_projection: Callable | None = None
     default_resource: tuple[str, str] | None = None
     role_safe: bool = False
+    project_sources: Callable | None = None
 
     def __post_init__(self) -> None:
         if type(self.role_safe) is not bool:

@@ -32,7 +32,7 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
                         'TEST_API_KEY': 'fixture-model-secret'}
 
     def factory(self):
-        factory = RunApplicationFactory(cwd=self.root, user_root=(self.root) / '.fruitfly-user', environment=self.secrets, provider_registry=self.registry)
+        factory = RunApplicationFactory(cwd=self.root, user_root=(self.root) / '.fruitfly-user', environment=self.secrets, provider_registry=self.registry, use_project_instructions=True)
         factory.configuration.set_mechanism('working-memory-reduction', enabled=False)
         factory.configuration.set_mechanism('remote-env', enabled=True)
         factory.configuration.set_parameter('remote-env', 'host', 'server.example')
@@ -50,10 +50,17 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
         second_directory = server / 'srv/other'
         first_directory.mkdir(parents=True)
         second_directory.mkdir(parents=True)
-        (second_directory / 'agent.md').write_text('Only use the other workspace.')
-        (self.root / 'agent.md').write_text('Local-only guidance.')
+        (second_directory / 'AGENTS.md').write_text('Only use the other workspace.')
+        remote_skill = second_directory / '.agents/skills/remote-example'
+        remote_skill.mkdir(parents=True)
+        (remote_skill / 'SKILL.md').write_text('---\nname: remote-example\ndescription: Use the remote fixture procedure.\n---\nRemote body.')
+        local_skill = self.root / '.agents/skills/local-example'
+        local_skill.mkdir(parents=True)
+        (local_skill / 'SKILL.md').write_text('---\nname: local-example\ndescription: Local fixture must stay isolated.\n---\nLocal body.')
+
+        (self.root / 'AGENTS.md').write_text('Local-only guidance.')
         initial = self.factory()
-        paths = DailyConfigurationPaths.resolve(self.root, None, personal_root=self.root / 'personal')
+        paths = DailyConfigurationPaths.resolve(self.root, str(initial.selection.config_path), personal_root=self.root / 'personal')
         provider = self.registry.create.return_value
         app = AgentApplication(initial)
         self.addAsyncCleanup(app.close)
@@ -78,8 +85,10 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
             await app.submit('Start.')
             self.assertIn('Only use the other workspace.', provider.calls[-1]['system_prompt'])
             self.assertNotIn('Local-only guidance.', provider.calls[-1]['system_prompt'])
+            self.assertIn('remote-example', provider.calls[-1]['system_prompt'])
+            self.assertNotIn('local-example', provider.calls[-1]['system_prompt'])
             saved = app.status.session_path
-            (second_directory / 'agent.md').write_text('Revised remote guidance.')
+            (second_directory / 'AGENTS.md').write_text('Revised remote guidance.')
             await app.rebuild()
             await app.resume(saved)
             provider.respond_text('Ready again.')

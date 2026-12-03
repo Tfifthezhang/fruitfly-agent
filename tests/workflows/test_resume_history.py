@@ -207,6 +207,7 @@ class ResumeHistoryTest(unittest.IsolatedAsyncioTestCase):
             registry.create.return_value = provider
             path = await self._seed(root, registry)
             provider.respond_text("new answer")
+            _write_catalog(Path.home() / ".fruitfly/models.yaml", {"local": "offline-model"})
             setup = Mock()
             setup.run.return_value = 'start'
             async def wait(task, **kwargs):
@@ -220,7 +221,7 @@ class ResumeHistoryTest(unittest.IsolatedAsyncioTestCase):
                 return frontend_type(app, input_stream=io.StringIO(), output_stream=output,
                                      line_editor=ScriptedLines("new question", "/exit"), **kwargs)
 
-            with patch.object(cli, "load_env", return_value={}), patch.object(
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch.object(
                 cli, "TerminalStartupFrontend", return_value=setup
             ), patch("fruitfly_agent.run.runtime.assembly.default_registry", return_value=registry), patch.object(
                 cli, "TerminalFrontend", side_effect=frontend
@@ -283,7 +284,8 @@ class ResumeHistoryTest(unittest.IsolatedAsyncioTestCase):
             path = await self._seed(root, registry)
             provider.respond_text("new answer")
             output = io.StringIO()
-            with patch.object(cli, "load_env", return_value={}), patch(
+            _write_catalog(Path.home() / ".fruitfly/models.yaml", {"local": "offline-model"})
+            with patch.object(cli, "load_env", return_value={"TEST_API_KEY": "offline-fixture"}), patch(
                 "fruitfly_agent.run.runtime.assembly.default_registry", return_value=registry
             ), patch.object(cli, "TerminalConfigurationFrontend") as startup, contextlib.redirect_stdout(output):
                 code = await cli.run_cli(_args(task="new question", cwd=tmp, session=str(path), resume=True))

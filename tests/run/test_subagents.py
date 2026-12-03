@@ -35,7 +35,7 @@ class SubagentAssemblyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(['read'], [t.name for t in runtime.config.tools])
         self.assertIsNone(runtime.run_loop)
         self.assertNotIn('subagent-monitor', runtime.components)
-        self.assertFalse((self.root / 'root.jsonl.subagents').exists())
+        self.assertFalse((self.root / 'root.jsonl.data/subagents').exists())
 
     async def test_role_alias_changes_real_child_request_and_parent_keeps_its_model(self):
         runtime = self.assemble(model_roles={'subagent': 'secondary'})
@@ -53,7 +53,7 @@ class SubagentAssemblyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(['read'], child_providers[0][1].calls[0]['tools'])
         self.assertNotIn('parent-only-secret-material', str(child_providers[0][1].calls[0]['messages']))
         self.assertEqual('secondary', service.detail(row['agent_id'])['model_profile'])
-        path = self.root / 'root.jsonl.subagents' / row['agent_id'] / 'session.jsonl'
+        path = self.root / 'root.jsonl.data/subagents' / row['agent_id'] / 'session.jsonl'
         with Session(path) as child:
             self.assertTrue(any(e.payload.get('kind') == 'child-runtime' for e in child.read_all()))
         await service.end()
@@ -159,7 +159,7 @@ class SubagentAssemblyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, 'enabled parent subset'):
             self.assemble(parameters={'inheritance_mode': 'explicit',
                 'inherited_components': ['bash-tool']})
-        self.assertFalse((self.root / 'root.jsonl.subagents').exists())
+        self.assertFalse((self.root / 'root.jsonl.data/subagents').exists())
 
     async def test_empty_explicit_component_grant_still_runs_independent_child(self):
         runtime = self.assemble(parameters={'inheritance_mode': 'explicit',
@@ -202,7 +202,7 @@ class SubagentAssemblyTests(unittest.IsolatedAsyncioTestCase):
         result = await service.wait([(row['agent_id'], row['run_id'])], timeout_seconds=2)
         self.assertEqual('completed', result['executions'][0]['state'])
         self.assertNotIn('PARENT PRIVATE', children[0].calls[0]['system_prompt'])
-        path = self.root / 'root.jsonl.subagents' / row['agent_id'] / 'session.jsonl'
+        path = self.root / 'root.jsonl.data/subagents' / row['agent_id'] / 'session.jsonl'
         with Session(path) as child:
             metadata = next(e.payload for e in child.read_all() if e.payload.get('kind') == 'child-runtime')
             self.assertEqual(2, metadata['manifest']['execution']['max_tool_calls_per_turn'])

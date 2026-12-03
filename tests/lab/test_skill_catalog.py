@@ -167,13 +167,13 @@ class SkillResourceTests(unittest.IsolatedAsyncioTestCase):
         references.mkdir()
         (references / 'guide.md').write_text('Original reference')
 
-    def assemble(self, session, *, enable_project=True):
+    def assemble(self, session, *, enable_project=True, enable_builtin=True):
         from fruitfly_agent.lab.catalog import builtin_catalog, PermissionPolicy, MechanismSelection
         from fruitfly_agent.runtime_spec import HarnessProfile
         selections = (
             MechanismSelection('local-env'),
             MechanismSelection('read-tool'),
-            MechanismSelection('skills', parameters={'enable_project': enable_project}),
+            MechanismSelection('skills', parameters={'enable_project': enable_project, 'enable_builtin': enable_builtin}),
         )
         profile = HarnessProfile('test', str(self.workspace.model_path), 'offline', selections)
         return self.workspace.assemble(profile, session, catalog=builtin_catalog(),
@@ -181,13 +181,27 @@ class SkillResourceTests(unittest.IsolatedAsyncioTestCase):
 
     def test_project_skills_disabled_by_default(self):
         from fruitfly_agent.core.session import Session
+        from fruitfly_agent.lab.context_manager.augmentation.skills.methods.indexed_documents.parser import render_skills_xml
         with Session(self.root / 'default.jsonl') as session:
             runtime = self.assemble(session, enable_project=False)
             try:
-                names = {s.name for s in runtime.components['skill-resources'].skills}
+                skills = runtime.components['skill-resources'].skills
+                names = {s.name for s in skills}
                 self.assertNotIn('example', names)
                 self.assertIn('skill-creator', names)
-                self.assertIn('skill-installer', names)
+                creator = next(s for s in skills if s.name == 'skill-creator')
+                self.assertTrue(creator.disable_model_invocation)
+                self.assertNotIn('skill-creator', render_skills_xml(list(skills)))
+            finally:
+                runtime.config.readable_resources.close()
+
+    def test_builtin_skills_can_be_disabled(self):
+        from fruitfly_agent.core.session import Session
+        with Session(self.root / 'no-builtin.jsonl') as session:
+            runtime = self.assemble(session, enable_project=False, enable_builtin=False)
+            try:
+                names = {s.name for s in runtime.components['skill-resources'].skills}
+                self.assertEqual(set(), names)
             finally:
                 runtime.config.readable_resources.close()
 
@@ -198,7 +212,9 @@ class SkillResourceTests(unittest.IsolatedAsyncioTestCase):
         with Session(self.root / 'first.jsonl') as session:
             runtime = self.assemble(session)
             provider = runtime.config.provider
-            prefix = f'resource://{runtime.config.readable_resources.scope}/skills/.fruitfly/skill-library/example/'
+            skill = next(s for s in runtime.components['skill-resources'].skills if s.name == 'example')
+            relative = Path(skill.file_path).parent.relative_to(self.root).as_posix()
+            prefix = f'resource://{runtime.config.readable_resources.scope}/skills/{relative}/'
             self.path.write_text('---\nname: example\ndescription: Updated description\n---\nUpdated body')
             (self.path.parent / 'references/guide.md').write_text('Updated reference')
             provider.respond_tool_call('read', {'path': prefix + 'SKILL.md'})
@@ -235,7 +251,9 @@ class SkillResourceTests(unittest.IsolatedAsyncioTestCase):
         with Session(self.root / 'ssh.jsonl') as session:
             runtime = self.assemble(session)
             resources = runtime.config.readable_resources
-            uri = f'resource://{resources.scope}/skills/.fruitfly/skill-library/example/SKILL.md'
+            identity = next(s for s in runtime.components['skill-resources'].skills if s.name == 'example')
+            relative = Path(identity.file_path).relative_to(self.root).as_posix()
+            uri = f'resource://{resources.scope}/skills/{relative}'
             read = next(t for t in runtime.config.tools if t.name == 'read')
             result = await read.execute(ToolCallContext('read-skill', 'read', {'path': uri}, RemoteFilesystem()))
             self.assertIn('Original body', result.content[0].text)

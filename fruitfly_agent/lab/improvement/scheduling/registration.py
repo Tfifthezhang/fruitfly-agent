@@ -1,4 +1,5 @@
 """Register the mutually exclusive group scheduling I component."""
+from typing import Any
 from fruitfly_agent.lab.catalog.configuration import ConfigurationSurface
 from fruitfly_agent.runtime_spec.documents import mapping, parameter_default
 
@@ -20,7 +21,7 @@ def normalize(parameters):
     if method == 'sequential_stratum':
         if 'max_parallel_groups' in supplied:
             raise ValueError('sequential_stratum does not accept max_parallel_groups')
-        settings = {
+        settings: dict[str, Any] = {
             'method': 'sequential_stratum',
             'cooldown_decay': float(supplied.get('cooldown_decay', parameter_default(*resource, 'settings.cooldown_decay'))),
             'exploration_bonus': float(supplied.get('exploration_bonus', parameter_default(*resource, 'settings.exploration_bonus'))),

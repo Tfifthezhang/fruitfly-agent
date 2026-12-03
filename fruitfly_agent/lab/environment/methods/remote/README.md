@@ -157,7 +157,7 @@ Use `/cd PATH` to activate a new session in a different remote directory.
 Relative paths resolve from the active remote directory. The host keeps the
 session and retained project resources in a client-side workspace keyed to
 the verified SSH identity and canonical directory. The target directory's
-`agent.md` supplies the project guidance.
+`AGENTS.md` supplies the project guidance.
 
 | Behavior | Contract / limit |
 |---|---|
@@ -173,7 +173,7 @@ the verified SSH identity and canonical directory. The target directory's
 | File operations | Synchronous SFTP with per-operation deadlines; large file/path operations can block the event loop |
 | Memory use | Complete files and command stdout/stderr are retained in memory |
 
-Sessions, model calls, skills, knowledge and learned context stay local. Files
+Sessions and model calls stay on the client; selected project sources are captured from the remote workspace. Files
 are not synchronized. Local IPython/RLM is incompatible with this backend and rejected by Catalog.
 Retained memory and Skill text use host resources and remain available. Other local context text may still
 mention local paths; use explicit remote paths in tasks. Original-task
@@ -216,3 +216,18 @@ completed command; deadline termination carries a typed timeout reason. Real
 server behavior and partition cleanup require separate integration verification.
 
 [defaults.yaml](defaults.yaml) owns non-secret mechanism defaults. Parameter declarations and `SshConfig` derive values from it; credentials remain in the host secret environment.
+
+## Capture selected project content
+
+Owners declare relative project source roots through Catalog. Run requests a
+bounded read-only capture from the verified remote workspace and prepares the
+same owner inputs used locally. The environment adapter interprets no Skill or
+project-instruction filenames. Exact `AGENTS.md` policy belongs to Run. Skill
+bodies and declared resources remain frozen client-side after capture. Client
+project directories never substitute for missing remote sources.
+
+Remote project memory and Skill source publication requires a source writer.
+The current snapshot adapter exposes reads only: automatic memory upkeep and
+project Skill publication are unavailable in that adapter. Edit source files in
+the remote project and reload the workspace to capture them again. Explicit
+resume refreshes the remote capture. Personal content remains client-scoped.

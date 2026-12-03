@@ -16,8 +16,7 @@ optional `AuthenticatedAdapter` methods; Core does not know account authenticati
 | `session.py` | Credential readiness, serialized rotation, bounded request-time renewal |
 | `oauth.py` | PKCE, state, nonce, loopback listener and cancellable authorization attempts |
 
-Account storage is user-scoped under `$XDG_CONFIG_HOME/fruitfly-agent` or
-`~/.config/fruitfly-agent`. `storage.json` records the selected backend; `accounts/`
+Account storage is user-scoped under `~/.fruitfly/auth`. `storage.json` records the selected backend; `accounts/`
 contains protected records and locks. With system storage, the account files contain
 only display metadata and secret records stay in the keyring. A missing/unavailable
 keyring never silently selects files. Choose Protected local files explicitly in

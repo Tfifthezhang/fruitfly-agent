@@ -54,7 +54,8 @@ class ChildRuntimeFactory:
         profile = replace(source_profile, mechanisms=selections,
             component_documents=tuple(d for d in source_profile.component_documents if d.id not in excluded),
             model_profile=model_alias, model_roles={**source_profile.model_roles, 'executor': model_alias}, configured=True)
-        path = self.parent_path.parent / (self.parent_path.name + '.subagents') / identity.agent_id / 'session.jsonl'
+        from fruitfly_agent.run.storage.locations import SessionLocations
+        path = SessionLocations(self.parent_path).child(identity.agent_id).transcript
         session = Session(path)
         resources: list[Any] = []
         owner = RuntimeHandle(session=cast(Any, None), manifest={}, components={})
@@ -62,7 +63,7 @@ class ChildRuntimeFactory:
             runtime = self.build(profile, config_path=self.config_path, catalog=self.catalog,
                 environment=self.environment, session=session, cwd=self.cwd, provider_registry=self.registry,
                 resource_sink=resources, artifact_store=self.artifacts, permission_policy=replace(self.policy,
-                    readonly_paths=(*self.policy.readonly_paths, self.parent_path, self.parent_path.parent / (self.parent_path.name + '.subagents'))),
+                    readonly_paths=(*self.policy.readonly_paths, self.parent_path, path.parent.parent)),
                 model_specs=self.models, shared_authorization=self.authorization,
                 project_instructions=self.project_instructions, personal_documents=self.personal_documents,
                 host_actions=self.host_actions,

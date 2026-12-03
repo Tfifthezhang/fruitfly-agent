@@ -17,6 +17,7 @@ class CatalogTest(unittest.TestCase):
                 self.assertTrue((root / definition.documentation_path).is_file())
         self.assertEqual(builtin_catalog().get('working-memory-reduction').input_parameters, ('memory_model_profile',))
         self.assertEqual(builtin_catalog().get('live-http').input_parameters, ('endpoint',))
+        self.assertEqual(builtin_catalog().get('skills').input_parameters, ('enable_builtin', 'enable_user', 'enable_project'))
 
     def test_builtin_descriptors_use_two_dimensional_architecture(self) -> None:
         catalog = builtin_catalog()
@@ -72,7 +73,6 @@ class CatalogTest(unittest.TestCase):
                 'web-fetch-tool',
                 'mcp-tools',
                 'skills',
-                'skill-install-tool',
                 'information-context',
                 'file-memory',
                 'knowledge-files',

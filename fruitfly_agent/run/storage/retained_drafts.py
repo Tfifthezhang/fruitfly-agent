@@ -48,10 +48,10 @@ def edit_retained_draft(store, target, identity, action, *, seed):
 
     store.read()
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, 'rb') as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+    with os.fdopen(fd, 'rb') as binary_stream:
+        if not stat.S_ISREG(os.fstat(binary_stream.fileno()).st_mode):
             raise ValueError('invalid retained draft file')
-        data = stream.read(64_001)
+        data = binary_stream.read(64_001)
     if len(data) > 64_000:
         raise ValueError('retained draft exceeds the size limit')
     opening, _, remainder = data.decode('utf-8').partition('\n')

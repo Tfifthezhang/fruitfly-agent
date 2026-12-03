@@ -1,6 +1,6 @@
 """Bind built-in command handlers without adding branches to the input loop."""
 from fruitfly_agent.interactive.contracts.commands import CommandResult
-from fruitfly_agent.interactive.terminal.features.retained_state.commands import retained_handler
+from fruitfly_agent.interactive.terminal.features.retained_state.commands import retained_handler, skill_creator_handler
 from fruitfly_agent.interactive.terminal.features.operations import operations_handler
 from fruitfly_agent.interactive.terminal.features.subagent import subagent_handler
 from fruitfly_agent.interactive.terminal.features.configuration.command import configuration_handler
@@ -31,7 +31,11 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
                 run=bindings.retained_run),
                 summary='inspect retained documents and review pending updates',
                 usage='/' + name + ('' if kind == 'memory'
-                    else ' [read ID|install SOURCE --project|--user [--sha256 DIGEST] [HASH]|prepare ID|commit UPDATE|reject UPDATE]'))
+                    else ' [read ID|prepare ID|commit UPDATE|reject UPDATE]'))
+        if bindings.retained_action is not None:
+            registry.register('skill-creator', skill_creator_handler(bindings.retained_action),
+                summary='create or install a reusable Skill',
+                usage='/skill-creator <instruction or URL/path>')
     if bindings.subagents is not None:
         registry.register('subagent', subagent_handler(bindings.subagents),
             summary='inspect subagent executions', usage='/subagent [AGENT_ID [RUN_ID]]')

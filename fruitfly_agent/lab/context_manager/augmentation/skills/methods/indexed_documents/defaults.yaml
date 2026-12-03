@@ -3,11 +3,11 @@ role: H
 implementation: skills
 parameters:
   settings:
-    root: .skills
+    root: .fruitfly/skills
     max_chars: 16000
     enable_builtin: true
-    enable_user: false
-    enable_project: false
+    enable_user: true
+    enable_project: true
   instructions:
     usage: The following skills provide specialized instructions for specific tasks.
       Read the full Skill resource when the task matches its description. Resolve

@@ -16,9 +16,10 @@ class MarkdownMemoryStore(RetainedStateStore):
     library_key = 'memory-library'
     index_key = 'memory-file-index'
 
-    def __init__(self, root, artifacts, *, directory, scope='project', snapshot_directory=None):
+    def __init__(self, root, artifacts, *, directory, scope='project', snapshot_directory=None, source_files=None):
         super().__init__(root, artifacts, snapshot_directory=snapshot_directory)
         self.directory = Path(directory)
+        self.source_files = source_files
         self.scope = scope
         self.codec = LayeredMemoryCodec()
         self.legacy_codec = MemoryMarkdownCodec()
@@ -38,10 +39,21 @@ class MarkdownMemoryStore(RetainedStateStore):
         if any(path.is_symlink() for path in (self.directory, *self.directory.parents)):
             raise ValueError('memory directory cannot use symlinks')
         files_index, _ = self._normalized_index(raw_index)
-        entries = {}
-        locations = {}
-        disk_files = {}
-        legacy_paths = []
+        entries: dict[str, dict] = {}
+        locations: dict[str, str] = {}
+        disk_files: dict[str, dict] = {}
+        legacy_paths: list[Path] = []
+        if self.source_files is not None:
+            for relative, payload in sorted(self.source_files.items()):
+                path = Path(relative)
+                if path.parent.as_posix() != '.fruitfly/memory' or path.suffix != '.md':
+                    continue
+                for entry in self.codec.decode_file(path.name, self.scope, payload.decode('utf-8'), known=previous_map):
+                    entries[entry['id']] = entry
+                    locations[entry['id']] = path.name
+                disk_files[path.name] = {'hash': content_hash(payload.decode('utf-8')),
+                                        'ids': [entry['id'] for entry in entries.values() if locations[entry['id']] == path.name]}
+            return entries, locations, disk_files, legacy_paths
         if not self.directory.is_dir():
             return entries, locations, disk_files, legacy_paths
         for path in sorted(self.directory.glob('*.md')):
@@ -123,6 +135,8 @@ class MarkdownMemoryStore(RetainedStateStore):
             self.mutate(lambda checkpoint: None)
 
     def mutate(self, change):
+        if self.source_files is not None:
+            raise ValueError("remote project content is read-only; publication requires a source writer")
         with self._lock():
             state, index, before, locations, disk_files, legacy_paths = self._snapshot()
             result = change(state)

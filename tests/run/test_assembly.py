@@ -63,7 +63,7 @@ class RuntimeAssemblyTest(unittest.TestCase):
         skill = root / '.skills/example/SKILL.md'
         skill.parent.mkdir(parents=True); skill.write_text('---\nname: example\ndescription: Read source evidence\n---\nSteps')
         catalog = builtin_catalog()
-        selections = tuple(replace(s, parameters={'usage':'Candidate usage policy','max_chars':4000})
+        selections = tuple(replace(s, parameters={'usage':'Candidate usage policy','max_chars':4000,'enable_project':True})
             if s.mechanism_id == 'skills' else s for s in catalog.default_selections())
         profile = HarnessProfile('default', str(self.workspace.model_path), 'offline', selections)
         with Session(root/'candidate.jsonl') as session:

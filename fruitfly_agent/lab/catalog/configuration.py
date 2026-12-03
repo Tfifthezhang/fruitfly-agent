@@ -17,6 +17,12 @@ from fruitfly_agent.runtime_spec.profiles import load_harness_config, DEFAULT_PR
 
 
 @dataclass(frozen=True)
+class PreparedContent:
+    parameters: dict
+    diagnostics: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ConfigurationSurface:
     id: str
     role: str
@@ -40,8 +46,17 @@ class ConfigurationSurface:
     storage_scope: str = 'workspace'
     storage_directory: str | None = None
     validate_grants: Callable | None = None
+    capture_personal: Callable | None = None
+    prepare_inputs: Callable | None = None
+    content_directory: str | None = None
+    materialize_content: Callable | None = None
 
     def __post_init__(self):
+        for callback in (self.capture_personal, self.prepare_inputs, self.materialize_content):
+            if callback is not None and not callable(callback):
+                raise TypeError('content preparation must be callable')
+        if self.content_directory is not None and not re.fullmatch(r'[a-z][a-z0-9-]*', self.content_directory):
+            raise ValueError('content directory must be an owned directory name')
         if self.storage_scope not in {'workspace', 'user'}:
             raise ValueError('unsupported retained storage scope')
         if self.storage_directory is not None and (
@@ -571,3 +586,45 @@ def validate_component_options(catalog, name, options, inventory):
     if owner.component_validator is None:
         raise ValueError('component has no option validator: ' + name)
     owner.component_validator(name, options, inventory)
+
+
+def prepare_content_inputs(profile, catalog, workspace, personal_documents, source_files=None, diagnostics=None):
+    """Capture owner content explicitly before synchronous runtime assembly."""
+    from fruitfly_agent.improvement.contracts.components import ComponentBinding
+    if source_files is not None:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix='fruitfly-content-') as directory:
+            root = Path(directory)
+            for name, data in source_files.items():
+                path = Path(name)
+                if path.is_absolute() or '..' in path.parts:
+                    raise ValueError('captured project resource must be relative')
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            return prepare_content_inputs(profile, catalog, root, personal_documents, diagnostics=diagnostics)
+    profile = configure_profile(profile, catalog)
+    active = {item.definition.descriptor.mechanism_id: item.parameters
+              for item in catalog.resolve(profile.mechanisms)}
+    bindings = []
+    for key, (owner, surface) in configuration_surfaces(catalog).items():
+        if owner not in active or surface.prepare_inputs is None:
+            continue
+        values = surface.prepare_inputs(profile.component_settings[key], active[owner],
+                                        workspace, personal_documents.get(key))
+        if isinstance(values, PreparedContent):
+            if diagnostics is not None:
+                diagnostics.extend(values.diagnostics)
+            values = values.parameters
+        bindings.append(ComponentBinding(key, 'configuration', 'component.' + key,
+                                         json.dumps(surface.normalize(values))))
+    return bind_component_changes(profile, tuple(bindings), catalog=catalog) if bindings else profile
+
+
+def personal_source_loaders(profile, catalog):
+    """Bind enabled owner source policies for one exact prepared profile."""
+    active = {item.definition.descriptor.mechanism_id: item.parameters
+              for item in catalog.resolve(profile.mechanisms)}
+    return {key: lambda root, existing, capture=surface.capture_personal, values=active[owner]: capture(root, values, existing)
+            for key, (owner, surface) in configuration_surfaces(catalog).items()
+            if surface.capture_personal is not None and owner in active}

@@ -95,7 +95,7 @@ def classify_causal_mechanism(
         }
 
     scores: dict[str, int] = {c: 0 for c in CAUSAL_CLUSTERS}
-    triggers: list[str] = []
+    triggers = []
 
     if outcome_type == 'timeout' or features.get('unfinished_calls', 0) > 0:
         scores['termination_budget'] += 6

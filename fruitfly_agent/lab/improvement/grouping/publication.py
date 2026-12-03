@@ -1,4 +1,5 @@
 """Publish selected records and retain the composition receipt separately."""
+from typing import Any, Callable
 from fruitfly_agent.improvement.contracts.research import ResearchBatch
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
 
@@ -14,22 +15,31 @@ def compose(pool, source, settings, position, members, *, features=None, read_by
     method = settings['method']
     research_decision = {}
     chosen = None
+    offline_profiles: Callable[..., dict[str, Any]]
+    validate_profiles: Callable[..., dict[str, Any]]
+    plan_groups: Callable[..., dict[str, Any]]
     if method in {'causal_contrastive', 'coding_causal_contrastive'}:
         if members is not None:
             raise ValueError(f'{method} does not accept fixed members')
         if method == 'causal_contrastive':
             from .methods.causal_contrastive import (
-                offline_causal_profiles as offline_profiles,
-                plan_causal_contrastive as plan_groups,
-                validate_causal_profiles as validate_profiles,
+                offline_causal_profiles as causal_offline,
+                plan_causal_contrastive as causal_plan,
+                validate_causal_profiles as causal_validate,
             )
+            offline_profiles = causal_offline
+            validate_profiles = causal_validate
+            plan_groups = causal_plan
             profile_scope = 'domain-agnostic causal version-space signatures; causal efficacy requires downstream verification'
         else:
             from .methods.coding_causal_contrastive import (
-                offline_stage_profiles as offline_profiles,
-                plan_stage_contrastive as plan_groups,
-                validate_stage_profiles as validate_profiles,
+                offline_stage_profiles as stage_offline,
+                plan_stage_contrastive as stage_plan,
+                validate_stage_profiles as stage_validate,
             )
+            offline_profiles = stage_offline
+            validate_profiles = stage_validate
+            plan_groups = stage_plan
             profile_scope = '4-stage observable trajectory signatures; causal efficacy requires downstream verification'
         resolved = (validate_profiles(stage_profiles, pool) if stage_profiles is not None
                     else offline_profiles(pool, read_bytes, settings))

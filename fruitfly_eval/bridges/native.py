@@ -28,5 +28,5 @@ class NativeInvocation:
     def argv(self) -> list[str]:
         """Return an argument vector; the host owns quoting, process lifetime and logs."""
         return [self.python, '-P', '-m', 'fruitfly_agent', '--unrestricted',
-                '--cwd', self.cwd, '--config', self.config, '--profile', self.profile,
+                '--cwd', self.cwd, '--system-bundle', str(PurePosixPath(self.config).parent), '--profile', self.profile,
                 '--session', self.session, '--', self.instruction]

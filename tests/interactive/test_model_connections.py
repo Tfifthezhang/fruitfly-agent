@@ -6,12 +6,30 @@ import time
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock
-from fruitfly_agent.interactive.terminal.features.configuration.model_connections import authorize, run_subscription_setup
+from fruitfly_agent.interactive.terminal.features.configuration.model_connections import authorize, run_subscription_setup, manage_connections
 from fruitfly_agent.interactive.terminal.features.configuration.model_picker import choose_subscription_model, _live_choice
 from fruitfly_agent.interactive.terminal.io.menu import RawTerminalMenuInput
 from fruitfly_agent.interactive.contracts.model_connections import ModelChoice
 
 class ModelConnectionInterfaceTests(unittest.TestCase):
+    def test_connections_returns_after_staging_and_stays_after_cancellation(self):
+        module = 'fruitfly_agent.interactive.terminal.features.configuration.model_connections'
+        account = NS(id='account', label='Fixture', integration='fixture', status='connected', references=())
+        option = NS(id='fixture', label='Fixture')
+        service = NS(accounts=lambda: (account,), options=lambda: (option,))
+        for existing in (False, True):
+            for staged in (False, True):
+                with self.subTest(existing=existing, staged=staged):
+                    choices = [(False, 'account'), (False, 'Choose model…')] if existing else [(False, 'add:fixture')]
+                    expected_calls = len(choices)
+                    if not staged:
+                        choices.append((False, 'back'))
+                    form = NS(choose_value=Mock(side_effect=choices))
+                    with unittest.mock.patch(module + '.run_subscription_setup', return_value=staged) as setup:
+                        manage_connections(form, service)
+                    setup.assert_called_once_with(form, service, 'fixture', *(['account'] if existing else []))
+                    self.assertEqual(form.choose_value.call_count, expected_calls + (not staged))
+
     def test_narrow_terminal_pagination_reaches_the_last_models(self):
         from fruitfly_agent.interactive.terminal.io.menu import MenuAction, MenuEvent
         from fruitfly_agent.interactive.terminal.features.configuration import model_picker
@@ -147,6 +165,33 @@ class ModelConnectionInterfaceTests(unittest.TestCase):
                     else:
                         self.assertFalse(choose_subscription_model(form, service, 'fixture', 'account'))
                 service.stage.assert_not_called()
+
+    def test_review_back_and_cancel_leave_after_duplicate_label_error(self):
+        from fruitfly_agent.interactive.terminal.features.configuration.forms import CANCELLED
+        module = 'fruitfly_agent.interactive.terminal.features.configuration.model_picker'
+        model = ModelChoice('fixture-model', 'Fixture model', 8192, 2048, True)
+        for back in ('Back', CANCELLED):
+            with self.subTest(back=back):
+                service = NS(models=lambda *_: (model,), catalog_status=lambda *_: 'Cached',
+                    stage=Mock(side_effect=ValueError('Model label already exists; use a different label')))
+                errors = []
+
+                def apply(function, *args):
+                    try:
+                        return function(*args)
+                    except ValueError as error:
+                        errors.append(str(error))
+                        return None
+
+                form = NS(line_editor=Mock(), menu_input=NS(), apply=apply,
+                    choose_value=Mock(side_effect=[(False, model.id), (False, 'Use model'),
+                        (False, 'Stage model'), (False, back), (False, 'Back')]))
+                with unittest.mock.patch(module + '.read_field_line', side_effect=('', '')) as read:
+                    self.assertFalse(choose_subscription_model(form, service, 'fixture', 'account'))
+                self.assertEqual(read.call_count, 2)
+                service.stage.assert_called_once()
+                self.assertEqual(len(errors), 1)
+                self.assertTrue(form.choose_value.call_args.kwargs['title'].startswith('Choose model'))
 
     def test_authorization_interrupt_is_cancellation_and_always_closes(self):
         from fruitfly_agent.interactive.terminal.io.controls import InputInterrupted, InputEnded

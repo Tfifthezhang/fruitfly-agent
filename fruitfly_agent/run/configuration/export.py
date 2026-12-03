@@ -20,11 +20,13 @@ def export_configuration(source, destination, *, profile_id=None, workspace=None
         raise ValueError('configuration destination must not traverse symlinks')
     catalog_path = Path(profile.model_catalog)
     catalog_path = catalog_path if catalog_path.is_absolute() else source.parent / catalog_path
-    root = Path(workspace).resolve() if workspace else source.parent.parent
+    root = Path(workspace).resolve() if workspace else Path.cwd().resolve()
+    from fruitfly_agent.lab.catalog import prepare_content_inputs
+    profile = prepare_content_inputs(profile, builtin_catalog(), root, {})
     resources = configuration_resources(profile, builtin_catalog(), root)
     project_instructions = load_project_instructions(root)
     if project_instructions:
-        resources = (*resources, SnapshotFile('agent.md', project_instructions))
+        resources = (*resources, SnapshotFile('AGENTS.md', project_instructions))
     def read(reference):
         return (root / '.fruitfly/artifacts' / reference[7:]).read_text(encoding='utf-8')
     result = {'source': str(source), 'profile': profile.profile_id, 'destination': str(destination),

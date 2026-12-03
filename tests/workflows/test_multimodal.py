@@ -132,6 +132,7 @@ class MultimodalTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write_models(root)
+            write_models(Path.home())
             (root / 'input.png').write_bytes(png_bytes())
             provider = FauxProvider()
             provider.respond_text('seen')

@@ -63,8 +63,9 @@ class CliSurfaceTest(unittest.TestCase):
             root = Path(tmp)
             args = _args()
             fresh = resolve_session_path(args, root)
-            self.assertEqual(fresh.parent, root / ".fruitfly" / "sessions")
-            self.assertRegex(fresh.name, r"^\d{8}T\d{6}Z-[0-9a-f]{8}\.jsonl$")
+            self.assertEqual(fresh.parent.parent, root / ".fruitfly" / "sessions")
+            self.assertEqual(fresh.name, "session.jsonl")
+            self.assertRegex(fresh.parent.name, r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
 
             sessions = root / ".fruitfly" / "sessions"
             sessions.mkdir(parents=True)

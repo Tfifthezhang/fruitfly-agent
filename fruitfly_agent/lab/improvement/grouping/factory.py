@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable
 
 from fruitfly_agent.improvement.contracts.activities import ActivityResult
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
@@ -45,19 +45,25 @@ async def execute_group_stage(ports, spec, inputs) -> ActivityResult:
     stage_doc = None
     producer: dict[str, Any] = {}
 
+    offline_profiles: Callable[..., dict[str, Any]]
+    validate_profiles: Callable[..., dict[str, Any]]
     if settings['method'] in {'causal_contrastive', 'coding_causal_contrastive'}:
         if settings['method'] == 'causal_contrastive':
             from .methods.causal_contrastive import (
                 CHECKPOINT_KIND, PROFILE_KIND,
-                offline_causal_profiles as offline_profiles,
-                validate_causal_profiles as validate_profiles,
+                offline_causal_profiles as causal_offline,
+                validate_causal_profiles as causal_validate,
             )
+            offline_profiles = causal_offline
+            validate_profiles = causal_validate
         else:
             from .methods.coding_causal_contrastive import (
                 CHECKPOINT_KIND, PROFILE_KIND,
-                offline_stage_profiles as offline_profiles,
-                validate_stage_profiles as validate_profiles,
+                offline_stage_profiles as stage_offline,
+                validate_stage_profiles as stage_validate,
             )
+            offline_profiles = stage_offline
+            validate_profiles = stage_validate
         stage_supplied = [value for value in context if isinstance(value, dict) and value.get('kind') == PROFILE_KIND]
         stage_checkpoints = [value for value in context if isinstance(value, dict) and value.get('kind') == CHECKPOINT_KIND]
         if len(stage_supplied) > 1 or len(stage_checkpoints) > 1 or (stage_supplied and stage_checkpoints):
