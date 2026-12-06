@@ -194,3 +194,61 @@ class ProviderProxyConfigurationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(provider.protocol, protocol)
                 finally:
                     await provider.close()
+
+    async def test_default_route_ignores_proxy_environment(self):
+        spec = ModelSpec.from_dict('offline', {
+            'sdk': 'openai', 'protocol': 'chat-completions', 'model': 'offline-model',
+            'context_window': 16000, 'api_key_env': 'OFFLINE_KEY',
+        })
+        with patch.dict(os.environ, {'HTTPS_PROXY': 'http://127.0.0.1:9'}, clear=True):
+            provider = default_registry().create(spec, {'OFFLINE_KEY': 'offline-placeholder'})
+        try:
+            self.assertFalse(provider._client._client.trust_env)
+        finally:
+            await provider.close()
+
+    async def test_named_api_connection_retains_identity_for_multiple_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'models.yaml'
+            path.write_text(
+                'connections:\n'
+                '  shared: {api: {sdk: openai, protocol: responses, api_key_env: OFFLINE_KEY}}\n'
+                'models:\n'
+                '  one: {connection: shared, model: first, context_window: 16000}\n'
+                '  two: {connection: shared, model: second, context_window: 16000}\n'
+            )
+            models = load_model_specs(path)
+        for spec in models.values():
+            self.assertEqual('shared', spec.connection_id)
+            self.assertEqual(spec, ModelSpec.from_dict(spec.id, spec.to_dict()))
+
+    async def test_explicit_proxy_and_direct_coexist_without_environment_changes(self):
+        from fruitfly_agent.network.policy import load_routes
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            path = Path(directory) / 'network.yaml'
+            path.write_text(
+                'proxies: {local: {url: "http://127.0.0.1:7897"}}\n'
+                'routes: {connections: {coding: {mode: proxy, proxy: local}}}\n'
+            )
+            direct, routes = load_routes(path)
+            self.assertEqual({'trust_env': False}, direct.client_options())
+            self.assertEqual({'trust_env': False, 'proxy': 'http://127.0.0.1:7897'},
+                             routes['coding'].client_options())
+            path.write_text('default: {mode: direct}\ndefault: {mode: environment}\n')
+            with self.assertRaisesRegex(ValueError, 'distinct'):
+                load_routes(path)
+
+    async def test_authenticated_proxy_uses_secret_references(self):
+        from fruitfly_agent.network.policy import parse_policy
+
+        route, _, _ = parse_policy(b"""
+default: {mode: proxy, proxy: chosen}
+proxies:
+  chosen: {url: "http://127.0.0.1:7897", username_env: PROXY_USER, password_env: PROXY_PASS}
+""")
+        with self.assertRaisesRegex(ValueError, 'missing'):
+            route.client_options({})
+        options = route.client_options({'PROXY_USER': 'offline-user', 'PROXY_PASS': 'offline/value'})
+        self.assertEqual(options['proxy'], 'http://offline-user:offline%2Fvalue@127.0.0.1:7897')
+        self.assertNotIn('offline', str(route.identity()))

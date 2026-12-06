@@ -31,7 +31,7 @@ def definition():
             conflicts=frozenset({'ipython-tool'}),
             effects=MechanismEffects(uses_network=True, writes_files=True,
                 cost_notice='Selected file and Bash tools operate on the configured server with the remote account permissions.')),
-        install, implementation_id='remote-env-v1', default_resource=(__package__, 'defaults.yaml'), feature_path=(ENVIRONMENT,), optimization_coverage=OptimizationCoverage('protected', 'Remote execution binding and verified credentials are protected infrastructure.'), provides=frozenset({'execution-env'}),
+        install, network_services=lambda _parameters, _workspace: ('remote-env',), implementation_id='remote-env-v1', default_resource=(__package__, 'defaults.yaml'), feature_path=(ENVIRONMENT,), optimization_coverage=OptimizationCoverage('protected', 'Remote execution binding and verified credentials are protected infrastructure.'), provides=frozenset({'execution-env'}),
         implementation_path='fruitfly_agent/lab/environment/methods/remote/environment.py',
         documentation_path='fruitfly_agent/lab/environment/methods/remote/README.md',
         input_parameters=('host', 'port', 'cwd', 'username_env', 'password_env', 'known_hosts'),
@@ -78,7 +78,8 @@ def install(state, context, parameters):
     known_hosts = Path(config.known_hosts).expanduser()
     if not known_hosts.is_absolute():
         known_hosts = context.workspace / known_hosts
-    backend = context.own(SshEnv(replace(config, known_hosts=str(known_hosts)), username=username, password=password))
+    backend = context.own(SshEnv(replace(config, known_hosts=str(known_hosts)), username=username, password=password,
+        socket_factory=context.network_socket_factory("remote-env")))
     prompt = ('Execution environment: remote SSH server ' + config.host + ':' + str(config.port) +
               '. File and Bash tools use remote directory ' + config.cwd +
               '. Sessions and frozen readable resources remain on the client. Project content is captured from the selected remote workspace.')

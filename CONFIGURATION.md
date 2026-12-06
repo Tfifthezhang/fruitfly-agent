@@ -165,6 +165,18 @@ limits, supported schemas, artifacts and recovery, or the independent
 [REA example](examples/mcp/rea/README.md). HTTP/OAuth and an outbound FruitFlyAgent
 MCP server are not implemented.
 
+## Route model requests
+
+Managed HTTP clients default to direct connections, ignoring terminal proxy
+variables. Open **Configure → Network and proxy** or **/config → Network and proxy**
+to list all network services on one page. Set Proxy address once, then use Space
+or Enter to switch each service between Direct and Proxy. API key services and
+subscriptions appear separately. Direct explicitly ignores terminal proxy variables. Use **model → Group API models…**
+to stage an explicit grouping of existing inline API models. Reference a network policy with `network: {file: network.yaml}` at
+the root of the selected system configuration. Named catalog connections share
+one route across their models. See the [network guide](fruitfly_agent/network/README.md)
+and [example policy](examples/configuration/network.example.yaml).
+
 ## Configure a model
 
 Run the interactive CLI and choose **Configure → model → Add model…**. In chat use **/config → model → Add model…**; `--configure` opens the shared editor first. For API access, choose a service and protocol, then enter the model ID, documented token limits and hidden API key. For an existing plan, choose a Subscription entry, connect the account and select from its cached model directory. The SDK is automatic and appears read-only in review. Custom services need a base URL. Review and stage the settings; **Save and return** saves them offline and returns to the startup panel, while **Save and apply to this conversation** commits them after candidate startup succeeds.
@@ -588,3 +600,8 @@ Eval machine configuration can reference an owner-specific backend document with
 `backend.file`. Backend settings stay outside model catalogs and research stage
 parameters. See [backend ownership](fruitfly_eval/backends/README.md) and
 [host settings](fruitfly_eval/harbor/README.md).
+
+Media extraction and image downloading share the existing H web-fetch component.
+Tool enablement, transport limits, credentials and resource handoff are documented by
+the [web owner](fruitfly_agent/lab/tools/web/README.md#acquire-source-images); see
+[the component example](examples/configuration/web-media.example.yaml).

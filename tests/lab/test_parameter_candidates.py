@@ -240,3 +240,58 @@ class ParameterCandidateTests(unittest.IsolatedAsyncioTestCase):
         method = catalog.get('working-memory-reduction')
         self.assertNotIn('context-history', method.descriptor.requires)
         self.assertIn('readback_instructions', method.parameter_paths)
+
+    async def test_media_limit_candidate_changes_isolated_extraction_and_preserves_source(self):
+        import httpx
+        import hashlib
+        from unittest.mock import patch
+        from fruitfly_agent.lab.tools.web.client import WebClient
+        from tests.support.faux_provider import FauxProvider
+        catalog = builtin_catalog()
+        parameters = {}
+        target = ParameterTarget(catalog.get('web-fetch-tool'), parameters, {'max_media_items'})
+        payload = json.loads(target.snapshot().text)
+        payload['settings']['max_media_items'] = 1
+        text = json.dumps(payload)
+        target.validate_change(text, {'editable_fields': ['parameters.settings.max_media_items']})
+        with self.assertRaises(ValueError):
+            catalog.get('web-fetch-tool').configuration_edit(['parameters.settings.media_backend'], {})
+        baseline = HarnessProfile('default', mechanisms=(MechanismSelection('web-fetch-tool', parameters=parameters),))
+        candidate = apply_profile_binding(baseline, 'configuration', 'component.web-fetch-tool', target.export_text(text))
+        counts, identities = [], []
+        async def public(url):
+            pass
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, profile in enumerate((baseline, candidate)):
+                path = materialize_system(profile, root / str(index) / 'config.yaml', catalog=catalog)
+                original = path.read_bytes()
+                resources, stored = [], {}
+                def put(data, mime, origin):
+                    identity = 'sha256:' + hashlib.sha256(data).hexdigest()
+                    stored[identity] = data
+                    return identity
+                def client(config, *, network_options):
+                    return WebClient(config, check_url=public, transport=httpx.MockTransport(lambda request:
+                        httpx.Response(200, headers={'Content-Type': 'text/html'}, text='<img src="/a.png"><img src="/b.png">')))
+                with patch('fruitfly_agent.lab.tools.web.registration.WebClient', side_effect=client):
+                    result = assemble_lab(AgentLoopConfig(FauxProvider()), catalog=catalog,
+                        selections=load_system_config(path).select().mechanisms,
+                        context=AssemblyContext(root, None, '', lambda *a: None, resource_sink=resources,
+                                                media_reader=stored.__getitem__, media_writer=put))
+                try:
+                    tool = next(t for t in result.config.tools if t.name == 'web_fetch')
+                    outcome = await tool.execute(ToolCallContext('extract', 'web_fetch',
+                        {'action': 'extract_media', 'url': 'https://example.com'}, env=None))
+                    counts.append(outcome.details['returned_count'])
+                    identities.append(result.components['text-target:web-fetch-tool'].snapshot().content_hash)
+                    self.assertEqual(original, path.read_bytes())
+                finally:
+                    for resource in reversed(resources):
+                        if hasattr(resource, 'close'):
+                            value = resource.close()
+                            if hasattr(value, '__await__'):
+                                await value
+        self.assertEqual([2, 1], counts)
+        self.assertNotEqual(*identities)
+        self.assertEqual({}, parameters)

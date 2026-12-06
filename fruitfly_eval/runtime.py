@@ -97,6 +97,18 @@ def prepare_runtime(
         catalog, artifact_reader=read_artifact)
     adjusted = {"default_profile": profile_id,
                 "profiles": {profile_id: projected.to_dict(references=False)}}
+    network_path = None
+    if selected.network_file is not None:
+        from fruitfly_agent.network.policy import parse_policy
+        source = (original_config.parent / Path(selected.network_file).expanduser()).resolve()
+        body = source.read_bytes()
+        digest = hashlib.sha256(body).hexdigest()
+        if not any(receipt.path == str(source) and receipt.digest == digest for receipt in selected.source_files):
+            raise ValueError('Network policy changed during evaluation preparation')
+        parse_policy(body)
+        network_path = output_dir / 'network.yaml'
+        network_path.write_bytes(body)
+        adjusted['network'] = {'file': network_path.name}
     config_path = output_dir / "config.yaml"
     model_path = output_dir / "models.yaml"
     config_path.write_text(
@@ -129,7 +141,7 @@ def prepare_runtime(
                                   for source in selected.source_files],
         "execution_policy": "unrestricted", "isolation": "harbor_task_container",
         "connected_models": [name for name in sorted(required_models) if source_models[name].access],
-        "files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (config_path, model_path)}}
+        "files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (config_path, model_path, network_path) if p is not None}}
     (output_dir / "runtime.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     (output_dir / 'snapshot.json').write_text(json.dumps({
         'schema_version': 1,
@@ -137,6 +149,8 @@ def prepare_runtime(
         'model_catalog_sha256': receipt['files']['models.yaml'],
         'resources': [{'path': str(path.relative_to(output_dir)),
                        'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
-                      for path in sorted((output_dir / 'artifacts').glob('*'))],
+                      for path in sorted((output_dir / 'artifacts').glob('*'))]
+                     + ([{'path': network_path.name, 'sha256': receipt['files'][network_path.name]}]
+                        if network_path is not None else []),
     }), encoding='utf-8')
     return config_path, model_path, tuple(sorted(secret_names))

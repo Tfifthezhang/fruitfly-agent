@@ -64,6 +64,7 @@ _definition(
             label="Live HTTP information",
             description="Query a configured HTTPS text endpoint for each current question.",
             install=_install_live_http,
+            network_services=lambda _parameters, _workspace: ("live-http",),
             implementation_path='fruitfly_agent/lab/context_manager/augmentation/information/methods/live_http/__init__.py',
             documentation_path='fruitfly_agent/lab/context_manager/augmentation/information/methods/live_http/README.md',
             input_parameters=('endpoint',),
@@ -110,6 +111,7 @@ def _install_live_http(state: AssemblyState, context: AssemblyContext, parameter
         create_live_http_space(
             parameters["endpoint"],
             timeout=parameters["timeout_seconds"],
+            network_options=context.network_options("live-http"),
         )
     )
     return state.with_component(EXPERIMENT_BLOCKERS_COMPONENT,

@@ -58,7 +58,9 @@ python3 -m fruitfly_agent.providers.auth login chatgpt
 python3 -m fruitfly_agent.providers.auth status
 ```
 
-Login contacts the authorization service. Open the displayed URL on a machine
+Login contacts the authorization service. Use `--network-file` to select a
+[network policy](../../network/README.md) and `--connection` to select a named
+route within it. The browser uses its own network settings. Open the displayed URL on a machine
 with a browser. If the browser redirects to an unavailable loopback address,
 copy the complete callback URL from its address bar into the hidden server
 prompt. State, nonce, PKCE and callback validation remain mandatory. The attempt

@@ -128,6 +128,23 @@ async def research():
         assert part.conditions['implementation_id'] == parts.implementation_id
     finally:
         await roles.aclose()
+async def media_acquisition():
+    import base64, hashlib, httpx
+    from fruitfly_agent.lab.tools.web.client import WebClient
+    from fruitfly_agent.lab.tools.web.services.direct_media import DirectMediaFetch
+    from fruitfly_agent.lab.tools.methods.web_fetch.configuration import MediaSettings
+    from fruitfly_agent.lab.tools.web import image_metadata
+    assert Path(image_metadata.__file__).resolve().is_relative_to(source)
+    assert MediaSettings().max_media_items == 25
+    data = base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+    async def public(url): pass
+    client = WebClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=data)), check_url=public)
+    try:
+        result = await DirectMediaFetch(client).download('https://example.com/image.gif')
+        assert result.data == data and (result.width, result.height) == (1, 1)
+    finally:
+        await client.close()
+asyncio.run(media_acquisition())
 asyncio.run(run())
 asyncio.run(research())
 print('frozen subagent executed')

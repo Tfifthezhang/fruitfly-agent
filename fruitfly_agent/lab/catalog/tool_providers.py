@@ -47,6 +47,7 @@ class ToolProviderContext:
     own: Callable[[Any], Any]
     write_artifact: Callable[[str], str]
     read_artifact: Callable[[str], str]
+    network_environment: Callable[[str], Mapping[str, str]] = lambda _: {}
 
 
 @dataclass(frozen=True)

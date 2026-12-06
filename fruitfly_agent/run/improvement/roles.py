@@ -24,9 +24,13 @@ class ResearchRoles:
         self.profile = load_system_config(self.config_path, catalog=self.catalog).select(profile)
         self.model_path = model_catalog_path(self.profile, self.config_path)
         self.specs = load_model_specs(*self.profile.model_sources(self.config_path))
-        self.registry = registry or default_registry()
         self.environment = {**load_env(WorkspacePaths(self.workspace).secret_file()),
             **(dict(os.environ) if environment is None else environment)}
+        from fruitfly_agent.run.runtime.network import runtime_routes, select_model_route
+        default_route, routes, self.service_routes = runtime_routes(self.config_path, self.profile)
+        self.registry = registry or default_registry(network_options=lambda spec:
+            select_model_route(spec, default_route, routes).client_options(self.environment))
+        self.network_options = lambda service: self.service_routes.get(service, default_route).client_options(self.environment)
         self.providers = []
         self.overrides = dict(overrides or {})
 

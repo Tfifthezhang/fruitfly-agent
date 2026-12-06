@@ -1,7 +1,7 @@
 """Per-trial host authorization and private inference listener lifecycle."""
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 import os
 import json
@@ -12,6 +12,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
+from fruitfly_agent.network.policy import load_routes
 from fruitfly_agent.providers.registry import load_model_specs
 from fruitfly_agent.providers.connections.runtime import model_authorization
 from fruitfly_agent.providers.connections.registry import builtin_connections
@@ -42,8 +43,13 @@ async def task_access(models: Path, directory: Path, settings: dict[str, Any]) -
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.load_cert_chain(settings['certificate'], settings['private_key'])
             listen = (settings['listen_host'], 0)
-        async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10)) as upstream:
+        policy_path = models.with_name('network.yaml')
+        default, routes = load_routes(policy_path if policy_path.is_file() else None)
+        async with AsyncExitStack() as clients:
+            upstream = await clients.enter_async_context(httpx.AsyncClient(
+                timeout=httpx.Timeout(600, connect=10), **default.client_options()))
             relay = ModelRelay(upstream)
+            pools = {default: upstream}
             grants = []
             try:
                 async with RelaySocket(socket, relay, listen=listen, tls=tls) as listener:
@@ -64,7 +70,11 @@ async def task_access(models: Path, directory: Path, settings: dict[str, Any]) -
                     entries = {}
                     for name, spec in specs.items():
                         assert spec.access is not None
-                        auth = model_authorization(spec, os.environ)
+                        selected = routes.get(spec.connection_id or '', routes.get(spec.access['integration'], default))
+                        if selected not in pools:
+                            pools[selected] = await clients.enter_async_context(httpx.AsyncClient(
+                                timeout=httpx.Timeout(600, connect=10), **selected.client_options()))
+                        auth = model_authorization(spec, os.environ, network_options=selected.client_options())
                         definition = builtin_connections().get(spec.access['integration'])
                         policy = definition.request_policy
                         def headers(session, policy=policy):
@@ -78,7 +88,7 @@ async def task_access(models: Path, directory: Path, settings: dict[str, Any]) -
                                 if type(limit) is not int or not 0 < limit <= spec.max_output_tokens:
                                     raise RelayRejected('Model output limit exceeds task access')
                         grant = relay.issue(RelayGrant(spec.model, spec.provider.base_url or '', route,
-                            auth, time.monotonic() + 86400, prepare_headers=headers, validate_request=validate))
+                            auth, time.monotonic() + 86400, prepare_headers=headers, validate_request=validate, upstream=pools[selected]))
                         grants.append(grant)
                         entries[name] = {'spec': spec.to_dict(), 'authorization': {
                             'integration': auth.integration, 'account': auth.account,

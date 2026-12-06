@@ -7,7 +7,7 @@ from unittest.mock import patch
 import httpx
 
 from fruitfly_agent.core.tool_runtime import ToolCallContext
-from fruitfly_agent.lab.tools.web import WebClient, WebConfig, WebError, create_web_fetch_tool, create_web_search_tool
+from fruitfly_agent.lab.tools.web import WebClient, WebConfig, WebError, create_web_search_tool
 from fruitfly_agent.lab.tools.web.client import normalize_url, resolve_public_host
 from tests.support.faux_provider import FauxProvider
 from tests.support.loop import make_config, run_loop
@@ -19,6 +19,8 @@ async def public_destination(url):
 
 def context(name, args, signal=None):
     return ToolCallContext("offline-call", name, args, None, signal=signal)
+
+from tests.support.media import complete_web_fetch_tool
 
 
 class WebToolTests(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +70,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
         def respond(request):
             requests.append(request)
             return httpx.Response(200, json={"title": "Docs", "content": "# Heading\n\n  code\n[Guide](https://example.org/guide)"})
-        tool = create_web_fetch_tool(self.client(respond), backend="deepseek", api_key="offline-token")
+        tool = complete_web_fetch_tool(self.client(respond), backend="deepseek", api_key="offline-token")
         args = {"url": "https://example.org/start", "limit": 2}
         first = (await tool.execute(context(tool.name, args))).details
         second = (await tool.execute(context(tool.name, {**args, "offset": first["next_offset"]}))).details
@@ -93,7 +95,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
             def respond(request):
                 calls.append(request)
                 return httpx.Response(200, json=body)
-            tool = create_web_fetch_tool(self.client(respond), backend="deepseek", api_key="offline-token")
+            tool = complete_web_fetch_tool(self.client(respond), backend="deepseek", api_key="offline-token")
             for _ in range(2):
                 with self.subTest(body=body), self.assertRaises(WebError) as failure:
                     await tool.execute(context(tool.name, {"url": "https://example.org/"}))
@@ -102,7 +104,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(2, len(calls))
 
     async def test_deepseek_fetch_rejects_private_source_urls_before_http(self):
-        tool = create_web_fetch_tool(self.client(lambda r: self.fail("unexpected HTTP")),
+        tool = complete_web_fetch_tool(self.client(lambda r: self.fail("unexpected HTTP")),
                                      backend="deepseek", api_key="offline-token")
         for url in ("file:///etc/passwd", "http://127.0.0.1/", "https://user:password@example.org/"):
             with self.subTest(url=url), self.assertRaises(WebError):
@@ -194,7 +196,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
                 <body><script>hidden code</script><h1>GPU requirements</h1>
                 <p>Read <a href="/guide">the guide</a>.</p><pre>  preserve indent\nnext line</pre>
                 <table><tr><th>GPU</th><td>24 GB</td></tr></table></body></html>""")
-        tool = create_web_fetch_tool(self.client(respond))
+        tool = complete_web_fetch_tool(self.client(respond))
         first = (await tool.execute(context(tool.name, {"url": "https://example.org/start", "limit": 2}))).details
         second = (await tool.execute(context(tool.name, {"url": "https://example.org/start", "offset": first["next_offset"]}))).details
         self.assertEqual("Official & Docs", first["title"])
@@ -212,7 +214,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_every_character_of_a_long_line_can_be_retrieved(self):
         text = "a" * 21_000 + "END"
-        tool = create_web_fetch_tool(self.client(lambda r: httpx.Response(200, text=text)))
+        tool = complete_web_fetch_tool(self.client(lambda r: httpx.Response(200, text=text)))
         offset, recovered = 1, []
         while offset is not None:
             result = (await tool.execute(context(tool.name, {"url": "https://example.org/", "offset": offset, "limit": 200}))).details
@@ -230,7 +232,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
             ("text/plain", b"one", {"offset": 2}, "invalid_offset"),
         ):
             with self.subTest(media=media, expected=expected):
-                tool = create_web_fetch_tool(self.client(lambda r: httpx.Response(200, headers={"content-type": media}, content=body)))
+                tool = complete_web_fetch_tool(self.client(lambda r: httpx.Response(200, headers={"content-type": media}, content=body)))
                 with self.assertRaises(WebError) as failure:
                     await tool.execute(context(tool.name, {"url": "https://example.org/", **args}))
                 self.assertEqual(expected, failure.exception.code)
@@ -239,7 +241,7 @@ class WebToolTests(unittest.IsolatedAsyncioTestCase):
         def unexpected(request):
             self.fail("invalid arguments must fail before network access")
         client = self.client(unexpected)
-        tools = (create_web_fetch_tool(client), create_web_search_tool(client, api_key="offline-token"))
+        tools = (complete_web_fetch_tool(client), create_web_search_tool(client, api_key="offline-token"))
         for tool, args in (
             (tools[0], {"url": "file:///etc/passwd"}), (tools[0], {"url": "http://127.0.0.1"}),
             (tools[0], {"url": "https://example.org", "limit": 201}),
@@ -398,7 +400,7 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             cookies.append(request.headers.get("cookie", ""))
             return httpx.Response(200, headers={"set-cookie": "session=offline-value; Path=/"}, text="public page")
         client = self.client(respond, cache_entries=0)
-        tool = create_web_fetch_tool(client)
+        tool = complete_web_fetch_tool(client)
         for path in ("first", "second"):
             await tool.execute(context(tool.name, {"url": "https://example.org/" + path}))
         self.assertEqual(["", ""], cookies)

@@ -88,7 +88,8 @@ class ResearchRuntimeFactory:
                 provider_resolver=lambda alias, maximum: self.roles.provider_binding(alias, maximum, resources=owned),
                 page_characters=self.settings.read.max_characters,
                 work_products=products if session is parent else products.writer(session.path.parent.name),
-                model_alias=self.roles.alias(role or self.role), artifacts=self.artifacts)
+                model_alias=self.roles.alias(role or self.role), artifacts=self.artifacts,
+                network_options=self.roles.network_options)
         async def retire():
             try:
                 if service is not None:

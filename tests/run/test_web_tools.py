@@ -26,6 +26,8 @@ from tests.support.run import _write_catalog
 async def public_destination(url):
     return None
 
+from tests.support.media import media_assembly_context as AssemblyContext
+
 
 class WebAssemblyTests(unittest.IsolatedAsyncioTestCase):
     async def test_configuration_projects_service_credential_names_and_status_without_values(self):
@@ -181,8 +183,8 @@ class WebAssemblyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("x-subscription-token", request.headers)
                 self.assertNotIn("authorization", request.headers)
                 return httpx.Response(200, text="GPU: 24 GB")
-            def create_client(config):
-                client = WebClient(config, transport=httpx.MockTransport(respond), check_url=public_destination)
+            def create_client(config, *, network_options):
+                client = WebClient(config, network_options=network_options, transport=httpx.MockTransport(respond), check_url=public_destination)
                 clients.append(client)
                 return client
             factory = RunApplicationFactory(cwd=root, user_root=(root) / '.fruitfly-user', environment={"BRAVE_SEARCH_API_KEY": "offline-search-token"},
@@ -226,8 +228,8 @@ class WebAssemblyTests(unittest.IsolatedAsyncioTestCase):
                 registry = Mock()
                 registry.create.return_value = FauxProvider()
                 clients = []
-                def create_client(config):
-                    client = WebClient(config, transport=httpx.MockTransport(lambda r: self.fail("construction sent HTTP")))
+                def create_client(config, *, network_options):
+                    client = WebClient(config, network_options=network_options, transport=httpx.MockTransport(lambda r: self.fail("construction sent HTTP")))
                     if failure == "startup":
                         async def fail_start():
                             raise ValueError("fixture startup failure")
@@ -240,7 +242,7 @@ class WebAssemblyTests(unittest.IsolatedAsyncioTestCase):
                 factory.reload_configuration()
                 app = AgentApplication(factory)
                 self.addAsyncCleanup(app.close)
-                def fail_tool(*, service):
+                def fail_tool(*, service, **kwargs):
                     raise ValueError("fixture assembly failure")
                 with patch("fruitfly_agent.lab.tools.web.registration.WebClient", side_effect=create_client):
                     if failure == "assembly":
@@ -250,5 +252,5 @@ class WebAssemblyTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "fixture startup"):
                             await app.start()
-                self.assertEqual(1, len(clients))
+                self.assertEqual(2, len(clients))
                 self.assertTrue(clients[0]._http.is_closed)

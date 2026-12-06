@@ -19,14 +19,15 @@ bounded changes. See the [configuration navigation tree](../CONFIGURATION.md#nav
 |---|---|---|
 | [Runtime specification](runtime_spec/README.md) | Serializable harness profiles and execution parameters | Core and basic serialization only |
 | [Core](core/README.md) | Messages, loop, tools, context contracts, and Session persistence | Core only |
-| [Providers](providers/README.md) | Model API requests, streaming, and error mapping | Core and Providers |
+| [Network](network/README.md) | Outbound model route configuration | Network and Core configuration decoding |
+| [Providers](providers/README.md) | Model API requests, streaming, and error mapping | Core, Network and Providers |
 | [Interactive](interactive/README.md) | Application lifecycle, multi-turn state, events, and terminal | Core and Interactive |
 | [Improvement](improvement/README.md) | Reliable stage execution, independent stage times, receipts and stopping through injected ports | Core and Improvement |
 | [RSI runtime](rsi/README.md) | Reliable generation transitions and activation reconciliation through injected hosts | Core, Improvement and RSI |
 | [Developer Extensions](extensions/README.md) | Developer registration over public owning contracts | Core, Improvement, Lab and Interactive |
-| [Lab](lab/README.md) | Tools, environments, context strategies, improvement implementations, and RSI experiment defaults | Core, Runtime specification, Improvement and Lab |
+| [Lab](lab/README.md) | Tools, environments, context strategies, improvement implementations, and RSI experiment defaults | Core, Network, Runtime specification, Improvement and Lab |
 | [Run](run/README.md) | Configuration, Provider construction, assembly, and CLI | All runtime layers |
-| [Eval](../fruitfly_eval/README.md) | Optional single-configuration benchmark execution and reports | Core, Runtime specification, Improvement, Providers, Lab, and Eval |
+| [Eval](../fruitfly_eval/README.md) | Optional single-configuration benchmark execution and reports | Core, Network, Runtime specification, Improvement, Providers, Lab, and Eval |
 | [Experiments](experiments/README.md) | Independent CLI, file defaults and public service composition | Run, Lab, Providers, Interactive and optional Eval; no reverse imports |
 
 Eval prepares and mounts a Linux Agent runtime, launches the native CLI inside
@@ -260,3 +261,7 @@ External benchmark integration uses optional [Eval backend capabilities](../frui
 and [native bridges](../fruitfly_eval/bridges/README.md). WorkBuddy has an isolated
 controller; benchmark and model selection do not change Core or application
 lifecycle contracts. See its [owner guide](../fruitfly_eval/workbuddy/README.md).
+
+Web fetch also supports built-in static media discovery and validated
+image acquisition through the same tool. Session-granted images can be read and
+saved through ordinary tools; see [media acquisition](lab/tools/web/README.md#acquire-source-images).

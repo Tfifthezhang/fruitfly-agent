@@ -61,6 +61,10 @@ validate model/credential/context bindings when used. Current configuration stil
 selects the runtime on recovery; an incompatible signed active tool turn fails
 before a remote request. See [continuation rules](../../providers/PROVIDER_GUIDE.md#preserve-a-tool-conversation).
 
+Assembly resolves [network policy](../../network/README.md) and supplies owner-scoped
+HTTP options and SSH tunnel creation to Lab. Optional stdio services receive
+proxy variables through the tool preparation contract.
+
 Assembly supplies an optional generic secret resolver from the host environment to Lab. Selected [web tools](../../lab/tools/web/README.md) receive only the named search credential; keys are not added to manifest parameters or the minimal child-process environment. Construction makes no search or fetch requests.
 
 The optional [SSH environment](../../lab/environment/methods/remote/README.md) uses this
@@ -189,3 +193,10 @@ access descriptor. Providers validates its frozen models, account identities
 and transports before assembly. Usage observation wraps the resulting registry
 for main and auxiliary requests. The default CLI requires no descriptor.
 See [model relay](../../providers/gateway/README.md). No Eval import is required.
+
+## Bind media acquisition storage
+
+The existing media reader/writer callbacks supply Session-granted storage to Lab.
+Generic assembly mounts a media resource view independently of web enablement,
+so recovered images remain readable when the web-fetch tool is disabled. Fetch requires both callbacks before construction; no HTTP occurs during setup.
+See [the web owner](../../lab/tools/web/README.md#acquire-source-images).

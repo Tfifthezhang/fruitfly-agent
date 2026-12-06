@@ -115,7 +115,7 @@ class WebSetupTests(unittest.TestCase):
         self.assertEqual([], self.provider.calls)
 
     def test_interactive_fetch_switches_from_direct_and_saves_separate_key(self):
-        frontend = self.frontend('@Tools', '@Fetch web pages', '@Set up…',
+        frontend = self.frontend('@Tools', '@Fetch web content', '@Set up…',
             '@deepseek', '', '@Stage settings', 'back', 'back', 'back', '@Save and start',
             secrets='fixture-fetch-secret\n')
         self.assertTrue(frontend.run(configure=True).saved)
@@ -233,3 +233,29 @@ class WebSetupTests(unittest.TestCase):
         self.assertEqual(before, self.configuration.profile())
         self.assertFalse(self.service.credentials.available('DEEPSEEK_SEARCH_API_KEY'))
         self.assertFalse((self.root / '.fruitfly/secrets.env').exists())
+
+    def test_single_tool_enablement_exposes_all_actions_to_provider(self):
+        from fruitfly_agent.core.model_stream import StreamDone, AssistantMessageEventStream
+        from fruitfly_agent.core.data_model import AssistantMessage, TextBlock
+        declarations = []
+        class Provider:
+            def __call__(self, view, *, signal=None):
+                declarations.extend(t for t in view.tools if t.name == 'web_fetch')
+                async def events():
+                    yield StreamDone(AssistantMessage([TextBlock('ready')], 'stop'))
+                return AssistantMessageEventStream(events())
+        self.factory.provider_registry = Mock(create=Mock(return_value=Provider()))
+        self.configuration.set_mechanism('web-fetch-tool', enabled=True)
+        self.configuration.save()
+        self.factory.reload_configuration()
+        async def inspect():
+            app = AgentApplication(self.factory)
+            try:
+                with patch('fruitfly_agent.lab.tools.web.WebClient.request', side_effect=AssertionError('setup sent HTTP')):
+                    await app.start(session_path=self.root / 'complete-web.jsonl')
+                    await app.submit('Report available capabilities without accessing the network')
+            finally:
+                await app.close()
+        asyncio.run(inspect())
+        self.assertEqual(1, len(declarations))
+        self.assertEqual(['text', 'extract_media', 'download_image'], declarations[0].parameters['properties']['action']['enum'])

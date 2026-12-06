@@ -1,6 +1,7 @@
 """Explicit account operations and stale-while-refresh model directories."""
 from __future__ import annotations
 import json
+from functools import partial
 import os
 from pathlib import Path
 import secrets
@@ -126,22 +127,24 @@ class ConnectionService:
         attempt, url = definition.begin_login(host_id, record)
         return attempt, url, record
 
-    def complete_login(self, attempt: OAuthAttempt, record: dict[str, Any]) -> str:
+    def complete_login(self, attempt: OAuthAttempt, record: dict[str, Any], *, network_options: dict | None = None) -> str:
         definition = self.registry.get(record['integration'])
         try:
-            result = definition.complete_login(attempt, record)
+            options = {"network_options": network_options} if definition.accepts_network_options else {}
+            result = definition.complete_login(attempt, record, **options)
             self.credentials().modify(result['account'], lambda _: result)
             self._account_epochs[result['account']] = result['binding']
             return str(result['account'])
         finally:
             attempt.close()
 
-    def logout(self, account: str) -> bool:
+    def logout(self, account: str, *, network_options: dict | None = None) -> bool:
         record = self.credentials().read(account)
         if not record:
             return True
-        revoke = self.registry.get(record['integration']).revoke
-        confirmed = revoke(record) if revoke and record.get('refresh_token') else False
+        definition = self.registry.get(record['integration'])
+        options = {'network_options': network_options} if definition.accepts_network_options else {}
+        confirmed = definition.revoke(record, **options) if definition.revoke and record.get('refresh_token') else False
         def clear(current: dict[str, Any] | None) -> dict[str, Any]:
             if current is None:
                 return {'account': account, 'status': 'signed_out'}
@@ -164,11 +167,11 @@ class ConnectionService:
             self._account_epochs[account] = str((record or {}).get('binding', ''))
         return CatalogScope(integration, definition.endpoint, account + ':' + self._account_epochs[account])
 
-    def snapshot(self, integration: str, account: str, *, refresh_stale: bool = False) -> CatalogSnapshot | None:
+    def snapshot(self, integration: str, account: str, *, refresh_stale: bool = False, network_options: dict | None = None) -> CatalogSnapshot | None:
         scope = self.scope(integration, account)
         snapshot = self.cache.read(scope)
         if refresh_stale and (snapshot is None or snapshot.stale(time.time())):
-            self.refresh(integration, account)
+            self.refresh(integration, account, network_options=network_options)
         return snapshot
 
     def state(self, integration: str, account: str) -> str:
@@ -176,7 +179,7 @@ class ConnectionService:
         with self._lock:
             return 'Refreshing models…' if key in self._refreshing else self._errors.get(key, '')
 
-    def refresh(self, integration: str, account: str, *, force: bool = False) -> None:
+    def refresh(self, integration: str, account: str, *, force: bool = False, network_options: dict | None = None) -> None:
         scope = self.scope(integration, account)
         key = scope.key()
         with self._lock:
@@ -185,7 +188,8 @@ class ConnectionService:
             self._refreshing.add(key)
         def work() -> None:
             try:
-                self._fetch(integration, account)
+                options = {} if network_options is None else {"network_options": network_options}
+                self._fetch(integration, account, **options)
                 with self._lock:
                     self._errors.pop(key, None)
                     self._failures.pop(key, None)
@@ -202,7 +206,7 @@ class ConnectionService:
                     self._refreshing.discard(key)
         threading.Thread(target=work, daemon=True).start()
 
-    def _fetch(self, integration: str, account: str) -> None:
+    def _fetch(self, integration: str, account: str, *, network_options: dict | None = None) -> None:
         definition = self.registry.get(integration)
         scope = self.scope(integration, account)
         cached = self.cache.read(scope)
@@ -212,14 +216,18 @@ class ConnectionService:
                 raise ValueError('Connection integration mismatch')
             token = binding[2]
         else:
-            auth = AuthSession(self.credentials(), account, integration, definition.refresh)
+            refresh = definition.refresh
+            if refresh is not None and definition.accepts_network_options:
+                refresh = partial(refresh, network_options=network_options)
+            auth = AuthSession(self.credentials(), account, integration, refresh)
             token = auth.resolve()
         headers = {'Authorization': 'Bearer ' + token, 'User-Agent': 'fruitfly-agent/0.1'}
         if cached and cached.etag:
             headers['If-None-Match'] = cached.etag
         if cached and cached.last_modified:
             headers['If-Modified-Since'] = cached.last_modified
-        response = httpx.get(definition.endpoint + definition.models_path, headers=headers, timeout=8, follow_redirects=False)
+        response = httpx.get(definition.endpoint + definition.models_path, headers=headers, timeout=8, follow_redirects=False,
+                             **({"trust_env": False} if network_options is None else network_options))
         if response.status_code == 304 and cached:
             self.cache.write(scope, CatalogSnapshot(cached.models, time.time(), cached.etag, cached.last_modified), complete=True)
             return

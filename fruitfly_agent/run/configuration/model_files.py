@@ -11,6 +11,8 @@ def separate_models(text: str) -> tuple[str, str | None]:
     models = next((v for k, v in root.value if k.value == 'models'), None)
     connections = next(((k, v) for k, v in root.value if k.value == 'connections'), None)
     raw = yaml.safe_load(text)
+    if any(isinstance(value, dict) and 'api' in value for value in raw.get('connections', {}).values()):
+        return text, None
     connected = {name for name, value in raw.get('models', {}).items() if 'connection' in value or 'access' in value}
     if not connected and connections is None:
         return text, None

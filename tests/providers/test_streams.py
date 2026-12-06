@@ -13,11 +13,13 @@ from fruitfly_agent.providers.anthropic import AnthropicProvider
 from fruitfly_agent.lab.base_prompt import DEFAULT_PROMPT
 from fruitfly_agent.lab.tools.builtin import builtin_tools
 from fruitfly_agent.lab.tools.methods.ipython.algorithm import create_ipython_tool
-from fruitfly_agent.lab.tools.web import WebClient, create_web_fetch_tool, create_web_search_tool
+from fruitfly_agent.lab.tools.web import WebClient, create_web_search_tool
 from tests.support.loop import make_tool
 
 
 from tests.support.provider_streams import SDKStream, adapter, view
+
+from tests.support.media import complete_web_fetch_tool
 
 
 class ProviderStreamTests(unittest.IsolatedAsyncioTestCase):
@@ -25,8 +27,8 @@ class ProviderStreamTests(unittest.IsolatedAsyncioTestCase):
         client = WebClient()
         self.addAsyncCleanup(client.close)
         search = create_web_search_tool(client, backend='deepseek', api_key='offline-placeholder')
-        direct_fetch = create_web_fetch_tool(client)
-        deepseek_fetch = create_web_fetch_tool(client, backend='deepseek', api_key='offline-placeholder')
+        direct_fetch = complete_web_fetch_tool(client)
+        deepseek_fetch = complete_web_fetch_tool(client, backend='deepseek', api_key='offline-placeholder')
         tools = (*builtin_tools(), create_ipython_tool(Mock()), search, direct_fetch, deepseek_fetch)
         selections = [(), *((tool,) for tool in tools), (search, direct_fetch), (search, deepseek_fetch)]
         for kind in ('openai', 'anthropic'):

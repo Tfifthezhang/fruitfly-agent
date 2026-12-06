@@ -53,6 +53,51 @@ class ConfigurationApplicationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.calls[-1]['model'], 'model-b')
         self.assertEqual(len(provider.calls[-1]['messages']), 3)
 
+    async def test_network_draft_is_published_only_after_activation(self):
+        app, _ = await self.fixture()
+        controller = app.configuration
+        target = controller.config_path.with_name('network.yaml')
+        controller.stage_network({'default': {'mode': 'direct'},
+            'routes': {'services': {'web-search-tool': {'mode': 'environment'}}}})
+        self.assertFalse(target.exists())
+        self.assertTrue(controller.changed)
+        await app.apply_configuration()
+        self.assertTrue(target.is_file())
+        self.assertFalse(controller.changed)
+        self.assertEqual(load_harness_config(controller.config_path).select().network_file, 'network.yaml')
+
+    async def test_grouping_preserves_model_choices_and_stages_one_connection(self):
+        app, _ = await self.fixture()
+        controller = app.configuration
+        controller.model_setup.group_api_models('shared-api', ('a', 'b'))
+        draft = controller.model_setup.models(controller.profile())
+        self.assertEqual({spec.connection_id for spec in draft.values()}, {'shared-api'})
+        catalog = controller.profile().model_sources(controller.config_path)[0]
+        self.assertNotIn('shared-api', catalog.read_text())
+        await app.apply_configuration()
+        from fruitfly_agent.providers.registry import load_model_specs
+        self.assertEqual(load_model_specs(catalog), draft)
+
+    async def test_flat_network_rows_group_models_by_api_and_subscription_service(self):
+        from fruitfly_agent.run.runtime.network import select_model_route
+        from fruitfly_agent.network.policy import Route
+
+        app, _ = await self.fixture()
+        controller = app.configuration
+        rows = controller.network_rows()
+        api = [row for row in rows if row.group == 'API key']
+        self.assertEqual(len(api), 1, 'two inline models share their API service switch')
+        self.assertEqual(api[0].keys, ('api.generic',))
+        self.assertTrue(any(row.group == 'Subscription' for row in rows))
+        self.assertTrue(any(row.keys == ('web-search-tool',) for row in rows))
+        specs = controller.model_setup.models(controller.profile())
+        for spec in specs.values():
+            self.assertEqual(select_model_route(spec, Route('environment'),
+                             {'api.generic': Route()}), Route())
+        controller.model_setup.group_api_models('shared-api', ('a', 'b'))
+        api = next(row for row in controller.network_rows() if row.group == 'API key')
+        self.assertEqual(api.keys, ('api.generic', 'shared-api'))
+
     async def test_failed_draft_application_keeps_files_history_and_draft_for_retry(self):
         for phase in ('construction', 'startup', 'saving', 'recording'):
             with self.subTest(phase=phase):

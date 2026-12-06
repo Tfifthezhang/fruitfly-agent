@@ -84,3 +84,5 @@ research execution and retained parts are covered by `test_subagent_resources`.
 complete frozen values, method imports and shared stage-default resources without
 checkout fallback. `tests.improvement.test_stage_timing` verifies runtime default
 updates and explicit overrides; Lab owns actual prompt/tool and preview behavior.
+
+`test_subagent_resources` also loads web media defaults and validates an image from frozen source without checkout fallback.

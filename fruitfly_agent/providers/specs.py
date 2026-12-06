@@ -16,7 +16,7 @@ MODEL_FIELD_ORDER = ('service', 'protocol', 'sdk', 'model', 'base_url', 'context
 
 def ordered_model_entry(value: dict[str, Any]) -> dict[str, Any]:
     """Serialize model fields in setup order, with transport last."""
-    extra_fields = ('connection', 'access', 'output_reserve')
+    extra_fields = ('connection', 'connection_id', 'access', 'output_reserve')
     unknown = value.keys() - set(MODEL_FIELD_ORDER) - set(extra_fields)
     if unknown:
         raise ValueError('unknown model fields: ' + ', '.join(sorted(unknown)))
@@ -64,10 +64,14 @@ class ModelSpec:
     transport: dict[str, Any] = field(default_factory=dict)
     access: dict[str, Any] | None = None
     output_reserve: int | None = None
+    connection_id: str | None = None
 
     def __post_init__(self) -> None:
         if not all(isinstance(v, str) and v.strip() for v in (self.id, self.model, self.service)):
             raise ValueError('model identity and protocol must be nonempty strings')
+        if self.connection_id is not None and (not isinstance(self.connection_id, str)
+                or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', self.connection_id)):
+            raise ValueError('connection_id must be a stable identifier')
         if self.access is not None:
             from .connections.contracts import ConnectionProfile
             from .connections.registry import builtin_connections
@@ -112,6 +116,7 @@ class ModelSpec:
             'context_window': self.context_window, 'max_output_tokens': self.max_output_tokens,
             'capabilities': {name: value for name, value in vars(self.capabilities).items() if value is not None}, 'parameters': dict(self.parameters),
             'transport': dict(self.transport),
+            **({'connection_id': self.connection_id} if self.connection_id is not None else {}),
             **({'access': dict(self.access), 'output_reserve': self.output_reserve} if self.access else {})})
 
     def require(
@@ -126,7 +131,7 @@ class ModelSpec:
     def from_dict(cls, model_id: str, raw: dict[str, Any]) -> "ModelSpec":
         raw = json_mapping(raw, 'model specification')
         unknown = raw.keys() - {'sdk', 'protocol', 'service', 'model', 'api_key_env', 'base_url',
-            'context_window', 'max_output_tokens', 'capabilities', 'parameters', 'transport', 'access', 'output_reserve'}
+            'context_window', 'max_output_tokens', 'capabilities', 'parameters', 'transport', 'access', 'output_reserve', 'connection_id'}
         if unknown:
             raise ValueError('unknown model fields: ' + ', '.join(sorted(unknown)))
         missing = {'sdk', 'protocol', 'model', 'context_window'} - raw.keys()
@@ -155,6 +160,7 @@ class ModelSpec:
             service=raw.get('service', 'generic'),
             transport=raw.get('transport', {}),
             access=raw.get('access'),
+            connection_id=raw.get('connection_id'),
             output_reserve=raw.get('output_reserve', raw.get('max_output_tokens') if raw.get('access') else None),
         )
 

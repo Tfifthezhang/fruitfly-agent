@@ -44,6 +44,8 @@ class AssemblyContext:
     process_environment: Mapping[str, str] | None = None
     execution_owners: Mapping[str, str] = field(default_factory=dict)
     secret_resolver: Callable[[str], str | None] | None = field(default=None, repr=False, compare=False)
+    network_options: Callable[[str], dict[str, Any]] = field(default=lambda _: {"trust_env": False}, repr=False, compare=False)
+    network_socket_factory: Callable[[str], Any] = field(default=lambda _: None, repr=False, compare=False)
     tool_providers: Mapping[str, Any] = field(default_factory=dict)
     component_settings: Mapping[str, Any] = field(default_factory=dict)
     model_roles: Mapping[str, str] = field(default_factory=dict)
@@ -162,6 +164,9 @@ def assemble_lab(
     context = replace(context, execution_owners={key: item.definition.descriptor.mechanism_id
         for item in resolved for key in item.definition.execution_fields})
     state = AssemblyState(config=base_config).with_component('readable-resources', resources)
+    if context.media_reader is not None:
+        from fruitfly_agent.lab.tools.media_resources import MediaResourceView
+        state = state.with_component('media-resource-view', MediaResourceView(resources, context.media_reader, context.media_writer))
     if catalog.bootstrap is not None:
         state = catalog.bootstrap(state, context)
         if not isinstance(state, AssemblyState):

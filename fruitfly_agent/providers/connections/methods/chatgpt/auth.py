@@ -14,9 +14,13 @@ RESOURCE = 'https://api.openai.com/v1'
 TOKEN = ISSUER + '/api/accounts/oauth/token'
 SCOPE = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
 
-def token_request(data: dict[str, str]) -> dict[str, Any]:
+def _network(options: dict[str, Any] | None) -> dict[str, Any]:
+    return {'trust_env': False} if options is None else options
+
+
+def token_request(data: dict[str, str], *, network_options: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
-        response = httpx.post(TOKEN, data=data, timeout=10, follow_redirects=False)
+        response = httpx.post(TOKEN, data=data, timeout=10, follow_redirects=False, **_network(network_options))
         if response.status_code != 200:
             code = response.json().get('error', '')
             if isinstance(code, dict):
@@ -34,13 +38,13 @@ def token_request(data: dict[str, str]) -> dict[str, Any]:
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         raise FatalError('ChatGPT authorization service unavailable', details={'kind': 'authentication_unavailable'}) from None
 
-def claims(id_token: str, client_id: str, nonce: str | None = None) -> dict[str, Any]:
+def claims(id_token: str, client_id: str, nonce: str | None = None, *, network_options: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
-        discovery = httpx.get(ISSUER + '/.well-known/openid-configuration', timeout=10).json()
+        discovery = httpx.get(ISSUER + '/.well-known/openid-configuration', timeout=10, **_network(network_options)).json()
         jwks_uri = discovery['jwks_uri']
         if not jwks_uri.startswith(ISSUER + '/'):
             raise ValueError('Untrusted identity key endpoint')
-        keys = jwt.PyJWKSet.from_dict(httpx.get(jwks_uri, timeout=10).json())
+        keys = jwt.PyJWKSet.from_dict(httpx.get(jwks_uri, timeout=10, **_network(network_options)).json())
         header = jwt.get_unverified_header(id_token)
         key = next(k for k in keys.keys if k.key_id == header.get('kid'))
         result = jwt.decode(id_token, key.key, algorithms=['RS256'], audience=client_id, issuer=ISSUER,
@@ -61,12 +65,12 @@ def authorization_url(attempt: OAuthAttempt, host_id: str, saved: dict[str, Any]
         query['agent_name_hint'] = 'FruitFlyAgent'
     return ISSUER + '/api/accounts/authorize?' + urlencode(query)
 
-def complete(attempt: OAuthAttempt, record: dict[str, Any]) -> dict[str, Any]:
+def complete(attempt: OAuthAttempt, record: dict[str, Any], *, network_options: dict[str, Any] | None = None) -> dict[str, Any]:
     if attempt.error or attempt.result is None:
         raise ValueError(attempt.error or 'Authorization is not complete')
     value = token_request(dict(grant_type='authorization_code', client_id=attempt.result['client_id'],
-        code=attempt.result['code'], code_verifier=attempt.verifier, redirect_uri=attempt.redirect_uri, resource=RESOURCE))
-    identity = claims(value['id_token'], attempt.result['client_id'], attempt.nonce)
+        code=attempt.result['code'], code_verifier=attempt.verifier, redirect_uri=attempt.redirect_uri, resource=RESOURCE), network_options=network_options)
+    identity = claims(value['id_token'], attempt.result['client_id'], attempt.nonce, network_options=network_options)
     if record.get('subject') and record['subject'] != identity['sub']:
         raise ValueError('Authorized account differs from the selected registration')
     result = {**record, 'subject': identity['sub'], 'client_id': attempt.result['client_id'],
@@ -81,10 +85,10 @@ def apply_tokens(record: dict[str, Any], value: dict[str, Any]) -> dict[str, Any
     result['binding'] = binding_identity(result)
     return result
 
-def refresh(record: dict[str, Any]) -> dict[str, Any]:
+def refresh(record: dict[str, Any], *, network_options: dict[str, Any] | None = None) -> dict[str, Any]:
     value = token_request(dict(grant_type='refresh_token', client_id=record['client_id'],
-        refresh_token=record['refresh_token'], resource=RESOURCE))
-    identity = claims(value['id_token'], record['client_id'])
+        refresh_token=record['refresh_token'], resource=RESOURCE), network_options=network_options)
+    identity = claims(value['id_token'], record['client_id'], network_options=network_options)
     if identity['sub'] != record['subject']:
         raise FatalError('ChatGPT identity changed during renewal', details={'kind': 'authentication_required'})
     result = apply_tokens(record, value)
@@ -92,14 +96,14 @@ def refresh(record: dict[str, Any]) -> dict[str, Any]:
         raise FatalError('ChatGPT plan permission is missing', details={'kind': 'authentication_required'})
     return result
 
-def revoke(record: dict[str, Any]) -> bool:
+def revoke(record: dict[str, Any], *, network_options: dict[str, Any] | None = None) -> bool:
     try:
-        discovery = httpx.get(ISSUER + '/.well-known/openid-configuration', timeout=10).json()
+        discovery = httpx.get(ISSUER + '/.well-known/openid-configuration', timeout=10, **_network(network_options)).json()
         endpoint = discovery['revocation_endpoint']
         if not endpoint.startswith(ISSUER + '/'):
             return False
         return httpx.post(endpoint, data={'token': record['refresh_token'], 'token_type_hint': 'refresh_token',
-            'client_id': record['client_id']}, timeout=10).status_code == 200
+            'client_id': record['client_id']}, timeout=10, **_network(network_options)).status_code == 200
     except (httpx.HTTPError, ValueError, KeyError):
         return False
 

@@ -32,6 +32,8 @@ class RelayGrant:
     prepare_headers: Callable[[str], dict[str, str]] | None = field(default=None, repr=False)
     validate_request: Callable[[dict[str, Any]], None] | None = field(default=None, repr=False)
 
+    upstream: httpx.AsyncClient | None = field(default=None, repr=False, compare=False)
+
     def __post_init__(self) -> None:
         url = urlsplit(self.endpoint)
         if (self.route not in _ROUTES or url.scheme != 'https' or not url.hostname
@@ -101,7 +103,7 @@ class ModelRelay:
         active = self._active.setdefault(self._digest(token), set())
         active.add(task)
         try:
-            async with self._upstream.stream('POST', grant.endpoint.rstrip('/') + route, content=encoded,
+            async with (grant.upstream or self._upstream).stream('POST', grant.endpoint.rstrip('/') + route, content=encoded,
                                              headers=headers, follow_redirects=False) as response:
                 yield response
         finally:

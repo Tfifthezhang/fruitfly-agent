@@ -193,3 +193,12 @@ immutable dependencies are copied and hash-checked. Unresolved retained operatio
 and conflicting outputs reject migration. `--include-configuration` also
 materializes existing personal retained content when present. Successful imports
 record `state/migration.json`; sources remain available for inspection.
+
+## Read retained media through scoped references
+
+SessionMedia IDs remain `sha256:...`. Lab's callback-only media view mounts
+`resource://<session scope>/media/<digest>` for read; every lookup still checks
+Session grants and artifact hashes. A matching hash in another Session is not
+a grant. Recovery with the web-fetch tool disabled can read prior granted resources;
+closure retires the runtime view, not retained immutable bytes. See
+[media acquisition](../../lab/tools/web/README.md#acquire-source-images).

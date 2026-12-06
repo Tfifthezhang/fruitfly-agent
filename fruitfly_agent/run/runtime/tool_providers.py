@@ -2,7 +2,7 @@
 from fruitfly_agent.lab.catalog import PreparedToolProvider, ToolProviderContext
 
 
-async def prepare_tool_providers(profile, catalog, *, workspace, environment, approve_start, resources, artifacts):
+async def prepare_tool_providers(profile, catalog, *, workspace, environment, approve_start, resources, artifacts, network_environment=lambda _: {}):
     prepared: dict[str, PreparedToolProvider] = {}
     def own(resource):
         if not any(item is resource for item in resources):
@@ -11,7 +11,7 @@ async def prepare_tool_providers(profile, catalog, *, workspace, environment, ap
     async def deny(plan):
         return False
     context = ToolProviderContext(workspace, environment.get, approve_start or deny, own,
-        lambda text: artifacts.put_text(text).artifact_id, artifacts.read_text)
+        lambda text: artifacts.put_text(text).artifact_id, artifacts.read_text, network_environment)
     for item in catalog.resolve(profile.mechanisms):
         prepare = item.definition.tool_provider
         if prepare is None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+from pathlib import Path
 import sys
 
 from fruitfly_agent.core.errors import FatalError
@@ -21,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     login = commands.add_parser('login', help='Authorize using a browser on another machine')
     login.add_argument('integration')
     login.add_argument('--account', default='')
+    login.add_argument('--network-file', type=Path)
+    login.add_argument('--connection')
     upload = commands.add_parser('deploy', help='Send only the selected account over SSH stdin')
     upload.add_argument('account')
     upload.add_argument('host')
@@ -44,13 +47,18 @@ def main(argv: list[str] | None = None) -> int:
                     replace=args.replace)
         elif args.command == 'login':
             from ..connections.service import ConnectionService
+            from fruitfly_agent.network.policy import load_routes
+            default, routes = load_routes(args.network_file)
+            if args.connection and args.connection not in routes:
+                raise ValueError('Unknown account network connection')
+            options = routes.get(args.connection or args.integration, default).client_options()
             service = ConnectionService()
             attempt, url, record = service.begin_login(args.integration, args.account)
             try:
                 print('Open this URL in your browser. After authorization, paste the complete callback URL here.')
                 print(url, flush=True)
                 attempt.accept(getpass.getpass('Callback URL (hidden): '))
-                service.complete_login(attempt, record)
+                service.complete_login(attempt, record, network_options=options)
                 print('Account authorization stored.')
             finally:
                 attempt.close()

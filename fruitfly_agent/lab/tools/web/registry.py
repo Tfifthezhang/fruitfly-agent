@@ -4,17 +4,18 @@ import re
 from typing import Callable, cast
 
 from .client import WebClient
-from .contracts import FetchService, SearchService
+from .contracts import FetchService, SearchService, MediaFetchService
 from .services.brave import BraveSearch
 from .services.deepseek import DeepSeekFetch, DeepSeekSearch
 from .services.direct import DirectFetch
+from .services.direct_media import DirectMediaFetch
 from .services.tavily import TavilySearch
 
 
 @dataclass(frozen=True)
 class WebServiceDefinition:
     name: str
-    factory: Callable[[WebClient, str], SearchService | FetchService]
+    factory: Callable[[WebClient, str], SearchService | FetchService | MediaFetchService]
     api_key_env: str = ""
 
     def __post_init__(self):
@@ -32,9 +33,10 @@ class WebServiceDefinition:
 
 
 class WebServiceRegistry:
-    def __init__(self, *, search=(), fetch=()):
+    def __init__(self, *, search=(), fetch=(), media=None):
+        media = (WebServiceDefinition("direct", DirectMediaFetch),) if media is None else media
         self._definitions: dict[tuple[str, str], WebServiceDefinition] = {}
-        for kind, definitions in (("search", search), ("fetch", fetch)):
+        for kind, definitions in (("search", search), ("fetch", fetch), ("media", media)):
             for definition in definitions:
                 key = kind, definition.name
                 if key in self._definitions:
@@ -56,6 +58,9 @@ class WebServiceRegistry:
     def create_fetch(self, name: str, client: WebClient, api_key: str = "") -> FetchService:
         return cast(FetchService, self.get("fetch", name).factory(client, api_key))
 
+    def create_media(self, name: str, client: WebClient, api_key: str = '') -> MediaFetchService:
+        return cast(MediaFetchService, self.get('media', name).factory(client, api_key))
+
 
 def default_service_registry() -> WebServiceRegistry:
     return WebServiceRegistry(search=(
@@ -65,7 +70,7 @@ def default_service_registry() -> WebServiceRegistry:
     ), fetch=(
         WebServiceDefinition("direct", DirectFetch),
         WebServiceDefinition("deepseek", DeepSeekFetch, "DEEPSEEK_FETCH_API_KEY"),
-    ))
+    ), media=(WebServiceDefinition("direct", DirectMediaFetch),))
 
 
 def web_api_key_variable(kind: str, backend: str, override: str = "") -> str:

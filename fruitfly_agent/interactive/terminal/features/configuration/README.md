@@ -185,3 +185,13 @@ request values, **Advanced settings** shows those choices. **Service default**
 leaves the option unset.
 
 Model and account forms cancel on Esc or Ctrl+C without staging unfinished values. Previously staged configuration remains available. Quit on the save/apply confirmation retains the draft; only selecting Discard changes resets it. Command-level cancellation returns to chat; EOF ends input without saving or applying the draft. Authorization cancellation closes the pending attempt without reporting an authorization failure or signing out an existing account.
+
+## Edit network routes
+
+**Network and proxy** shows all services on one page under API key, Subscription
+and Services. Space or Enter switches a service between Direct and Proxy. The
+Add proxy… / Edit proxy… row edits the address used for newly selected Proxy routes. Direct
+ignores terminal proxy variables. Existing environment routes are labelled as
+Terminal environment, and differing connection routes show Mixed. It stages policy through the
+host controller. Save and apply activates the staged settings through the
+ordinary configuration transaction. See [Network routing](../../../../network/README.md).

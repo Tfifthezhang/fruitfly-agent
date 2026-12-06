@@ -72,6 +72,7 @@ class OpenAIProvider(MediaInput):
         service: str = 'generic',
         vision: bool | None = None,
         http_client: httpx.AsyncClient | None = None,
+        network_options: dict[str, Any] | None = None,
         **request_options: Any,
     ) -> None:
         import openai  # SDK stays inside the adapter.
@@ -91,7 +92,11 @@ class OpenAIProvider(MediaInput):
                                        stall_timeout, total_timeout, cleanup_timeout, retry_jitter)
         self.transport_parameters = {**asdict(self._policy), "retry_max": retry_max,
                                      "retry_base_delay": retry_base_delay, "transport_version": "bounded-v1"}
-        client_options: dict[str, Any] = {"http_client": http_client} if http_client is not None else {}
+        configured_client: Any = http_client
+        if configured_client is None and network_options is not None:
+            configured_client = openai.DefaultAsyncHttpxClient(
+                timeout=openai.Timeout(timeout, connect=connect_timeout), **network_options)
+        client_options: dict[str, Any] = {"http_client": configured_client} if configured_client is not None else {}
         self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url or self._service.base_url, max_retries=0,
                                            timeout=openai.Timeout(timeout, connect=connect_timeout),
                                            **client_options)

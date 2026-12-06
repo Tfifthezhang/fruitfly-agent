@@ -11,4 +11,4 @@ def definition() -> ConnectionDefinition:
         service_definition('chatgpt', 'responses').base_url or '',
         AuthMethod('oauth', 'Continue with ChatGPT', 'oauth'), parse_models,
         refresh=refresh, request_policy=ChatGPTRequests(), output_enforced=False,
-        begin_login=begin_login, authorization_url=authorization_url, complete_login=complete, revoke=revoke)
+        begin_login=begin_login, authorization_url=authorization_url, complete_login=complete, revoke=revoke, accepts_network_options=True)

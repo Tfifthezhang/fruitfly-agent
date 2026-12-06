@@ -98,9 +98,10 @@ class WebClient:
 
     def __init__(self, config: WebConfig | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
                  check_url: Callable[[str], Awaitable[None]] = resolve_public_host,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, network_options: dict | None = None):
         self.config = config or WebConfig()
-        self._http = httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False,
+        self._http = httpx.AsyncClient(transport=transport, follow_redirects=False,
+                                       **(network_options if network_options is not None else {"trust_env": False}),
                                        headers={"User-Agent": "FruitFlyAgent/0.1", "Accept-Encoding": "identity"},
                                        limits=httpx.Limits(max_connections=4, max_keepalive_connections=2))
         self._check_url, self._clock = check_url, clock

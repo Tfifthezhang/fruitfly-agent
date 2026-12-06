@@ -22,6 +22,7 @@ class ProviderRegistry:
     def __init__(self, *, credential_store=None, binding_directory: Path | None = None,
                  authorization_factory: Callable[[ModelSpec], ModelAuthorization] | None = None) -> None:
         self.authorization_factory = authorization_factory
+        self.network_options: Callable[[ModelSpec], dict[str, Any]] | None = None
         self.credential_store = credential_store
         self.binding_directory = binding_directory
         self._factories: dict[tuple[str, str], ProviderFactory] = {}
@@ -67,7 +68,8 @@ class ProviderRegistry:
             else:
                 from .connections.runtime import model_authorization
                 auth = model_authorization(spec, env if env is not None else os.environ,
-                    credential_store=self.credential_store, binding_directory=self.binding_directory)
+                    credential_store=self.credential_store, binding_directory=self.binding_directory,
+                    network_options=self.network_options(spec) if self.network_options else None)
             validator = getattr(definition.request_policy, 'validate', None)
             if validator is not None:
                 validator(spec.parameters)
@@ -83,7 +85,7 @@ class ProviderRegistry:
         return factory(spec, api_key)
 
 
-def _load_model_file(path: str | Path) -> dict[str, ModelSpec]:
+def _load_model_file(path: str | Path) -> tuple[dict[str, ModelSpec], set[str]]:
     class CatalogLoader(yaml.SafeLoader):
         pass
     def unique_mapping(loader, node):
@@ -111,7 +113,17 @@ def _load_model_file(path: str | Path) -> dict[str, ModelSpec]:
     connections = raw.get('connections', {})
     if not isinstance(connections, dict):
         raise ValueError('connections must be a mapping')
-    connection_profiles = {name: ConnectionProfile.from_dict(value) for name, value in connections.items()}
+    api_fields = {'sdk', 'protocol', 'service', 'base_url', 'api_key_env'}
+    api_connections = {}
+    connection_profiles = {}
+    for name, value in connections.items():
+        if isinstance(value, dict) and value.keys() == {'api'}:
+            api = value['api']
+            if not isinstance(api, dict) or api.keys() - api_fields or not {'sdk', 'protocol', 'api_key_env'} <= api.keys():
+                raise ValueError('Invalid API connection definition')
+            api_connections[name] = api
+        else:
+            connection_profiles[name] = ConnectionProfile.from_dict(value)
     for connection in connection_profiles.values():
         builtin_connections().get(connection.integration)
     models = raw.get("models")
@@ -123,29 +135,40 @@ def _load_model_file(path: str | Path) -> dict[str, ModelSpec]:
             if isinstance(value, dict) and 'connection' in value:
                 value = dict(value)
                 reference = value.pop('connection')
-                if reference not in connection_profiles or 'access' in value:
+                if not isinstance(reference, str) or {'access', 'connection_id'} & value.keys():
                     raise ValueError('Unknown or conflicting model connection')
-                value = builtin_connections().resolve(connection_profiles[reference], value)
+                if reference in api_connections:
+                    if value.keys() & api_fields:
+                        raise ValueError('Model cannot override its API connection fields')
+                    value.update(api_connections[reference])
+                elif reference in connection_profiles:
+                    value = builtin_connections().resolve(connection_profiles[reference], value)
+                else:
+                    raise ValueError('Unknown model connection')
+                value['connection_id'] = reference
             if not isinstance(value, dict) or not isinstance(value.get("sdk"), str) or not isinstance(value.get("protocol"), str):
                 raise ValueError("sdk and protocol must name the client library and API format")
             result[str(name)] = ModelSpec.from_dict(str(name), value)
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"invalid model specification {name!r}: {exc}") from exc
-    return result
+    return result, set(connections)
 
 
 def default_registry(*,
-    http_client_factory: Callable[[ModelSpec], httpx.AsyncClient] | None = None,
+    http_client_factory: Callable[[ModelSpec], httpx.AsyncClient | None] | None = None,
     authorization_factory: Callable[[ModelSpec], ModelAuthorization] | None = None,
+    network_options: Callable[[ModelSpec], dict[str, Any]] | None = None,
 ) -> ProviderRegistry:
     from .anthropic import AnthropicProvider
     from .openai import OpenAIProvider
     from .chat_completions import ChatCompletionsProvider
 
     registry = ProviderRegistry(authorization_factory=authorization_factory)
+    registry.network_options = network_options
     registry.register(
         "anthropic", "messages",
         lambda spec, key: AnthropicProvider(
+        network_options=network_options(spec) if network_options else {"trust_env": False},
             api_key=key,
             model=spec.model,
             base_url=spec.provider.base_url,
@@ -160,6 +183,7 @@ def default_registry(*,
     registry.register(
         "openai", "responses",
         lambda spec, key: OpenAIProvider(
+        network_options=network_options(spec) if network_options else {"trust_env": False},
             http_client=http_client_factory(spec) if http_client_factory else None,
             api_key=key,
             model=spec.model,
@@ -174,6 +198,7 @@ def default_registry(*,
         default=True,
     )
     registry.register('openai', 'chat-completions', lambda spec, key: ChatCompletionsProvider(
+        network_options=network_options(spec) if network_options else {"trust_env": False},
         http_client=http_client_factory(spec) if http_client_factory else None,
         api_key=key, model=spec.model, base_url=spec.provider.base_url,
         max_output_tokens=spec.max_output_tokens, service=spec.service,
@@ -207,8 +232,12 @@ def model_catalog_companions(*sources: Path) -> dict[str, bytes]:
 def load_model_specs(path: str | Path, *companions: str | Path) -> dict[str, ModelSpec]:
     """Merge explicitly supplied catalogs into one alias namespace."""
     result: dict[str, ModelSpec] = {}
+    connection_names: set[str] = set()
     for source in (path, *companions):
-        models = _load_model_file(source)
+        models, names = _load_model_file(source)
+        if duplicates := connection_names & names:
+            raise ValueError('Duplicate connection names across catalogs: ' + ', '.join(sorted(duplicates)))
+        connection_names.update(names)
         duplicates = result.keys() & models.keys()
         if duplicates:
             raise ValueError('Duplicate model aliases across catalogs: ' + ', '.join(sorted(duplicates)))

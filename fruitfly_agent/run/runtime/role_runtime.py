@@ -4,7 +4,7 @@ from fruitfly_agent.lab.catalog import AssemblyContext, assemble_role, bind_reso
 
 
 def build_role_runtime(config, *, profile, catalog, session, workspace, tools,
-                       provider_resolver, owned, page_characters, work_products=None, model_alias=None, artifacts=None):
+                       provider_resolver, owned, page_characters, work_products=None, model_alias=None, artifacts=None, network_options=None):
     if model_alias is not None:
         profile = replace(profile, model_profile=model_alias, model_roles={**profile.model_roles, "executor": model_alias})
     if artifacts is not None:
@@ -23,5 +23,6 @@ def build_role_runtime(config, *, profile, catalog, session, workspace, tools,
             artifact_bindings=profile.artifact_bindings,
             artifact_reader=artifacts.read_text if artifacts is not None else None,
             artifact_store=artifacts,
+            **({"network_options": network_options} if network_options is not None else {}),
             component_settings=profile.component_settings, model_roles=profile.resolved_model_roles(profile.model_profile)))
     return result.config, result.context_pipeline, inventory

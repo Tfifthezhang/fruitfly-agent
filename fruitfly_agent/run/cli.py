@@ -45,19 +45,25 @@ def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted,
         raise ValueError('FRUITFLY_MAX_MODEL_CALLS is unsupported; use stage times')
     usage_path=environment.get('FRUITFLY_MODEL_USAGE_PATH')
     access_path = environment.get('FRUITFLY_MODEL_ACCESS_FILE')
-    registry: Any
-    if access_path:
-        from fruitfly_agent.providers.gateway.access import access_registry
-        base_registry = access_registry(Path(access_path))
-        registry = ObservedProviderRegistry(base_registry, ModelUsage(receipt=usage_path)) if usage_path else base_registry
-    else:
-        registry = ObservedProviderRegistry(default_registry(), ModelUsage(receipt=usage_path)) if usage_path else None
     from fruitfly_agent.runtime_spec import load_harness_config
     config_source = paths.config
     try:
-        declared = load_harness_config(config_source).select(args.profile).extensions if config_source.is_file() else ()
+        selected = load_harness_config(config_source).select(args.profile) if config_source.is_file() else None
     except (ValueError, OSError) as exc:
         raise ValueError(str(config_source) + ': ' + str(exc)) from exc
+    declared = selected.extensions if selected is not None else ()
+    registry: Any
+    if access_path:
+        from fruitfly_agent.providers.gateway.access import access_registry
+        from fruitfly_agent.run.runtime.network import runtime_routes, select_model_route
+        options = None
+        if selected is not None:
+            default_route, routes, _ = runtime_routes(config_source, selected)
+            options = lambda spec: select_model_route(spec, default_route, routes).client_options(environment)
+        base_registry = access_registry(Path(access_path), network_options=options)
+        registry = ObservedProviderRegistry(base_registry, ModelUsage(receipt=usage_path)) if usage_path else base_registry
+    else:
+        registry = ObservedProviderRegistry(default_registry(), ModelUsage(receipt=usage_path), route_builtin=True) if usage_path else None
     extensions = load_extensions((*declared, *(getattr(args, 'extension', []) or [])), workspace=cwd)
     factory = RunApplicationFactory(
         cwd=cwd, environment=environment, config_path=config_override,

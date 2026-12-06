@@ -89,10 +89,20 @@ class ObservedProvider:
 
 
 class ObservedProviderRegistry(ProviderRegistry):
-    def __init__(self,registry,usage):
+    def __init__(self,registry,usage, *, route_builtin=False):
         super().__init__(credential_store=registry.credential_store,
                          binding_directory=registry.binding_directory)
         self.registry,self.usage=registry,usage
+        self.route_builtin = route_builtin
+
+    def bind_network(self, options):
+        if not self.route_builtin:
+            return self
+        from fruitfly_agent.providers.registry import default_registry
+        registry = default_registry(network_options=options)
+        registry.credential_store = self.credential_store
+        registry.binding_directory = self.binding_directory
+        return ObservedProviderRegistry(registry, self.usage)
 
     def register(self,sdk,protocol,factory,*,default=False):
         self.registry.register(sdk,protocol,factory,default=default)

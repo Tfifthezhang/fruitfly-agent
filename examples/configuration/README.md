@@ -260,3 +260,9 @@ See [account authorization](../../fruitfly_agent/providers/auth/README.md#author
 for headless login and selected-account SSH deployment. External Eval containers
 still require the host relay integration described in the Eval guide; copying an
 account to the server alone does not enable container inference.
+
+[web-media.example.yaml](web-media.example.yaml) is a partial H component for
+DeepSeek text fetch with direct media acquisition. It needs
+the named secret variable and makes network requests only when executed. Reference
+it through the existing component `file` position; do not replace a complete
+system configuration with this partial component.

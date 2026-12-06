@@ -13,6 +13,56 @@ from tests.support.configuration import MockConfiguration, AlgorithmConfiguratio
 
 
 class TerminalConfigurationFrontendTest(unittest.TestCase):
+    def test_network_editor_switches_a_service_without_nested_menus(self):
+        from fruitfly_agent.interactive.contracts.configuration import ConfigurationActionResult
+        from fruitfly_agent.interactive.contracts.network import NetworkService
+        from fruitfly_agent.interactive.terminal.features.configuration.network import edit_network
+
+        calls = []
+        frontend = self.frontend(MockConfiguration(model='offline'), 'space', 'back')
+        def stage(document):
+            calls.append(document)
+            return ConfigurationActionResult('staged', changed=True)
+
+        document = {'default': {'mode': 'direct'},
+                    'proxies': {'local': {'url': 'http://127.0.0.1:7897'}}}
+        edit_network(frontend._model_form(), lambda: document, stage,
+                     lambda: (NetworkService('Coding', 'Subscription', 'connections', ('coding', 'account')),))
+        self.assertEqual(calls[0]['routes']['connections'], {
+            'coding': {'mode': 'proxy', 'proxy': 'local'}, 'account': {'mode': 'proxy', 'proxy': 'local'}})
+        output = self.output.getvalue()
+        self.assertIn('Direct ignores terminal proxy variables', output)
+        self.assertIn('Coding', output)
+        self.assertNotIn('Service group', output)
+        self.assertNotIn('Default connection', output)
+
+    def test_network_editor_converts_environment_proxy_to_explicit_direct(self):
+        from fruitfly_agent.interactive.contracts.configuration import ConfigurationActionResult
+        from fruitfly_agent.interactive.contracts.network import NetworkService
+        from fruitfly_agent.interactive.terminal.features.configuration.network import edit_network
+
+        calls = []
+        frontend = self.frontend(MockConfiguration(model='offline'), 'space', 'back')
+        def stage(document):
+            calls.append(document)
+            return ConfigurationActionResult('staged', changed=True)
+        edit_network(frontend._model_form(), lambda: {'default': {'mode': 'environment'}}, stage,
+                     lambda: (NetworkService('Coding', 'Subscription', 'connections', ('coding',)),))
+        self.assertEqual(calls[0]['routes']['connections']['coding'], {'mode': 'direct'})
+        self.assertIn('Terminal environment', self.output.getvalue())
+
+    def test_network_editor_requires_address_before_selecting_proxy(self):
+        from unittest.mock import Mock
+        from fruitfly_agent.interactive.contracts.network import NetworkService
+        from fruitfly_agent.interactive.terminal.features.configuration.network import edit_network
+
+        stage = Mock()
+        frontend = self.frontend(MockConfiguration(model='offline'), 'space', 'back')
+        edit_network(frontend._model_form(), lambda: {}, stage,
+                     lambda: (NetworkService('Search', 'Services', 'services', ('search',)),))
+        stage.assert_not_called()
+        self.assertIn('Set Proxy address', self.output.getvalue())
+
     def test_browsing_algorithm_help_does_not_stage_configuration(self):
         controller = AlgorithmConfiguration()
         frontend = self.frontend(controller, '@Compaction', '@Reduction', 'down', 'down',

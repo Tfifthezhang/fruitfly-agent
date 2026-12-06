@@ -1,6 +1,7 @@
 """Attach renewable account auth to a protocol adapter without replacing its loop."""
 from __future__ import annotations
 import asyncio
+from functools import partial
 from typing import Any, AsyncIterator, Mapping
 from uuid import uuid4
 from fruitfly_agent.core.context.budget import forward_context_capabilities
@@ -13,7 +14,8 @@ from pathlib import Path
 
 def model_authorization(spec: ModelSpec, environment: Mapping[str, str], *,
                         credential_store: CredentialStore | None = None,
-                        binding_directory: Path | None = None) -> ModelAuthorization:
+                        binding_directory: Path | None = None,
+                        network_options: dict[str, Any] | None = None) -> ModelAuthorization:
     """Resolve host authorization without constructing a model client."""
     from .contracts import ConnectionProfile
     from .registry import builtin_connections
@@ -27,8 +29,10 @@ def model_authorization(spec: ModelSpec, environment: Mapping[str, str], *,
     if connection.credential_env:
         return EnvironmentAuthorization(connection.integration, connection.credential_env,
             environment, binding_directory=binding_directory)
-    return AuthSession(credential_store or configured_store(), connection.account,
-        definition.id, definition.refresh)
+    refresh = definition.refresh
+    if refresh is not None and definition.accepts_network_options:
+        refresh = partial(refresh, network_options=network_options)
+    return AuthSession(credential_store or configured_store(), connection.account, definition.id, refresh)
 
 class ConnectedProvider:
     def __init__(self, provider: Any, auth: ModelAuthorization, *, output_enforced: bool, output_reserve: int):

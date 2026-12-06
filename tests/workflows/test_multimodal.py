@@ -320,3 +320,60 @@ class MultimodalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result, 'checked')
                 tool = next(m for m in provider.calls[-1]['messages'] if m.role == 'toolResult')
                 self.assertEqual(tool.content[0].media_type, mime)
+
+    async def test_web_media_download_read_save_and_recover_with_tool_disabled(self):
+        import json
+        import httpx
+        from fruitfly_agent.lab.tools.web.client import WebClient
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_models(root)
+            provider = FauxProvider()
+            factory = RunApplicationFactory(cwd=root, user_root=root / '.fruitfly-user', environment={},
+                provider_registry=Mock(create=Mock(return_value=provider)))
+            factory.configuration.set_mechanism('web-fetch-tool', enabled=True)
+            factory.configuration.save()
+            factory.reload_configuration()
+            clients, requests = [], []
+            async def public(url):
+                pass
+            def respond(request):
+                requests.append(request)
+                if request.url.path == '/page':
+                    return httpx.Response(200, headers={'Content-Type': 'text/html'}, text='<img src="/image.png" alt="Source image">')
+                return httpx.Response(200, content=png_bytes())
+            def client(config, *, network_options):
+                value = WebClient(config, transport=httpx.MockTransport(respond), check_url=public)
+                clients.append(value)
+                return value
+            app = AgentApplication(factory)
+            self.addAsyncCleanup(app.close)
+            with patch('fruitfly_agent.lab.tools.web.registration.WebClient', side_effect=client):
+                await app.start()
+                path = Path(app.status.session_path)
+                provider.respond_tool_call('web_fetch', {'action': 'extract_media', 'url': 'https://example.com/page'})
+                provider.respond_tool_call('web_fetch', {'action': 'download_image', 'url': 'https://example.com/image.png'})
+                provider.respond_text('downloaded')
+                result = await app.submit('Find a source image')
+                self.assertFalse(result.is_error)
+                media = next(json.loads(m.text) for m in reversed(result.messages)
+                    if m.role == 'toolResult' and '"resource_id"' in m.text)
+                provider.respond_tool_call('read', {'path': media['read_path']})
+                provider.respond_tool_call('write', {'path': 'saved.png', 'resource_id': media['resource_id']})
+                provider.respond_text('viewed and saved')
+                result = await app.submit('Inspect and save')
+                self.assertFalse(result.is_error)
+                self.assertEqual(png_bytes(), (root / 'saved.png').read_bytes())
+                await app.close()
+                self.assertTrue(all(c._http.is_closed for c in clients))
+                factory.configuration.set_mechanism('web-fetch-tool', enabled=False)
+                factory.configuration.save()
+                factory.reload_configuration()
+                await app.start(resume=True, session_path=path)
+                provider.respond_tool_call('read', {'path': media['read_path']})
+                provider.respond_text('recovered')
+                result = await app.submit('Read the retained image')
+                self.assertFalse(result.is_error)
+                self.assertFalse(any(m.is_error for m in result.messages if m.role == 'toolResult'))
+                self.assertEqual(2, len(requests), 'Recovery and resource viewing do not replay HTTP')
+                await app.close()

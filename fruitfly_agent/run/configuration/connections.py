@@ -25,6 +25,7 @@ class ModelConnectionDraft:
     capture: Callable
     validate: Callable
     select_store: Callable
+    staged_secrets: Callable[[], dict[str, str]] = lambda: {}
 
 
 class RunModelConnections:
@@ -33,6 +34,20 @@ class RunModelConnections:
         self.pending: dict[Path, dict[str, dict[str, Any]]] = {}
         self.updates: dict[Path, dict[str, dict[str, Any]]] = {}
         self._attempts: dict[str, Any] = {}
+
+    def network_options(self, integration: str, account: str) -> dict:
+        from fruitfly_agent.network.policy import parse_policy
+        from .network import network_document
+
+        profile = self.draft.current_profile()
+        default, routes, _ = parse_policy(yaml.safe_dump(network_document(self.draft.config_path, profile)).encode())
+        bindings = self.definitions(*profile.model_sources(self.draft.config_path))
+        identity = self.service.profile(integration, account).to_dict()
+        names = [name for name, value in bindings.items() if value == identity]
+        selected = {routes.get(name, routes.get(integration, default)) for name in names}
+        if len(selected) > 1:
+            raise ValueError('This account has several connection routes. Use one route for account operations.')
+        return next(iter(selected), routes.get(integration, default)).client_options({**self.draft.environment, **self.draft.staged_secrets()})
 
     def options(self) -> tuple[ConnectionOption, ...]:
         return tuple(ConnectionOption(d.id, d.label, d.method.kind, d.method.label, d.method.url)
@@ -69,16 +84,17 @@ class RunModelConnections:
 
     def begin_login(self, integration: str, account: str = '') -> Any:
         from uuid import uuid4
+        network_options = self.network_options(integration, account)
         attempt, url, record = self.service.begin_login(integration, account)
         identity = uuid4().hex
-        self._attempts[identity] = (attempt, record)
+        self._attempts[identity] = (attempt, record, network_options)
         return attempt, url, identity
 
     def complete_login(self, attempt: Any, identity: str) -> str:
-        selected, record = self._attempts.pop(identity)
+        selected, record, network_options = self._attempts.pop(identity)
         if selected is not attempt:
             raise ValueError('Authorization attempt mismatch')
-        return self.service.complete_login(attempt, record)
+        return self.service.complete_login(attempt, record, network_options=network_options)
 
     def cancel_login(self, identity: str) -> None:
         value = self._attempts.pop(identity, None)
@@ -90,10 +106,12 @@ class RunModelConnections:
         return ConfigurationActionResult('Account renamed; model configuration unchanged.')
 
     def logout(self, account: str) -> bool:
-        return self.service.logout(account)
+        record = next((row for row in self.service.accounts() if row['account'] == account), None)
+        options = self.network_options(record['integration'], account) if record else None
+        return self.service.logout(account, network_options=options)
 
     def refresh(self, integration: str, account: str) -> None:
-        self.service.refresh(integration, account, force=True)
+        self.service.refresh(integration, account, force=True, network_options=self.network_options(integration, account))
 
     def catalog_status(self, integration: str, account: str) -> str:
         snapshot = self.service.snapshot(integration, account)
@@ -128,7 +146,8 @@ class RunModelConnections:
         self._remember(integration, account, model, favorite=True)
 
     def models(self, integration: str, account: str, query: str = '') -> tuple[ModelChoice, ...]:
-        snapshot = self.service.snapshot(integration, account, refresh_stale=True)
+        snapshot = self.service.snapshot(integration, account, refresh_stale=True,
+            network_options=self.network_options(integration, account))
         if snapshot is None:
             return ()
         preferences = self._preferences().get(self.service.scope(integration, account).key(), {})

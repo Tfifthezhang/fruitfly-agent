@@ -29,6 +29,10 @@ def web_result(operation, result):
     if operation == 'search':
         count = len(details.get('results', ()))
         return ToolPresentation(operation, summary=f'{count} results', items=count)
+    if details.get('action') == 'extract_media':
+        return ToolPresentation(operation, summary=f"{details['returned_count']} media candidates", items=details['returned_count'])
+    if details.get('action') == 'download_image':
+        return ToolPresentation(operation, summary=f"{details['mime']} · {details['width']}×{details['height']} · {details['size_bytes']} bytes")
     start, end = details.get('start_line'), details.get('end_line')
     return ToolPresentation(operation, summary=f'Lines {start}–{end} of {details.get("total_lines")}'
         + (' · truncated' if details.get('truncated') else ''))

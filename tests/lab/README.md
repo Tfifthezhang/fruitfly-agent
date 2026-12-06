@@ -93,3 +93,8 @@ model, permission and limit fields remain rejected.
 `test_context_budget` proves authorized shared-threshold candidates change actual
 isolated execution while preserving source configuration and the protected
 ceiling. `test_long_context` covers early archiving with a 1M model window.
+
+`test_web_media` owns static media acquisition and original-byte handoff;
+`test_image_metadata` owns malformed image metadata; `test_media_resources` owns
+scoped media references. `test_parameter_candidates` proves the media selection
+limit changes isolated execution and identity while source configuration stays fixed.

@@ -73,7 +73,7 @@ class McpApplicationTests(unittest.IsolatedAsyncioTestCase):
         panel = CommandRouter().execute(InteractiveCommand('lab'), app).text
         self.assertIn('Tool services', panel)
         self.assertIn('stdio', panel)
-        self.assertEqual(('SERVICE_KEY',), self.starts[0].environment_names)
+        self.assertEqual(('SERVICE_KEY',), tuple(name for name in self.starts[0].environment_names if 'proxy' not in name.lower()))
         for _ in range(2):
             self.provider.respond_tool_call(tool_name('fixture', 'echo'), {'value': None})
             self.provider.respond_text('done')

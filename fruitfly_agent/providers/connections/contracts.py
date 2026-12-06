@@ -46,7 +46,7 @@ class ConnectionDefinition:
     endpoint: str
     method: AuthMethod
     parse_models: Callable[[Any], list[dict[str, Any]]]
-    refresh: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    refresh: Callable[..., dict[str, Any]] | None = None
     request_policy: Any = None
     output_enforced: bool = True
     models_path: str = '/models'
@@ -54,3 +54,4 @@ class ConnectionDefinition:
     authorization_url: Any = None
     complete_login: Any = None
     revoke: Any = None
+    accepts_network_options: bool = False

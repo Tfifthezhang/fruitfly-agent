@@ -499,6 +499,107 @@ class RunConfigurationController:
             "save, then apply or start a session"
         )
 
+    def network_document(self) -> dict:
+        from .network import network_document
+        return network_document(self._path, self.profile())
+
+    def network_targets(self) -> dict[str, tuple[str, ...]]:
+        from fruitfly_agent.providers.connections.registry import builtin_connections
+        connections = {item.id for item in builtin_connections().definitions()}
+        for profile in self._draft.profiles.values():
+            connections.update(spec.connection_id for spec in self._models(profile).values()
+                               if spec.connection_id is not None)
+        services: set[str] = set()
+        workspace = self.model_setup.workspace if self.model_setup is not None else self._path.parent
+        for definition in self._catalog.definitions():
+            discover = definition.network_services
+            if discover is None:
+                continue
+            for profile in self._draft.profiles.values():
+                identifier = definition.descriptor.mechanism_id
+                values = next((item.parameters for item in profile.mechanisms
+                               if item.mechanism_id == identifier), {})
+                services.update(discover(definition.descriptor.normalize_parameters(values), workspace))
+        return {'connections': tuple(sorted(connections)), 'services': tuple(sorted(services))}
+
+    def network_rows(self):
+        from .network import service_rows
+        from fruitfly_agent.providers.connections.registry import builtin_connections
+
+        connections = {item.id: item.label for item in builtin_connections().definitions()}
+        models = [spec for profile in self._draft.profiles.values() for spec in self._models(profile).values()]
+        labels = {}
+        workspace = self.model_setup.workspace if self.model_setup is not None else self._path.parent
+        for definition in self._catalog.definitions():
+            if definition.network_services is None:
+                continue
+            for profile in self._draft.profiles.values():
+                values = next((item.parameters for item in profile.mechanisms
+                               if item.mechanism_id == definition.descriptor.mechanism_id), {})
+                for key in definition.network_services(definition.descriptor.normalize_parameters(values), workspace):
+                    label = definition.descriptor.label
+                    labels[key] = label + (' · ' + key.split('.', 1)[1] if '.' in key else '')
+        return service_rows(models, connections, labels)
+
+    def check_network(self, connection: str) -> ConfigurationActionResult:
+        import yaml
+        from fruitfly_agent.network.diagnostics import check_http
+        from fruitfly_agent.network.policy import parse_policy
+        from fruitfly_agent.providers.services import service_definition
+
+        profile = self.profile()
+        default, routes, _ = parse_policy(yaml.safe_dump(self.network_document()).encode())
+        specs = [spec for spec in self._models(profile).values() if spec.connection_id == connection]
+        if specs:
+            spec = specs[0]
+            endpoint = spec.provider.base_url or service_definition(spec.service, spec.provider.protocol).base_url
+            fallback = (spec.access or {}).get('integration', '')
+        else:
+            from fruitfly_agent.providers.connections.registry import builtin_connections
+            endpoint = builtin_connections().get(connection).endpoint
+            fallback = connection
+        if not endpoint:
+            raise ValueError('Connection has no explicit diagnostic endpoint')
+        route = routes.get(connection, routes.get(fallback, default))
+        environment = None if self.model_setup is None else {
+            **self.model_setup.environment, **self.model_setup.credentials.values}
+        result = check_http(route, endpoint, environment)
+        return ConfigurationActionResult(f'{connection} · {result.mode} · {result.result} · {result.seconds:.2f}s')
+
+    def stage_network(self, document: dict, secrets: Mapping[str, str] | None = None) -> ConfigurationActionResult:
+        import yaml
+        from fruitfly_agent.network.policy import parse_policy
+        from .network import network_path
+
+        self._assert_editable()
+        content = yaml.safe_dump(document, sort_keys=False).encode('utf-8')
+        parse_policy(content)
+        profile = self.profile()
+        reference = profile.network_file or 'network.yaml'
+        target = network_path(self._path, reference)
+        if not target.is_relative_to(self._path.resolve().parent) or target == self._path.resolve():
+            raise ValueError('Network policy must be a separate file inside the configuration directory')
+        if target == self._path.with_name('secrets.env').resolve():
+            raise ValueError('Network policy cannot overwrite the secret file')
+        if any(target in item.model_sources(self._path) for item in self._draft.profiles.values()):
+            raise ValueError('Network policy cannot overwrite a model catalog')
+        if profile.network_file is None and target.exists():
+            raise ValueError('Reference the existing network.yaml before editing')
+        if secrets:
+            if self.model_setup is None:
+                raise ValueError('Secret staging is unavailable in this configuration')
+            variables = {proxy[field] for proxy in document.get('proxies', {}).values()
+                         for field in ('username_env', 'password_env') if field in proxy}
+            if secrets.keys() - variables:
+                raise ValueError('Each staged proxy credential must have a policy reference')
+            for name, value in secrets.items():
+                self.model_setup.credentials.check(name, value)
+            self.model_setup.credentials.values.update({name: value for name, value in secrets.items() if value})
+        profiles = {key: replace(item, network_file=reference, network_content=content)
+                    for key, item in self._draft.profiles.items()}
+        self._draft = replace(self._draft, profiles=profiles)
+        return _changed('Network settings staged')
+
     def _validated_config(self) -> HarnessConfig:
         self._assert_editable()
         from fruitfly_agent.run.storage.prompts import resolve_base_prompt
@@ -534,6 +635,11 @@ class RunConfigurationController:
         candidate, components = prepare_component_files(self._path, candidate, self._catalog, self._artifact_store.read_text)
         payloads = {**payloads, **{path: data.decode('utf-8') for path, data in components.items()}}
         profile = candidate.select()
+        from .network import network_payload
+        network = network_payload(self._path, profile)
+        if network.keys() & payloads.keys():
+            raise ValueError('Network policy conflicts with another configuration document')
+        payloads = {**payloads, **network}
         models = deepcopy(self._models(profile))
         files = FileTransaction.capture((*payloads, self._path, *profile.model_sources(self._path),
             *(Path(source.path) for source in profile.source_files if not source.path.startswith('package:'))))
@@ -545,7 +651,7 @@ class RunConfigurationController:
                 if source.path.startswith('package:'):
                     source.check()
             if (self._draft != draft or self._selected != selected or
-                    setup is not None and (setup.payloads() != {path: text for path, text in payloads.items() if path not in components} or setup.credentials.values != secrets)):
+                    setup is not None and (setup.payloads() != {path: text for path, text in payloads.items() if path not in components and path not in network} or setup.credentials.values != secrets)):
                 raise ValueError('configuration draft changed while preparing; retry application')
             with files.writing((*payloads, self._path)):
                 for path, text in payloads.items():
@@ -563,6 +669,9 @@ class RunConfigurationController:
 
     def save(self) -> ConfigurationActionResult:
         candidate = self._validated_config()
+        if candidate.select().network_content is not None:
+            self.prepare_application({}).commit(lambda: None)
+            return ConfigurationActionResult('Network settings saved', saved=True)
         if self.model_setup is not None and self.model_setup.changed:
             self.model_setup.persist(lambda: save_harness_config(self._path, candidate, catalog=self._catalog,
                 artifact_reader=self._artifact_store.read_text))
@@ -587,7 +696,11 @@ class RunConfigurationController:
             paths = {Path(source.path) for source in profile.source_files if not source.path.startswith('package:')}
             for path in (*paths, *payloads, self._path):
                 sources[str(path)] = DocumentSource(str(path), hashlib.sha256(path.read_bytes()).hexdigest())
-            profiles[key] = replace(profile, source_files=tuple(sources.values()))
+            if profile.network_file is not None:
+                from .network import network_path
+                path = network_path(self._path, profile.network_file)
+                sources[str(path)] = DocumentSource(str(path), hashlib.sha256(path.read_bytes()).hexdigest())
+            profiles[key] = replace(profile, network_content=None, source_files=tuple(sources.values()))
         candidate = replace(candidate, profiles=profiles)
         self._draft = candidate
         self._original = candidate

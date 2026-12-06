@@ -142,7 +142,20 @@ def build_prepared_runtime(
         session.append("meta", {"kind": "authorization", **data})
     process_environment = policy.prepare_environment(environment)
     main_spec.require(streaming=True)
-    registry = provider_registry or default_registry()
+    from .network import runtime_routes, select_model_route
+    from fruitfly_agent.network.tunnel import socket_factory
+    default_route, connection_routes, service_routes = runtime_routes(config_path, profile)
+
+    def model_route(spec: ModelSpec):
+        return select_model_route(spec, default_route, connection_routes)
+
+    from .usage import ObservedProviderRegistry
+    network_options = lambda spec: model_route(spec).client_options(environment)
+    registry = provider_registry or default_registry(network_options=network_options)
+    uses_model_routes = provider_registry is None
+    if isinstance(registry, ObservedProviderRegistry) and registry.route_builtin:
+        registry = registry.bind_network(network_options)
+        uses_model_routes = True
     resolved_model_specs: dict[str, dict[str, Any]] = {}
     providers: dict[str, Any] = {}
 
@@ -171,6 +184,8 @@ def build_prepared_runtime(
             "profile": profile_id,
             **asdict(spec),
         }
+        if spec.connection_id is None:
+            resolved_model_specs[binding_key].pop('connection_id', None)
         observation = current_observation()
         if observation.model_role:
             resolved_model_specs[binding_key]['model_role'] = observation.model_role
@@ -246,6 +261,8 @@ def build_prepared_runtime(
             task_pack_sources=task_pack_sources,
             process_environment=process_environment,
             secret_resolver=environment.get,
+            network_socket_factory=lambda service: socket_factory(service_routes.get(service, default_route)),
+            network_options=lambda service: service_routes.get(service, default_route).client_options(environment),
             tool_providers=prepared,
             component_settings=profile.component_settings,
             model_roles=model_roles,
@@ -296,10 +313,17 @@ def build_prepared_runtime(
         ('id', 'role', 'source_kind', 'content_sha256')}
         for row in sorted(configuration_inventory(profile, catalog, artifact_reader=store.read_text),
                           key=lambda row: (row['role'], row['id'])))
+    network_identity = {
+        'default': default_route.identity(),
+        'connections': {key: value.identity() for key, value in connection_routes.items()},
+        'services': {key: value.identity() for key, value in service_routes.items()},
+        'model_routes': 'managed' if uses_model_routes else 'host registry',
+    }
     manifest_payload: dict[str, Any] = {
         "schema_version": manifest_version,
         "harness": {**inventory.to_dict(), **project_source, 'configuration_sources': list(configuration_sources),
-                    'tool_contracts': list(assembled.components.get('tool-contracts', ()))},
+                    'tool_contracts': list(assembled.components.get('tool-contracts', ())),
+                    **({'network': network_identity} if profile.network_file is not None else {})},
         "profile": profile.profile_id,
         "model_profile": selected_model_profile,
         "models": {

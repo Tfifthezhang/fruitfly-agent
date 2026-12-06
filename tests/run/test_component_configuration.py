@@ -66,6 +66,24 @@ class ComponentConfigurationTests(unittest.TestCase):
         self.assertEqual(reloaded.artifact_contents[reloaded.prompt], 'Use the supplied evidence.\nKeep exact text.\n')
         self.assertEqual(self.config, yaml.safe_load(self.path.read_text()))
 
+    def test_frozen_network_policy_is_self_contained_and_hash_checked(self):
+        from fruitfly_agent.run.configuration.bundle import validate_system_bundle
+        from fruitfly_agent.run.runtime.network import runtime_routes
+
+        source = self.root / 'network.yaml'
+        source.write_text('default: {mode: environment}\n')
+        self.config['network'] = {'file': source.name}
+        self.write()
+        target = self.root / 'candidate' / 'config.yaml'
+        materialize_system(load_system_config(self.path).select(), target,
+                           model_source=self.root / 'models.yaml')
+        source.unlink()
+        selected = load_system_config(validate_system_bundle(target.parent)).select()
+        self.assertEqual('environment', runtime_routes(target, selected)[0].mode)
+        target.with_name('network.yaml').write_text('default: {mode: direct}\n')
+        with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+            validate_system_bundle(target.parent)
+
     def test_export_copies_owner_registered_state_and_verifies_artifact_contents(self):
         from fruitfly_agent.lab.catalog import configuration_resources
         self.config['profiles']['baseline']['H']['knowledge-files'] = {'inline': {

@@ -1,0 +1,11 @@
+# Partial component; network use and DeepSeek fetch API charges occur on execution.
+# Set the secret variable outside YAML, then reference this file under H.web-fetch-tool.
+id: web-fetch-tool
+role: H
+implementation: web-fetch-tool
+parameters:
+  settings:
+    backend: deepseek
+    api_key_env: DEEPSEEK_FETCH_API_KEY
+    media_backend: direct
+    max_media_items: 25

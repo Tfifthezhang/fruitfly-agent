@@ -6,15 +6,10 @@ import asyncio
 import time
 from typing import Callable, Sequence
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+import httpx
 
 from fruitfly_agent.lab.context_manager.augmentation.information.models import InformationArtifact, InformationHit, InformationQuery, InformationRef, InformationSpaceDescriptor
 from fruitfly_agent.lab.context_manager.augmentation.information.spaces import InformationSpace
-
-
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, msg, headers, newurl):
-        raise ValueError("live information redirects are disabled")
 
 
 class LiveHttpRetriever:
@@ -28,6 +23,7 @@ class LiveHttpRetriever:
         *,
         timeout: float = 5.0,
         fetch: Callable[[str, float], str] | None = None,
+        network_options: dict | None = None,
     ) -> None:
         if endpoint.count("{query}") != 1 or urlsplit(endpoint).scheme != "https":
             raise ValueError("live endpoint must be HTTPS and contain one {query} placeholder")
@@ -37,6 +33,7 @@ class LiveHttpRetriever:
         self.endpoint = endpoint
         self.timeout = timeout
         self.fetch = fetch or self._fetch
+        self.network_options = network_options if network_options is not None else {"trust_env": False}
 
     async def retrieve(self, query: InformationQuery) -> Sequence[InformationHit]:
         if query.space_ids and self.space_id not in query.space_ids:
@@ -59,23 +56,26 @@ class LiveHttpRetriever:
             ),
         )
 
-    @staticmethod
-    def _fetch(url: str, timeout: float) -> str:
-        opener = build_opener(_NoRedirect())
-        with opener.open(Request(url, headers={"Accept": "text/plain, application/json"}), timeout=timeout) as response:
-            media_type = response.headers.get_content_type()
-            if media_type not in {"text/plain", "application/json"}:
-                raise ValueError(f"live response must be text/plain or application/json, got {media_type}")
-            data = response.read(64_001)
-        if len(data) > 64_000:
-            raise ValueError("live response exceeds 64 KB")
+    def _fetch(self, url: str, timeout: float) -> str:
+        with httpx.Client(follow_redirects=False, **self.network_options) as client:
+            with client.stream("GET", url, headers={"Accept": "text/plain, application/json"}, timeout=timeout) as response:
+                response.raise_for_status()
+                media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                if media_type not in {"text/plain", "application/json"}:
+                    raise ValueError("live response must be text/plain or application/json")
+                data = bytearray()
+                for chunk in response.iter_bytes(chunk_size=64_001):
+                    if len(data) + len(chunk) > 64_000:
+                        raise ValueError("live response exceeds 64 KB")
+                    data.extend(chunk)
         return data.decode("utf-8", errors="replace")
 
 
 def create_live_http_space(
-    endpoint: str, *, timeout: float = 5.0, fetch: Callable[[str, float], str] | None = None
+    endpoint: str, *, timeout: float = 5.0, fetch: Callable[[str, float], str] | None = None,
+    network_options: dict | None = None,
 ) -> InformationSpace:
-    retriever = LiveHttpRetriever(endpoint, timeout=timeout, fetch=fetch)
+    retriever = LiveHttpRetriever(endpoint, timeout=timeout, fetch=fetch, network_options=network_options)
     return InformationSpace(
         descriptor=InformationSpaceDescriptor(
             retriever.space_id, "Live information", external=True

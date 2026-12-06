@@ -50,3 +50,5 @@ Multimodal workflows use explicit image references and preserve save/recovery, r
 `test_subagents` covers the complete public Application path: one capability switch,
 parent/child result integration, monitor rebinding after configuration replacement,
 running inspection and parent cancellation with confirmed child retirement.
+
+`test_multimodal` includes static source extraction, media download, read/save and same-Session recovery after the web-fetch tool is disabled, without replaying HTTP.

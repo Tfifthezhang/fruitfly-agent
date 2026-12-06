@@ -125,9 +125,12 @@ class RuntimePreparer:
                     raise ValueError("nothing to resume")
                 artifact_bindings = {**selection.profile.artifact_bindings, **self.data_artifact_bindings}
                 profile = selection.profile
+                from .network import runtime_routes
+                default_route, _, service_routes = runtime_routes(selection.config_path, profile)
                 prepared_tools = await prepare_tool_providers(profile, self.catalog,
                     workspace=self.cwd, environment=environment, approve_start=self.approve_start,
-                    resources=resources, artifacts=self.artifact_store)
+                    resources=resources, artifacts=self.artifact_store,
+                    network_environment=lambda service: service_routes.get(service, default_route).process_environment(dict(environment)))
                 from fruitfly_agent.lab.catalog import personal_source_loaders
                 personal = self.personal_libraries.snapshot(source_loaders=personal_source_loaders(profile, self.catalog)) if self.personal_libraries is not None and (not isolated or resume) else {}
                 content_diagnostics: list[str] = []

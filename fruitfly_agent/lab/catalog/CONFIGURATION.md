@@ -444,3 +444,19 @@ host selects physical roots, verifies source revisions and rejects conflicting
 destinations. The callback returns relative file names and bytes; it performs no
 publication, activation or model calls. These declarations add no configuration
 fields or editing grants.
+
+## Bind outbound network services
+
+Use the host-provided network capabilities on the assembly context for
+networked mechanisms. Keep the service ID stable and route settings in the
+shared network document. See [network service integration](../../network/README.md#integrate-a-network-service).
+
+## Admit media acquisition parameters
+
+The H `web-fetch-tool` owner declares complete media acquisition and transport settings in
+its existing defaults. Only `max_media_items` and the existing admitted fields
+are editable; media transport ceilings, service choice,
+action schema and resource grants remain protected. Authorized selection-limit
+candidates must change actual isolated extraction and identity without changing
+source files. Live web retains its response-snapshot experiment blocker. See
+[Web media acquisition](../tools/web/README.md#acquire-source-images).

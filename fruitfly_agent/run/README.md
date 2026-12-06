@@ -292,3 +292,11 @@ task can instead use `--system-bundle DIR`, containing `config.yaml` and its
 complete declared material. This conflicts with `--config` and resume. Frozen
 input selection is independent of `--unrestricted`, which only selects execution
 permissions. Frozen execution has no personal retained-content overlay.
+
+## Acquire and save source images
+
+Enable the existing web-fetch component, list source-page candidates,
+then download the selected image. Read its returned scoped path for visual input
+and write its granted ID to an authorized file. The original bytes are retained
+for recovery; a successful download does not establish subject correctness. See
+[Web media acquisition](../lab/tools/web/README.md#acquire-source-images).

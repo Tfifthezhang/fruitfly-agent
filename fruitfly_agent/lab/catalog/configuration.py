@@ -505,6 +505,26 @@ def materialize_system(profile, destination, *, catalog=None, artifact_reader=No
                             subscription_catalog=next(iter(model_companions or {}), None))
     data = {'default_profile': profile.profile_id,
             'profiles': {profile.profile_id: projected.to_dict(references=False)}}
+    network_resource = None
+    if profile.network_file is not None:
+        from fruitfly_agent.runtime_spec.documents import DocumentSource
+        sources = [source for source in profile.source_files if isinstance(source, DocumentSource)]
+        if not sources:
+            raise ValueError('Referenced network policy has no captured configuration source')
+        origin = (Path(sources[0].path).parent / Path(profile.network_file).expanduser()).resolve()
+        receipt = next((source for source in sources if Path(source.path) == origin), None)
+        if receipt is None:
+            raise ValueError('Network policy is missing its configuration receipt')
+        body = origin.read_bytes()
+        digest = hashlib.sha256(body).hexdigest()
+        if digest != receipt.digest:
+            raise ValueError('Network policy changed since configuration was loaded')
+        from fruitfly_agent.network.policy import parse_policy
+        parse_policy(body)
+        with (destination.parent / 'network.yaml').open('xb') as stream:
+            stream.write(body)
+        data['network'] = {'file': 'network.yaml'}
+        network_resource = {'path': 'network.yaml', 'sha256': digest}
     with destination.open('x', encoding='utf-8') as stream:
         yaml.safe_dump(data, stream, allow_unicode=True, sort_keys=False)
     snapshot = {'schema_version': 1, 'profile': profile.profile_id,
@@ -517,7 +537,7 @@ def materialize_system(profile, destination, *, catalog=None, artifact_reader=No
                         'content_sha256': hashlib.sha256(json.dumps(d.to_dict(), sort_keys=True,
                             separators=(',', ':'), allow_nan=False).encode()).hexdigest()}
                        for d in projected.component_documents]}
-    snapshot['resources'] = []
+    snapshot['resources'] = [network_resource] if network_resource else []
     for entry in resources:
         relative = Path(entry.path)
         if relative.is_absolute() or '..' in relative.parts:

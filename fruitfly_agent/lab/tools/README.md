@@ -190,3 +190,11 @@ model-facing instructions. They manage child Agent executions; Bash handles and
 Managed operation observations include a bounded command description and output
 snapshot. Completed shell output is retained even when no live chunk was emitted.
 Read-only observers do not consume Bash poll results or alter process lifecycle.
+
+## Fetch and retain source images
+
+[Web media acquisition](web/README.md#acquire-source-images) extends `web_fetch`
+with built-in static media extraction and validated image downloads.
+The shared [media resource view](media_resources.py) formats a scoped read path
+over host-injected Session grants. Read shows the image; write saves its original
+bytes. Network acquisition never writes a caller-selected file path.

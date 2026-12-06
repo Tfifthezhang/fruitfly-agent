@@ -1,0 +1,12 @@
+# Reference from the selected configuration as network: {file: network.yaml}.
+default:
+  mode: direct
+proxies:
+  local:
+    url: http://127.0.0.1:7897
+    # username_env: FRUITFLY_PROXY_USERNAME
+    # password_env: FRUITFLY_PROXY_PASSWORD
+routes:
+  services: {}
+  connections: {}
+  # Add a catalog connection name with {mode: proxy, proxy: local} to use it.

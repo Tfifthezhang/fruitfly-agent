@@ -52,3 +52,54 @@ class FetchService(Protocol):
     description: str
 
     async def fetch(self, url: str, *, signal: asyncio.Event | None = None) -> FetchResponse: ...
+
+
+@dataclass(frozen=True)
+class PageImageCandidate:
+    url: str
+    source: str
+    alt: str = ''
+    context: str = ''
+    width_hint: int | None = None
+    height_hint: int | None = None
+
+
+@dataclass(frozen=True)
+class PageAssetCandidate:
+    url: str
+    kind: str
+    label: str = ''
+
+
+@dataclass(frozen=True)
+class PageMediaResponse:
+    title: str
+    source_url: str
+    final_url: str | None
+    page_content_id: str
+    images: tuple[PageImageCandidate, ...]
+    assets: tuple[PageAssetCandidate, ...]
+    retrieved_at: float
+    cached: bool = False
+    source_truncated: bool = False
+
+
+@dataclass(frozen=True)
+class DownloadedImage:
+    data: bytes
+    mime: str
+    width: int
+    height: int
+    requested_url: str
+    final_url: str
+    source_page_url: str | None
+    retrieved_at: float
+    cached: bool = False
+
+
+class MediaFetchService(Protocol):
+    name: str
+
+    async def extract(self, url: str, *, signal: asyncio.Event | None = None) -> PageMediaResponse: ...
+    async def download(self, url: str, *, source_page_url: str | None = None,
+                       min_long_edge: int = 0, signal: asyncio.Event | None = None) -> DownloadedImage: ...

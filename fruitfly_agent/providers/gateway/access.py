@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 import asyncio
 import ssl
 
@@ -27,7 +27,7 @@ class TaskAuthorization:
         return 'task-relay-managed'
 
 
-def access_registry(path: Path) -> ProviderRegistry:
+def access_registry(path: Path, *, network_options: Callable[[ModelSpec], dict[str, Any]] | None = None) -> ProviderRegistry:
     data = read_private_json(path)
     if not isinstance(data, dict) or data.keys() != {'models'} or not isinstance(data['models'], dict):
         raise ValueError('Invalid model access descriptor')
@@ -64,9 +64,9 @@ def access_registry(path: Path) -> ProviderRegistry:
     def authorization(spec: ModelSpec) -> TaskAuthorization:
         return TaskAuthorization(selected(spec)['authorization'])
 
-    def client(spec: ModelSpec) -> httpx.AsyncClient:
+    def client(spec: ModelSpec) -> httpx.AsyncClient | None:
         if not spec.access:
-            return httpx.AsyncClient()
+            return None
         entry = selected(spec)
         route = '/responses' if spec.provider.protocol == 'responses' else '/chat/completions'
         tls = ssl.create_default_context(cafile=entry['ca']) if entry['network_url'] else None
@@ -74,4 +74,6 @@ def access_registry(path: Path) -> ProviderRegistry:
             upstream_url=spec.provider.base_url or '', route=route, grant=entry['grant'],
             conversation_header='x-opencode-session', network_url=entry['network_url'], tls=tls))
 
-    return default_registry(http_client_factory=client, authorization_factory=authorization)
+    return default_registry(http_client_factory=client, authorization_factory=authorization,
+        network_options=lambda spec: network_options(spec) if network_options is not None and spec.access is None
+        else {'trust_env': False})

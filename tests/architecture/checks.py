@@ -7,6 +7,7 @@ SOURCE_ROOTS = (ROOT / "fruitfly_agent", ROOT / "fruitfly_eval")
 DOCUMENTED_ROOTS = (*SOURCE_ROOTS, ROOT / "tests")
 
 ALLOWED_EDGES = {
+    "fruitfly_agent.network": {"fruitfly_agent.network", "fruitfly_agent.core"},
     "fruitfly_agent.rsi": {"fruitfly_agent.rsi", "fruitfly_agent.core", "fruitfly_agent.improvement"},
     "fruitfly_agent.extensions": {"fruitfly_agent.extensions", "fruitfly_agent.core", "fruitfly_agent.improvement", "fruitfly_agent.lab", "fruitfly_agent.interactive"},
     "fruitfly_agent.runtime_spec": {"fruitfly_agent.runtime_spec", "fruitfly_agent.core"},
@@ -17,20 +18,20 @@ ALLOWED_EDGES = {
     },
     "fruitfly_agent.core": {"fruitfly_agent.core"},
     "fruitfly_agent.improvement": {"fruitfly_agent.improvement", "fruitfly_agent.core"},
-    "fruitfly_agent.lab": {"fruitfly_agent.runtime_spec", "fruitfly_agent.core", "fruitfly_agent.improvement", "fruitfly_agent.lab"},
-    "fruitfly_eval": {"fruitfly_agent.runtime_spec", "fruitfly_agent.improvement", 
+    "fruitfly_agent.lab": {"fruitfly_agent.network", "fruitfly_agent.runtime_spec", "fruitfly_agent.core", "fruitfly_agent.improvement", "fruitfly_agent.lab"},
+    "fruitfly_eval": {"fruitfly_agent.network", "fruitfly_agent.runtime_spec", "fruitfly_agent.improvement", 
         "fruitfly_agent.core",
         "fruitfly_agent.lab",
         "fruitfly_eval",
         "fruitfly_agent.providers",
     },
-    "fruitfly_agent.providers": {"fruitfly_agent.core", "fruitfly_agent.providers"},
+    "fruitfly_agent.providers": {"fruitfly_agent.network", "fruitfly_agent.core", "fruitfly_agent.providers"},
     "fruitfly_agent.interactive": {
         "fruitfly_agent.core",
         "fruitfly_agent.interactive",
     },
     "fruitfly_agent": {"fruitfly_agent.core"},
-    "fruitfly_agent.run": {"fruitfly_agent.rsi", "fruitfly_agent.extensions","fruitfly_agent.runtime_spec", "fruitfly_agent.improvement", 
+    "fruitfly_agent.run": {"fruitfly_agent.network", "fruitfly_agent.rsi", "fruitfly_agent.extensions","fruitfly_agent.runtime_spec", "fruitfly_agent.improvement", 
         "fruitfly_agent.run",
         "fruitfly_agent.core",
         "fruitfly_agent.lab",

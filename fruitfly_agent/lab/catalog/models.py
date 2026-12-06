@@ -80,6 +80,7 @@ class MechanismDefinition:
     execution_fields: frozenset[str] = frozenset()
     component_validator: Callable | None = None
     tool_provider: Callable | None = None
+    network_services: Callable | None = None
     configuration_role: str = 'H'
     configuration_surfaces: tuple = ()
     model_role_parameters: Mapping[str, ModelRoleRequirement] = field(default_factory=dict)
@@ -283,6 +284,7 @@ def define_mechanism(
     validate_parameters=None,
     component_specs=None,
     configuration_snapshot=None,
+    network_services=None,
     execution_description=None,
     model_role_parameters=None,
     default_resource=None,
@@ -312,7 +314,7 @@ def define_mechanism(
         artifact_slots=artifact_slots, provides=provides,
         requires_capabilities=requires_capabilities, validate_parameters=validate_parameters,
         component_specs=component_specs,
-        configuration_snapshot=configuration_snapshot,
+        configuration_snapshot=configuration_snapshot, network_services=network_services,
         execution_description=execution_description,
         selection_group=selection_group, selection_group_label=selection_group_label,
         selection_group_allow_disabled=selection_group_allow_disabled,

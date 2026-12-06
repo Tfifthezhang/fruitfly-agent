@@ -174,6 +174,30 @@ def _review(form: FormIO, text: str):
 
 
 @cancellable_form
+def add_model_on_connection(form: FormIO, connections, stage) -> None:
+    _, connection = form.choose_value(title='Add model on API connection',
+        subtitle='The model uses the connection endpoint and credentials.', values=connections, current=None)
+    if connection is CANCELLED:
+        return
+    values = []
+    for label in ('Model alias', 'API model ID', 'Context window', 'Maximum output tokens'):
+        value = read_field_line(form.line_editor, label)
+        if not value or value == '/cancel':
+            return
+        values.append(value.strip())
+    try:
+        context, output = int(values[2]), int(values[3])
+    except ValueError:
+        form.apply(lambda: ConfigurationActionResult('Context and output limits must be integers.'))
+        return
+    _, action = form.choose_value(title='Review model',
+        subtitle=f'{values[0]} · {values[1]} · {connection} · context {context} · output {output}',
+        values=('Cancel', 'Stage model'), current='Cancel')
+    if action == 'Stage model':
+        form.apply(stage, connection, values[0], values[1], context, output)
+
+
+@cancellable_form
 def configure_credential(form: FormIO, service: ModelSetupService, model_profile: str) -> None:
     if service.authentication_kind(model_profile) == 'account':
         from .model_connections import manage_connections

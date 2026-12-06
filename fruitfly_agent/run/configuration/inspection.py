@@ -32,10 +32,19 @@ def inspect_configuration(path, *, profile_id=None, catalog=None):
                 'alias': role_alias(role, requirement, item.parameters, roles),
                 'fallback_role': requirement.fallback_role, 'lazy': requirement.lazy})
     artifact_root = path.parent / 'artifacts' if path.parent.name == '.fruitfly' else path.parent / '.fruitfly/artifacts'
-    return {'configuration': str(path), 'profile': profile.profile_id,
+    from fruitfly_agent.network.policy import Route, parse_policy
+    from .network import network_path
+    if profile.network_file:
+        default_route, connections, services = parse_policy(network_path(path, profile.network_file).read_bytes())
+    else:
+        default_route, connections, services = Route(), {}, {}
+    return {'configuration': str(path),
+            'network': {'file': profile.network_file, 'default': default_route.identity(),
+                        'connections': {name: route.identity() for name, route in connections.items()},
+                        'services': {name: route.identity() for name, route in services.items()}}, 'profile': profile.profile_id,
             'models': {role: {'alias': alias, 'binding': bindings.get(role, alias), 'model': models[alias].model,
                 'sdk': models[alias].provider.sdk, 'protocol': models[alias].provider.protocol,
-                'service': models[alias].service,
+                'service': models[alias].service, 'connection': models[alias].connection_id,
                 'parameters': dict(models[alias].parameters), 'transport': dict(models[alias].transport)}
                 for role, alias in roles.items()},
             'model_requirements': requirements,

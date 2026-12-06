@@ -14,7 +14,7 @@ Use arrows and Enter, or numbered choices in line-based menus. Extension registr
 supply their own choices without terminal changes; unsupported YAML values fail
 validation.
 
-In **/config → Tools**, open the settings for **Search the web** or **Fetch web pages** and
+In **/config → Tools**, open the settings for **Search the web** or **Fetch web content** and
 choose **Set up…**. Select the service, optionally enter an API key variable name,
 then enter the key with hidden input. Choose **Stage settings**, then save and apply through `/config`,
 or choose **Save and return** when using `--configure`, then **Start session** from the startup panel. Enabling a tool with missing credentials also opens
@@ -33,7 +33,7 @@ Ordinary save failures restore written files and retain the draft for retry.
 Existing comments and unrelated credentials are preserved. An existing variable
 with a different value is not overwritten; reuse it or choose another variable.
 
-For manual configuration, enable **Search the web** and **Fetch web pages**, then
+For manual configuration, enable **Search the web** and **Fetch web content**, then
 start a new session.
 Search supports Brave (default), Tavily and DeepSeek. Put `BRAVE_SEARCH_API_KEY`,
 `TAVILY_API_KEY` or `DEEPSEEK_SEARCH_API_KEY` in the process environment or `.fruitfly/secrets.env`.
@@ -179,8 +179,10 @@ URLs require HTTP(S), standard ports and no embedded credentials. Private litera
 addresses and local hostnames are rejected. For direct fetch and API destinations, DNS results and each redirect are
 checked for public addresses; HTTPS downgrades are rejected. DNS preflight and
 connection resolution are separate, so this is not DNS pinning or a complete SSRF
-sandbox. Stronger guarantees need network isolation. HTTP verifies TLS and does not
-inherit proxy/certificate environment settings. Direct fetching never uses search keys.
+sandbox. Stronger guarantees need network isolation. HTTP verifies TLS. Search and fetch have independent routes in
+[Network and proxy](../../../network/README.md) and default to direct connections.
+Direct fetching never uses search keys. Destination DNS and routing beyond a proxy are
+controlled by that proxy.
 DeepSeek receives source URLs and fetches them remotely; local source URL syntax
 and literal-address checks still apply, but source DNS and redirect checks belong
 to DeepSeek. The client checks the DeepSeek API destination, not the source's DNS.
@@ -223,9 +225,12 @@ there is no package scanning. `definitions(registry)` accepts an explicit regist
 for hosts constructing their own Lab Catalog. Factories must remain offline and
 adapters borrow their HTTP client rather than creating unmanaged transports.
 
-`create_web_search_tool(service=service)` and `create_web_fetch_tool(service=service)`
-accept a service directly. The existing client/backend/api_key calls remain
-supported as construction conveniences. Both paths borrow their dependencies;
+`create_web_search_tool(service=service)` accepts a search service directly.
+`create_web_fetch_tool(service=service, media_service=media_service,
+media_resources=media_resources)` requires both services and a host media view
+with a reader and writer. Missing media dependencies fail during construction,
+before any request. The client/backend/api_key arguments remain construction
+conveniences for the text service. Both tools borrow their dependencies;
 callers close owned HTTP clients. Search accepts at most 500 characters/60 words
 and 10 results at the tool boundary; individual services enforce stricter combined
 query limits before HTTP. Existing JSON arguments and output fields are retained.
@@ -253,3 +258,67 @@ quality or model quality. Protocol references:
 [Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search).
 
 [Search defaults](../methods/web_search/defaults.yaml) and [Fetch defaults](../methods/web_fetch/defaults.yaml) own their typed defaults. The shared WebConfig fallback derives from the fetch document; each registered service mechanism resolves its own document. Grants and live-service snapshot requirements remain unchanged.
+
+## Acquire source images
+
+The existing `web_fetch` supports explicit `text` (default), `extract_media` and
+`download_image` actions. Enabling the H component provides all three operations. Text uses its selected
+backend; media uses the independently selected `media_backend` (initially `direct`)
+and the same host web-fetch route. Direct media never receives the text API key.
+
+| Setting | Default | Bounds |
+|---|---|---|
+| `media_backend` | direct | Registered media service |
+| `media_max_response_bytes` | 10000000 | 1–10000000 bytes |
+| `media_cache_entries` | 4 | 0–16 entries |
+| `max_media_items` | 25 | 1–100 items; editable under exact Improvement grants |
+
+Media clients borrow timeout, retries, redirects and cache TTL from this component,
+with separate byte ceilings and caches. Media cache body capacity is at most
+`media_cache_entries * media_max_response_bytes` in addition to text cache capacity.
+Defaults and complete tool instructions live in the existing fetch defaults YAML.
+Catalog and direct factories consume the same description; backend prose cannot
+overwrite it. The action schema, validators, capability switches and storage
+grants remain protected from description edits.
+
+`extract_media` takes a page URL and optional `max_items` within the host ceiling.
+It returns bounded normalized candidates, alt text, nearby heading context,
+dimension hints, page-body hash and discovery-only PDF/video links. It parses
+static HTML metadata, img/lazy-src/srcset, posters and links without executing JS
+or downloading candidate images. Result and parser truncation are separate.
+Metadata and source URLs are untrusted; dimensions are only hints.
+
+`download_image` takes a supported image URL, optional `source_page_url` and
+nonnegative `min_long_edge`. It validates PNG/JPEG/GIF/WebP containers and actual
+canvas dimensions (at most 40 megapixels and 32768 pixels per edge), then registers
+unchanged bytes through injected host callbacks. This is not full pixel decoding,
+EXIF orientation or subject verification. A supplied source-page association
+remains explicitly unverified. Referer sends only its origin and is omitted for
+HTTPS-to-HTTP requests. Arbitrary headers and direct save paths are not accepted.
+
+The result provides `resource_id` (`sha256:...`) for `write(resource_id=..., path=...)`
+and a scoped `read_path` for `read(path=...)`. Reading provides visual input only
+to a model supporting images. Saving retains file permissions and the selected
+local/SSH environment. Acquiring an image does not grant workspace write access.
+
+Example calls, with placeholder URLs and returned values:
+
+```text
+web_fetch(action="extract_media", url="https://example.com/product")
+web_fetch(action="download_image", url="https://example.com/product.png", min_long_edge=900)
+read(path=returned_read_path)
+write(path="assets/product.png", resource_id=returned_resource_id)
+```
+
+No browser, image search, PDF renderer, video extractor or visual reviewer is
+implied. Unsupported/cross-action/null arguments fail before network work. HTTP
+403 stays forbidden; successful HTML disguised as an image fails `not_image` and
+is evicted. Live web still blocks original-task experiments without frozen
+responses. Offline candidates use isolated clients, callbacks, caches and stores.
+
+Shared [media_resources.py](../media_resources.py) mounts session-granted media
+readers; [media_html.py](media_html.py) extracts candidates;
+[image_metadata.py](image_metadata.py) validates dimensions;
+[direct_media.py](services/direct_media.py) owns direct acquisition. The
+[component example](../../../../examples/configuration/web-media.example.yaml)
+uses the current configuration grammar.

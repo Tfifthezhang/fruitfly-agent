@@ -33,6 +33,7 @@ class RunModelSetup:
         self.writable_catalog_root = writable_catalog_root or self.workspace
         self.environment = environment
         self.entries: dict[Path, dict[str, dict]] = {}
+        self.connection_rewrites: dict[Path, dict[str, dict]] = {}
         self.credentials = credentials or CredentialDraft(self.workspace, environment)
         self.registry = registry or default_registry()
         from fruitfly_agent.providers.connections.service import ConnectionService
@@ -41,7 +42,7 @@ class RunModelSetup:
             config_path=self.config_path, workspace=self.writable_catalog_root, environment=self.environment,
             entries=self.entries, current_profile=self.current_profile, stage_profile=self.stage_profile,
             models=self.models, capture=self.capture, validate=self.registry.validate,
-            select_store=self.select_credential_store,
+            select_store=self.select_credential_store, staged_secrets=lambda: self.credentials.values,
         )
         self.connections = RunModelConnections(
             draft, connection_service or ConnectionService(store=self.registry.credential_store))
@@ -113,9 +114,15 @@ class RunModelSetup:
         pending = {name: raw for path in sources for name, raw in self.entries.get(path, {}).items()}
         for name, raw in pending.items():
             if 'connection' in raw:
-                from fruitfly_agent.providers.connections.contracts import ConnectionProfile
-                connection = ConnectionProfile.from_dict(self.connections.definitions(*sources)[raw['connection']])
-                raw = self.connections.service.registry.resolve(connection, {k: v for k, v in raw.items() if k != 'connection'})
+                reference = raw['connection']
+                binding = self.connections.definitions(*sources)[reference]
+                body = {k: v for k, v in raw.items() if k != 'connection'}
+                if 'api' in binding:
+                    raw = {**body, **binding['api'], 'connection_id': reference}
+                else:
+                    from fruitfly_agent.providers.connections.contracts import ConnectionProfile
+                    connection = ConnectionProfile.from_dict(binding)
+                    raw = {**self.connections.service.registry.resolve(connection, body), 'connection_id': reference}
             result[name] = ModelSpec.from_dict(name, raw)
         return result
 
@@ -137,6 +144,81 @@ class RunModelSetup:
             self.credentials.values[entry["api_key_env"]] = secret
         self.stage_profile(replace(profile, model_profile=name))
         return ConfigurationActionResult("Model and credential staged; save before applying settings", changed=True)
+
+    def api_connections(self) -> tuple[str, ...]:
+        path = model_catalog_path(self.current_profile(), self.config_path)
+        return tuple(sorted(name for name, value in self.connections.definitions(path).items() if 'api' in value))
+
+    def stage_connected_api_model(self, connection: str, alias: str, model: str,
+                                  context_window: int, max_output_tokens: int) -> ConfigurationActionResult:
+        import re
+
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', alias):
+            raise ValueError('Model alias must be an identifier')
+        if not 0 < max_output_tokens < context_window:
+            raise ValueError('Maximum output must be positive and below the context window')
+        profile = self.current_profile()
+        sources = profile.model_sources(self.config_path)
+        path = sources[0]
+        if not path.is_relative_to(self.writable_catalog_root):
+            raise ValueError('API catalog must be inside the editable configuration directory')
+        if alias in self.models(profile):
+            raise ValueError('Choose an unused model alias')
+        binding = self.connections.definitions(path).get(connection, {}).get('api')
+        if not binding:
+            raise ValueError('Select an API connection declared in the primary catalog')
+        entry = {'model': model, 'context_window': context_window,
+                 'max_output_tokens': max_output_tokens, 'connection': connection}
+        spec = ModelSpec.from_dict(alias, {**binding, **{key: value for key, value in entry.items() if key != 'connection'},
+                                          'connection_id': connection})
+        self.registry.validate(spec)
+        self._check_secret(spec.provider.api_key_env, '')
+        _append_models(path.read_text(encoding='utf-8'), {alias: entry})
+        self.capture(path)
+        self.entries.setdefault(path, {})[alias] = entry
+        self.stage_profile(replace(profile, model_profile=alias))
+        return ConfigurationActionResult('Model staged on the existing API connection.', changed=True)
+
+    def group_api_models(self, connection_name: str, aliases: tuple[str, ...]) -> ConfigurationActionResult:
+        import re
+        from .connections import _append_mapping
+
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', connection_name) or not aliases:
+            raise ValueError('Enter a connection identifier and at least one catalog model alias')
+        if self.changed:
+            raise ValueError('Save or discard the current model draft before grouping models')
+        profile = self.current_profile()
+        path = model_catalog_path(profile, self.config_path)
+        if not path.is_relative_to(self.writable_catalog_root):
+            raise ValueError('API catalog must be inside the editable configuration directory')
+        text = path.read_text(encoding='utf-8')
+        raw = yaml.safe_load(text)
+        specs = self.models(profile)
+        bindings = self.connections.definitions(*profile.model_sources(self.config_path))
+        api_fields = {'sdk', 'protocol', 'service', 'base_url', 'api_key_env'}
+        rewrites = {}
+        connection = bindings.get(connection_name)
+        new_connection = connection is None
+        for alias in dict.fromkeys(aliases):
+            authored = raw.get('models', {}).get(alias)
+            spec = specs.get(alias)
+            if not isinstance(authored, dict) or spec is None or spec.access or spec.connection_id:
+                raise ValueError('Grouping requires existing inline API models from the primary catalog')
+            endpoint = {key: value for key, value in spec.to_dict().items() if key in api_fields}
+            if connection is None:
+                connection = {'api': endpoint}
+            if connection != {'api': endpoint}:
+                raise ValueError('Grouped models must use the same endpoint, protocol and credential variable')
+            rewrites[alias] = {'connection': connection_name, **{k: v for k, v in authored.items() if k not in api_fields}}
+        preview = _replace_model_entries(text, rewrites)
+        if new_connection:
+            _append_mapping(preview, 'connections', {connection_name: connection})
+        self.capture(path)
+        if new_connection:
+            self.connections.pending.setdefault(path, {})[connection_name] = connection
+        self.connection_rewrites[path] = rewrites
+        self.entries[path] = dict(rewrites)
+        return ConfigurationActionResult(f'Staged {len(rewrites)} model(s) under API connection {connection_name}.', changed=True)
 
     def authentication_kind(self, model_profile: str) -> str:
         spec = self.models(self.current_profile())[model_profile]
@@ -178,6 +260,7 @@ class RunModelSetup:
 
     def reset(self) -> None:
         self.entries.clear()
+        self.connection_rewrites.clear()
         self.connections.service.clear_variable_connections()
         self.connections.pending.clear()
         self.connections.updates.clear()
@@ -194,7 +277,11 @@ class RunModelSetup:
         for path, entries in self.entries.items():
             current = path.read_bytes() if path.is_file() else None
             text = current.decode('utf-8') if current is not None else ''
-            additions = {name: entry for name, entry in entries.items() if name not in self.connections.updates.get(path, {})}
+            rewrites = self.connection_rewrites.get(path, {})
+            if rewrites:
+                text = _replace_model_entries(text, rewrites)
+            additions = {name: entry for name, entry in entries.items()
+                         if name not in self.connections.updates.get(path, {}) and name not in rewrites}
             payloads[path] = self.connections.payload(path, _append_models(text, additions) if additions else text)
         from .model_files import separate_models
         primary = model_catalog_path(self.current_profile(), self.config_path)
@@ -266,3 +353,27 @@ def _append_models(text: str, entries: dict) -> str:
     return result
 
 
+def _replace_model_entries(text: str, entries: dict) -> str:
+    """Rewrite selected model values while preserving the rest of the catalog."""
+    from .model_catalog import _content_end
+
+    root = yaml.compose(text)
+    if not isinstance(root, yaml.MappingNode):
+        raise ValueError('Model catalog must be a mapping')
+    models = next((value for key, value in root.value if key.value == 'models'), None)
+    if not isinstance(models, yaml.MappingNode) or models.flow_style:
+        raise ValueError('Expand the model catalog to block YAML before grouping')
+    patches = []
+    for key, value in models.value:
+        if key.value not in entries:
+            continue
+        colon = text.index(':', key.end_mark.index)
+        encoded = yaml.safe_dump(entries[key.value], default_flow_style=True,
+                                 sort_keys=False, width=100000).strip()
+        patches.append((colon + 1, _content_end(value), ' ' + encoded))
+    for start, end, content in sorted(patches, reverse=True):
+        text = text[:start] + content + text[end:]
+    parsed = yaml.safe_load(text)['models']
+    if any(parsed.get(alias) != model for alias, model in entries.items()):
+        raise ValueError('Cannot safely rewrite these model entries')
+    return text

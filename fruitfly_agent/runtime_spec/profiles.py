@@ -43,8 +43,14 @@ class HarnessProfile:
     component_settings: Mapping[str, Any] = field(default_factory=dict)
     extensions: tuple[str, ...] = ()
     subscription_catalog: str | None = None
+    network_file: str | None = None
+    network_content: bytes | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self.network_file is not None and (not isinstance(self.network_file, str) or not self.network_file.strip()):
+            raise ValueError('network.file must be a nonempty path')
+        if self.network_content is not None and (self.network_file is None or not isinstance(self.network_content, bytes)):
+            raise ValueError('A prepared network document requires a file reference and bytes')
         if isinstance(self.extensions, str) or any(not isinstance(v, str) or not v.strip() for v in self.extensions):
             raise ValueError('extensions must be explicit nonempty source strings')
         object.__setattr__(self, 'extensions', tuple(self.extensions))
@@ -165,7 +171,12 @@ class HarnessConfig:
             ) from exc
 
     def to_dict(self) -> dict[str, Any]:
+        network = {profile.network_file for profile in self.profiles.values()}
+        if len(network) != 1:
+            raise ValueError("Network configuration must be shared by all profiles")
+        network_file = next(iter(network))
         return {
+            **({"network": {"file": network_file}} if network_file is not None else {}),
             "default_profile": self.default_profile,
             "profiles": {
                 key: self.profiles[key].to_dict() for key in sorted(self.profiles)
@@ -181,7 +192,7 @@ def load_harness_config(path: str | Path) -> HarnessConfig:
         raise ValueError("harness config must be a mapping")
     _reject_unknown(
         raw,
-        {"default_profile", "profiles"},
+        {"default_profile", "profiles", "network"},
         "harness config",
     )
     default_profile = raw.get("default_profile")
@@ -195,7 +206,15 @@ def load_harness_config(path: str | Path) -> HarnessConfig:
         for profile_id, value in raw_profiles.items()
     }
     from dataclasses import replace
-    profiles = {key: replace(profile, source_files=tuple(reader.sources.values())) for key, profile in profiles.items()}
+    network_file = None
+    if 'network' in raw:
+        network = mapping(raw['network'], {'file'}, 'network reference')
+        network_file = network.get('file')
+        if not isinstance(network_file, str) or not network_file.strip():
+            raise ValueError('network.file must be a nonempty path')
+        reader.reference(network, target.resolve())
+    profiles = {key: replace(profile, network_file=network_file, source_files=tuple(reader.sources.values()))
+                for key, profile in profiles.items()}
     return HarnessConfig(
         default_profile=default_profile,
         profiles=profiles,

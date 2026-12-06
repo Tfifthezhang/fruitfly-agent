@@ -11,12 +11,15 @@ from fruitfly_agent.core.tool_runtime import ToolCallContext
 from fruitfly_agent.lab.catalog import AssemblyContext, LabCatalog, MechanismSelection, assemble_lab
 from fruitfly_agent.lab.tools.web import (
     FetchResponse, SearchHit, SearchResponse, WebClient, WebServiceDefinition, WebServiceRegistry,
-    create_web_fetch_tool, create_web_search_tool, default_service_registry,
+    create_web_search_tool, default_service_registry,
 )
 from fruitfly_agent.lab.tools.web.registration import definitions
 from fruitfly_agent.lab.tools.web.services.deepseek import DeepSeekFetch
 from fruitfly_agent.lab.tools.web.services.direct import DirectFetch
 from tests.support.faux_provider import FauxProvider
+
+from tests.support.media import complete_web_fetch_tool
+from tests.support.media import media_assembly_context as AssemblyContext
 
 
 class FixtureSearch:
@@ -64,7 +67,7 @@ class ServiceInjectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_fetch_uses_injected_contract_and_common_pagination(self):
         service, signal = FixtureFetch(), asyncio.Event()
         with patch("fruitfly_agent.lab.tools.methods.web_fetch.algorithm.default_service_registry", side_effect=AssertionError("vendor lookup")):
-            tool = create_web_fetch_tool(service=service)
+            tool = complete_web_fetch_tool(service=service)
         result = (await tool.execute(ToolCallContext("call", tool.name,
             {"url": "https://example.org/start", "offset": 2, "limit": 1}, None, signal=signal))).details
         self.assertEqual("L2: second", result["text"])

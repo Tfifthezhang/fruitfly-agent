@@ -93,6 +93,7 @@ class AnthropicProvider(MediaInput):
         retry_jitter: float = 0.2,
         service: str = 'generic',
         vision: bool | None = None,
+        network_options: dict[str, Any] | None = None,
         **request_options: Any,
     ) -> None:
         import anthropic  # SDK stays in this file.
@@ -109,8 +110,11 @@ class AnthropicProvider(MediaInput):
                                        stall_timeout, total_timeout, cleanup_timeout, retry_jitter)
         self.transport_parameters = {**asdict(self._policy), "retry_max": retry_max,
                                      "retry_base_delay": retry_base_delay, "transport_version": "bounded-v1"}
+        client_options: dict[str, Any] = {} if network_options is None else {
+            'http_client': anthropic.DefaultAsyncHttpxClient(
+                timeout=anthropic.Timeout(timeout, connect=connect_timeout), **network_options)}
         self._client = anthropic.AsyncAnthropic(api_key=api_key, base_url=base_url or definition.base_url, max_retries=0,
-                                           timeout=anthropic.Timeout(timeout, connect=connect_timeout))
+                                           timeout=anthropic.Timeout(timeout, connect=connect_timeout), **client_options)
         self.model = model
         self.max_tokens = max_tokens
         self.retry_max = retry_max

@@ -13,11 +13,13 @@ from fruitfly_agent.interactive.contracts.configuration import (
     ConfigurationMechanism,
     ConfigurationSnapshot,
 )
+from fruitfly_agent.interactive.contracts.network import NetworkConfiguration
 from fruitfly_agent.interactive.contracts.startup import ConfigurationEditResult
 from fruitfly_agent.interactive.terminal.io.input import LineEditor, create_line_editor, read_field_line, field_prompt, parse_field_value
 from fruitfly_agent.interactive.terminal.io.live import InputInterrupted
 from fruitfly_agent.interactive.terminal.features.configuration.model_setup import (
     configure_credential,
+    add_model_on_connection,
     run_model_setup,
 )
 from .mechanism_setup import run_mechanism_setup
@@ -244,6 +246,9 @@ class TerminalConfigurationFrontend:
                 )
                 for category, mechanisms in categories
             )
+            network = self.configuration if isinstance(self.configuration, NetworkConfiguration) else None
+            if network is not None:
+                rows.append(MenuRow('Network and proxy'))
             restore = getattr(self.configuration, "restore_defaults", None)
             if restore is not None:
                 rows.append(MenuRow("Restore default configuration", help=MenuHelp("Restore default configuration", "Stage default harness settings; keep model and credentials")))
@@ -278,6 +283,13 @@ class TerminalConfigurationFrontend:
                 category = categories[selected - 2][0]
                 if self._category_loop(category):
                     return True
+            elif selected == len(categories) + 2 and network is not None:
+                from .network import edit_network
+                try:
+                    edit_network(self._model_form(), network.network_document, network.stage_network,
+                                 network.network_rows)
+                except (OSError, ValueError) as exc:
+                    self.notice = f'Configuration error: {exc}'
             elif restore is not None:
                 self._call(restore)
 
@@ -320,6 +332,14 @@ class TerminalConfigurationFrontend:
         setup = getattr(self.configuration, "model_setup", None)
         if setup is not None:
             values = snapshot.model_profiles + ("Add model…", "Set API key…", "Connections…", "Advanced model settings…")
+            group_api = getattr(setup, "group_api_models", None)
+            list_api = getattr(setup, "api_connections", None)
+            stage_connected = getattr(setup, "stage_connected_api_model", None)
+            connections = list_api() if list_api is not None else ()
+            if connections and stage_connected is not None:
+                values += ('Add model on API connection…',)
+            if group_api is not None:
+                values += ("Group API models…",)
             labels = {name: f"{name} · {setup.credential_status(name)}" for name in snapshot.model_profiles}
             if snapshot.model_profile in snapshot.model_profiles and setup.authentication_kind(snapshot.model_profile) == 'account':
                 labels['Set API key…'] = 'Manage account…' 
@@ -329,6 +349,14 @@ class TerminalConfigurationFrontend:
             )
             if value == "Add model…":
                 run_model_setup(self._model_form(), setup)
+            elif value == "Add model on API connection…" and stage_connected is not None:
+                add_model_on_connection(self._model_form(), connections, stage_connected)
+            elif value == "Group API models…" and group_api is not None:
+                name = read_field_line(self.line_editor, 'API connection identifier')
+                if name and name != '/cancel':
+                    aliases = read_field_line(self.line_editor, 'Existing model aliases to group (comma separated)')
+                    if aliases and aliases != '/cancel':
+                        self._call(group_api, name.strip(), tuple(alias.strip() for alias in aliases.split(',') if alias.strip()))
             elif value == "Advanced model settings…":
                 from .model_connections import advanced_model_settings
                 if snapshot.model_profile is not None:

@@ -5,7 +5,10 @@
 Connections combine authentication, model discovery and protocol request policy.
 `ConnectionRegistry` owns installed definitions; it is not a Lab algorithm or an
 Improvement parameter registry. Run and Interactive consume the same definitions.
-API access remains available through the existing model specification.
+API models can also share a named connection. Configure one route for the named
+connection in [Network and proxy](../../network/README.md). Model aliases keep
+independent request parameters and limits. Account HTTP operations use the
+connection policy. Browser authorization pages use the browser network settings.
 
 ## Choose a connection
 

@@ -22,7 +22,14 @@ def definition():
         effects=MechanismEffects(uses_network=True, writes_files=True, cost_notice='Starts configured local processes; external tools may have independent effects and costs.')),
         install, implementation_id='mcp-stdio-v1', default_resource=(__package__, 'defaults.yaml'), feature_path=(TOOLS, MCP), optimization_coverage=OptimizationCoverage('protected', 'External tool transport and schemas are protected service bindings.'), tool_provider=prepare,
         implementation_path='fruitfly_agent/lab/mcp/methods/stdio/client.py', documentation_path='fruitfly_agent/lab/mcp/README.md',
-        input_parameters=('config',))
+        input_parameters=('config',), network_services=network_services)
+
+
+def network_services(parameters, workspace):
+    path = (workspace / parameters['config']).resolve()
+    if not path.is_relative_to(workspace.resolve()):
+        raise ValueError('MCP configuration must stay inside the local workspace')
+    return tuple('mcp.' + item.name for item in load_config(path, workspace)) if path.is_file() else ()
 
 
 async def prepare(parameters, context):
@@ -50,6 +57,7 @@ async def prepare(parameters, context):
             if not value:
                 raise ValueError('missing MCP secret variable: ' + variable)
             environment[destination] = value
+        environment.update(context.network_environment("mcp." + config.name))
         plan = ToolServiceStart(config.name, config.command, config.args, config.cwd,
             tuple(sorted(environment)))
         if not await context.approve_start(plan):

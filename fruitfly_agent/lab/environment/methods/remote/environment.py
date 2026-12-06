@@ -29,7 +29,7 @@ from fruitfly_agent.lab.environment.methods.remote.supervisor import PROGRAM
 
 
 class SshEnv:
-    def __init__(self, config: SshConfig, *, username: str, password: str):
+    def __init__(self, config: SshConfig, *, username: str, password: str, socket_factory=None):
         if not config.host:
             raise ValueError('SSH host is required before enabling the remote environment')
         if not username or not password:
@@ -38,6 +38,7 @@ class SshEnv:
         self.cwd = config.cwd
         self._username, self._password = username, password
         self._client = self._sftp = None
+        self._socket_factory = socket_factory
         self._closed = False
         self._channels: set = set()
         self._unretired = []
@@ -63,16 +64,19 @@ class SshEnv:
         if not logger.handlers:
             logger.addHandler(logging.NullHandler())
         client.set_log_channel(logger.name)
+        proxy_socket = None
         try:
             with environment_operation('environment.ssh.host_keys'):
                 client.load_host_keys(str(Path(self.config.known_hosts).expanduser()))
             client.set_missing_host_key_policy(paramiko.RejectPolicy())
             deadline = self.config.connect_timeout_seconds
             with environment_operation('environment.ssh.connect'):
+                if self._socket_factory is not None:
+                    proxy_socket = self._socket_factory(self.config.host, self.config.port, deadline)
                 client.connect(self.config.host, port=self.config.port, username=self._username,
                                password=self._password, allow_agent=False, look_for_keys=False,
                                timeout=deadline, banner_timeout=deadline, auth_timeout=deadline,
-                               channel_timeout=deadline)
+                               channel_timeout=deadline, **({"sock": proxy_socket} if proxy_socket is not None else {}))
             client.get_transport().set_keepalive(15)
             # Paramiko's subsystem negotiation does not honor channel read
             # timeouts. Closing the transport also bounds that handshake.
@@ -90,6 +94,8 @@ class SshEnv:
             return client, sftp
         except BaseException:
             client.close()
+            if proxy_socket is not None:
+                proxy_socket.close()
             raise
 
     async def start(self):
