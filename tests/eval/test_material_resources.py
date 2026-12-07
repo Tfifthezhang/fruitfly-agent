@@ -108,9 +108,8 @@ assert reasoning.replay() == {'reasoning': 'Plan'}
 assert {item.id for item in builtin_services()} >= {'openai', 'anthropic', 'deepseek', 'qwen'}
 templates = workspace_templates()
 assert 'default-config.yaml' in templates
-assert set(templates) == {'default-config.yaml', 'models.yaml', 'subscriptions.yaml'}
+assert set(templates) == {'default-config.yaml', 'models.yaml'}
 import yaml
-assert yaml.safe_load(templates['subscriptions.yaml']) == {'models': {}, 'connections': {}}
 assert (root / 'fruitfly_agent/lab/context_manager/reduction/methods/layered_compaction/defaults.yaml').is_file()
 assert 'layered-compaction:' in templates['default-config.yaml']
 from fruitfly_agent.lab.context_manager.reduction import LayeredCompactionConfig

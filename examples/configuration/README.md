@@ -12,7 +12,7 @@ is the navigation root; this page owns template setup rather than another schema
 Daily CLI setup uses `~/.fruitfly/`. Research setup remains project-local and
 uses explicit system inputs. For independent experiments, `fruitfly-agent-lab init` creates the default
 system/model files from installed templates, without an experiment executor. It creates
-the shared `models.yaml` and empty `subscriptions.yaml` only when absent, preserves daily files and existing
+the shared `models.yaml` only when absent, preserves daily files and existing
 regular model catalogs/secrets, and rejects other conflicting configuration files.
 Use `--source task-set --benchmark terminal-bench-4` for benchmark request/host
 and experiment templates. See [system setup](../experiments/README.md#initialize-and-prepare)
@@ -22,7 +22,6 @@ container starts during initialization.
 | Template | Workspace destination | Contents |
 |---|---|---|
 | [models.example.yaml](models.example.yaml) | `~/.fruitfly/models.yaml` | Both DeepSeek Flash protocol profiles in one file |
-| [subscriptions.example.yaml](subscriptions.example.yaml) | `~/.fruitfly/subscriptions.yaml` | Empty selected-subscription catalog; the interactive picker supplies model metadata |
 | [additional-models.example.yaml](additional-models.example.yaml) | Merge into `~/.fruitfly/models.yaml` | Explicit Qwen3.8-Flash examples in three protocols; keep existing aliases and roles |
 | [.env.example](.env.example) | `~/.fruitfly/secrets.env` | Empty model/search keys and optional SSH account/password variables |
 | [ssh.example.yaml](ssh.example.yaml) | `~/.fruitfly/config.yaml` | Minimal remote profile; addresses are placeholders, credentials stay in the secret file |
@@ -45,7 +44,7 @@ cp -n examples/configuration/.env.example ~/.fruitfly/secrets.env
 The daily and baseline files can share the same model catalog. Set the key
 variable named by the selected entry in `~/.fruitfly/secrets.env` or the process
 environment. Adjust `models.roles.executor` in each profile to select its alias.
-Paths under `models.catalog` and component `file` references are relative to
+The top-level `models.file` path and component `file` references are relative to
 the system configuration file.
 
 Registered defaults resolve through installed owner resources. Reuse `~/.fruitfly/models.yaml`, or create it from the model
@@ -251,11 +250,8 @@ inference consumes plan allowance and may incur service-configured charges.
 
 ## Share subscription aliases between profiles
 
-The picker saves selected subscription entries in `subscriptions.yaml`. Add
-`subscriptions: subscriptions.yaml` beside `models.catalog` in every daily or
-default profile that should use those aliases. Both catalogs share one alias
-namespace; select aliases through the same `models.roles` positions. The empty
-subscription template makes no network requests and contains no account tokens.
+The picker saves selected entries in the shared model catalog. Each profile
+binds its model roles to aliases from that catalog.
 See [account authorization](../../fruitfly_agent/providers/auth/README.md#authorize-a-headless-host)
 for headless login and selected-account SSH deployment. External Eval containers
 still require the host relay integration described in the Eval guide; copying an

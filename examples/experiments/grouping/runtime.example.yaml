@@ -1,9 +1,10 @@
+models:
+  file: ../../configuration/models.example.yaml
 default_profile: baseline
 profiles:
   baseline:
     models:
       # Replace with your catalog and executor alias before model execution.
-      catalog: ../../configuration/models.example.yaml
       roles:
         executor: deepseek-flash-openai
         grouping: {inherit: executor}

@@ -85,7 +85,8 @@ class ProviderRegistry:
         return factory(spec, api_key)
 
 
-def _load_model_file(path: str | Path) -> tuple[dict[str, ModelSpec], set[str]]:
+def read_model_catalog(path: str | Path) -> dict[str, Any]:
+    """Read strict authored catalog data without clients or credential access."""
     class CatalogLoader(yaml.SafeLoader):
         pass
     def unique_mapping(loader, node):
@@ -100,19 +101,29 @@ def _load_model_file(path: str | Path) -> tuple[dict[str, ModelSpec], set[str]]:
     try:
         raw = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=CatalogLoader) or {}
     except yaml.YAMLError as exc:
-        raise ValueError(f"invalid model catalog YAML: {path}") from exc
+        mark = getattr(exc, 'problem_mark', None)
+        location = f":{mark.line + 1}:{mark.column + 1}" if mark is not None else ''
+        raise ValueError(f"invalid model catalog YAML: {path}{location}") from exc
     if not isinstance(raw, dict):
         raise ValueError("model catalog must be a mapping")
     if raw.keys() - {'models', 'metadata', 'connections'}:
-        raise ValueError('model catalog accepts only models, connections and optional metadata')
+        raise ValueError(f'model catalog accepts only models, connections and optional metadata: {path}')
     if 'metadata' in raw:
         from .request_options import json_mapping
         json_mapping(raw['metadata'], 'model catalog metadata')
+    if not isinstance(raw.get('models'), dict):
+        raise ValueError(f"model catalog must contain a 'models' mapping: {path}")
+    connections = raw.get('connections', {})
+    if not isinstance(connections, dict) or any(not isinstance(value, dict) for value in connections.values()):
+        raise ValueError(f'connections must be a mapping of definitions: {path}')
+    return raw
+
+
+def _load_model_file(path: str | Path) -> tuple[dict[str, ModelSpec], set[str]]:
+    raw = read_model_catalog(path)
     from .connections.contracts import ConnectionProfile
     from .connections.registry import builtin_connections
     connections = raw.get('connections', {})
-    if not isinstance(connections, dict):
-        raise ValueError('connections must be a mapping')
     api_fields = {'sdk', 'protocol', 'service', 'base_url', 'api_key_env'}
     api_connections = {}
     connection_profiles = {}
@@ -208,7 +219,7 @@ def default_registry(*,
     return registry
 
 
-__all__ = ["ProviderRegistry", "ProviderFactory", "load_model_specs", "default_registry"]
+__all__ = ["ProviderRegistry", "ProviderFactory", "load_model_specs", "read_model_catalog", "default_registry"]
 
 
 def credential_available(spec: ModelSpec, environment: Mapping[str, str]) -> bool:

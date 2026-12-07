@@ -9,6 +9,7 @@ from typing import Any, Callable
 import yaml
 from fruitfly_agent.providers.connections.service import ConnectionService
 from fruitfly_agent.providers.specs import ModelSpec
+from fruitfly_agent.providers.registry import read_model_catalog
 from fruitfly_agent.interactive.contracts.model_connections import ConnectionOption, ConnectionAccount, ModelChoice
 from fruitfly_agent.interactive.contracts.configuration import ConfigurationActionResult
 from .resolution import model_catalog_path
@@ -56,8 +57,11 @@ class RunModelConnections:
     def definitions(self, *sources: Path) -> dict[str, dict[str, Any]]:
         values: dict[str, dict[str, Any]] = {}
         for source in dict.fromkeys(sources):
-            raw = yaml.safe_load(source.read_text()) if source.is_file() else {}
-            values.update((raw or {}).get('connections', {}))
+            raw = read_model_catalog(source) if source.is_file() else {}
+            definitions = raw.get('connections', {})
+            if values.keys() & definitions.keys():
+                raise ValueError('Duplicate connection names across catalogs')
+            values.update(definitions)
             values.update(self.pending.get(source, {}))
         return values
 
@@ -194,14 +198,9 @@ class RunModelConnections:
         profile = self.draft.current_profile()
         primary = model_catalog_path(profile, self.draft.config_path)
         sources = profile.model_sources(self.draft.config_path)
-        companion = sources[1] if len(sources) > 1 else primary.with_name('subscriptions.yaml')
-        if len(sources) == 1 and companion.exists():
-            raise ValueError('Declare the existing subscriptions catalog in models.subscriptions before editing it')
+        unified = len(sources) == 1
+        companion = primary if unified else sources[1]
         path = companion
-        if primary.is_file() and not companion.is_file():
-            from .model_files import separate_models
-            if separate_models(primary.read_text())[1] is not None:
-                path = primary
         if any(not source.is_relative_to(self.draft.workspace) for source in (primary, companion)):
             raise ValueError('Model catalog must be inside the workspace')
         connection = self.service.profile(integration, account)
@@ -245,7 +244,8 @@ class RunModelConnections:
             self.updates.setdefault(path, {})[alias] = changes
         self.draft.entries.setdefault(path, {})[alias] = entry
         self.draft.stage_profile(replace(profile, model_profile=alias,
-            subscription_catalog=profile.subscription_catalog or os.path.relpath(companion, self.draft.config_path.parent)))
+            subscription_catalog=(None if unified else profile.subscription_catalog or
+                                  os.path.relpath(companion, self.draft.config_path.parent))))
         self._remember(integration, account, model)
         return ConfigurationActionResult('Model staged; save and apply to use it.', changed=True)
 
@@ -289,6 +289,16 @@ def _append_mapping(text: str, key: str, entries: dict[str, Any]) -> str:
     original = yaml.safe_load(text)
     if node is None:
         return text + ('\n' if text and not text.endswith('\n') else '') + yaml.safe_dump({key: entries}, sort_keys=False)
+    if isinstance(node, yaml.MappingNode) and node.flow_style and not node.value:
+        key_node = next(k for k, _ in root.value if k.value == key)
+        end = text.find('\n', node.end_mark.index)
+        if end < 0:
+            end = len(text)
+        addition = textwrap.indent(yaml.safe_dump(entries, sort_keys=False),
+                                   ' ' * (key_node.start_mark.column + 2))
+        # Expand an empty mapping while keeping its inline comment on the header.
+        return (text[:node.start_mark.index].rstrip(' ') + text[node.end_mark.index:end]
+                + '\n' + addition + text[end + 1:])
     if not isinstance(node, yaml.MappingNode) or node.flow_style:
         raise ValueError('Expand connection mappings to block YAML before editing')
     existing = original[key]

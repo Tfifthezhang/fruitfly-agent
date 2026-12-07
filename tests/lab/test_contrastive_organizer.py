@@ -41,7 +41,7 @@ class ContrastiveOrganizerTests(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             cfg_path = root / 'runtime.yaml'
             cfg_path.write_text(
-                'default_profile: p\nprofiles:\n  p:\n    models:\n      catalog: m.yaml\n      roles:\n        executor: fake\n'
+                'models: {file: m.yaml}\ndefault_profile: p\nprofiles:\n  p:\n    models:\n      roles:\n        executor: fake\n'
                 '    I:\n      improvement-organizer:\n        inline:\n          id: improvement-organizer\n'
                 '          role: I\n          implementation: improvement-organizer\n'
                 '          parameters:\n            settings:\n              method: contrastive\n',

@@ -41,24 +41,35 @@ class TerminalStartupFrontend:
 
     def run(self, snapshot: StartupSnapshot, *, notice: str = '') -> StartupAction:
         selected = 0 if snapshot.ready else 1
+        rows = (
+            MenuRow('Start session', ('Save staged settings before starting' if snapshot.save_before_start else '')
+                    if snapshot.ready else 'Complete configuration first',
+                    state='' if snapshot.ready else 'unavailable'),
+            MenuRow('Configure'), MenuRow('Exit'),
+            MenuRow('Projects', snapshot.working_directory),
+        )
+        actions: tuple[StartupAction, ...] = ('start', 'configure', 'exit', 'directory')
+        if snapshot.saved_model:
+            rows += (MenuRow('Start with saved configuration', snapshot.saved_model),)
+            actions += ('start_saved',)
+        if snapshot.reload_available:
+            rows += (MenuRow('Reload configuration'),)
+            actions += ('reload',)
         while True:
             self.renderer.render(title='FruitFlyAgent',
                 subtitle=f'Model: {snapshot.model}\nEnvironment: {snapshot.environment}\n'
                     f'Session: {snapshot.session}\n' +
                     (f'Configuration: {snapshot.configuration_path}\n' if snapshot.configuration_path else '') + 'Status: ' +
                     ('Configuration complete · Connection not checked' if snapshot.ready else 'Configuration needs attention'),
-                rows=(MenuRow('Start session', '' if snapshot.ready else 'Complete configuration first',
-                              state='' if snapshot.ready else 'unavailable'),
-                      MenuRow('Configure'), MenuRow('Exit'),
-                      MenuRow('Working directory', snapshot.working_directory)),
-                selected=selected, notice=notice or '\n'.join(snapshot.warnings),
+                rows=rows,
+                selected=selected, notice='\n'.join(part for part in (notice, *snapshot.warnings) if part),
                 instructions='↑↓ move · Enter select · q exit' if not self.renderer.numbered else
                     'Enter an option number; blank selects highlighted; q exits')
             try:
                 event = self.menu_input.read_event()
             except (KeyboardInterrupt, InputInterrupted, InputEnded):
                 return 'exit'
-            selected, handled = navigate_menu(event, selected, 4)
+            selected, handled = navigate_menu(event, selected, len(rows))
             if handled:
                 continue
             if event.action in {MenuAction.BACK, MenuAction.QUIT}:
@@ -67,7 +78,30 @@ class TerminalStartupFrontend:
                 if selected == 0 and not snapshot.ready:
                     selected = 1
                     continue
-                return ('start', 'configure', 'exit', 'directory')[selected]
+                return actions[selected]
+
+    def recover_configuration(self, problem: str) -> bool:
+        """Offer a fresh load after the user repairs an unavailable source."""
+        selected = 0
+        while True:
+            self.renderer.render(
+                title="Configuration could not be loaded",
+                subtitle=problem,
+                rows=(MenuRow("Reload configuration"), MenuRow("Exit")),
+                selected=selected,
+                instructions="Edit the source file, then reload. Esc or q exits.",
+            )
+            try:
+                event = self.menu_input.read_event()
+            except (KeyboardInterrupt, InputInterrupted, InputEnded):
+                return False
+            selected, handled = navigate_menu(event, selected, 2)
+            if handled:
+                continue
+            if event.action in {MenuAction.BACK, MenuAction.QUIT}:
+                return False
+            if event.action == MenuAction.ACTIVATE:
+                return selected == 0
 
     def read_directory(self) -> str:
         return read_field_line(self.editor, 'Working directory (blank keeps current)').strip()

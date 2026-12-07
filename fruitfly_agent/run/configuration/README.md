@@ -47,7 +47,10 @@ and registered mechanism requirements. It remains an offline view; Run uses it t
 enable Start or focus Configure in the offline startup panel without asking the
 terminal to inspect Providers or Catalog. Saving in the shared editor returns to
 the panel without connecting resources. Malformed harness files report their
-source path and remain untouched.
+source path and remain untouched. Invalid model catalogs keep the offline startup
+panel available, including before the first harness save. Opening the model menu
+reports the error and returns to configuration without writing the damaged file.
+Repair that file, then reopen the menu to read it again.
 
 ## Files and ownership
 
@@ -68,7 +71,8 @@ startup succeeds. Commit guards prepared files against concurrent changes,
 restores ordinary failed writes and activation failures, and accepts the draft
 only after success. Pending models and credentials use the same boundary; failed
 application retains them for retry. The terminal does not call `save()` in this
-flow. Startup and explicit offline callers retain the standalone `save()` API.
+flow. Startup and explicit offline callers use `save()` with the same file preparation
+and commit path. Only application supplies a runtime activation callback.
 
 Restoration preserves daily model bindings and restores registered H/S/I content.
 Execution conditions remain host-owned, outside file-edit and menu surfaces.
@@ -114,7 +118,9 @@ ordinary save failure restores the exact original bytes and retains the draft.
 
 Mechanism setup consumes generic Catalog metadata and profile/enable callbacks;
 it contains no backend-specific branches. It checks required settings and named
-credentials in configuration snapshots and before saving. Model and mechanism
+credentials in configuration snapshots and before applying the selected profile.
+Missing runtime setup does not prevent an offline save. Catalog validation still
+rejects invalid component parameters in every profile. Model and mechanism
 forms share `CredentialDraft`; the existing model/configuration save transaction
 writes all staged credentials together, rolls back ordinary failures, and updates
 the host secret environment only after success. Reset discards the complete
@@ -184,6 +190,11 @@ conditional roles do not add execution dependencies. See
 
 ## Check loaded sources
 
+An interactive load can show valid profiles alongside diagnostics for
+unavailable profiles. Start uses the selected profile and its actual sources.
+Saving requires a complete system document. Repair a damaged source and reload
+before publishing changes.
+
 Inspection reports each component's H/S/I role, default/explicit source kind,
 normalized parameter hash and package or authored origin. The active manifest's
 `harness.configuration_sources` records the loaded view;
@@ -203,9 +214,13 @@ Custom file references remain supported when independent maintenance is useful.
 stages selected model/connection references and retains guarded source bytes.
 `RunModelSetup.connections` exposes the shared account and model-picker service.
 Account authorization is stored independently; discarding model drafts does not
-revoke it. Subscription selections are saved beside the API catalog in
-`subscriptions.yaml` and referenced by `models.subscriptions`. Role selection
-uses the combined aliases. Saves preserve API entries and unrelated catalog content and check both sources for changes.
+revoke it. API and subscription entries share the model catalog referenced by
+top-level `models.file`. Profiles bind aliases through `models.roles`.
+An unresolved executor can be saved and blocks Start until a model is chosen.
+Explicit executor bindings across profiles must reference valid aliases. Saves
+preserve unrelated catalog entries and check source files for concurrent edits.
+An empty `connections: {}` mapping accepts the first saved connection. Saving
+expands it to block YAML and preserves inline comments and unrelated metadata.
 Reviewed updates replace only selected model value nodes. Runtime preparation
 consumes fully resolved non-secret model values through the same assembly path.
 See [Connections](../../providers/connections/README.md) for syntax and effects.
@@ -213,3 +228,17 @@ See [Connections](../../providers/connections/README.md) for syntax and effects.
 Connection staging receives a `ModelConnectionDraft` with explicit queries,
 validation and staging capabilities. It does not retain the model setup service.
 The setup owner publishes credential-store selection to its Provider registry.
+
+## Consolidate declared model catalogs
+
+Use the offline consolidation command to preview a single catalog for profiles
+that share the same sources:
+
+```bash
+.venv/bin/python -m fruitfly_agent.run.configuration.conversion --config ~/.fruitfly/config.yaml
+```
+
+Add `--apply` to write `models.unified.yaml`, back up the system document,
+and update the shared `models.file` reference. The original catalogs remain available. The
+conversion compares resolved model specifications before publishing and
+rejects conflicting catalog scopes. It loads no credentials.

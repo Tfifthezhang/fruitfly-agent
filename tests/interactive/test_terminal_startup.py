@@ -44,6 +44,38 @@ class StartupPanelTests(unittest.TestCase):
                 self.assertIn('Connection not checked', output.getvalue())
                 self.assertIn('Remote · fixture:22', output.getvalue())
 
+    def test_saved_configuration_can_start_while_an_incomplete_draft_is_open(self):
+        output = io.StringIO()
+        menu = TerminalStartupFrontend(input_stream=io.StringIO('5\n'), output_stream=output)
+        snapshot = StartupSnapshot('new-model', 'Local', 'New session', False,
+            save_before_start=True, saved_model='saved-model')
+        self.assertEqual(menu.run(snapshot), 'start_saved')
+        self.assertIn('Start with saved configuration', output.getvalue())
+        self.assertIn('saved-model', output.getvalue())
+
+    def test_project_menu_renames_then_selects_using_the_same_identity(self):
+        from types import SimpleNamespace
+        from fruitfly_agent.interactive.contracts.projects import ProjectEntry
+        from fruitfly_agent.interactive.terminal.features.startup.projects import choose
+        entry = ProjectEntry("a" * 64, "workspace", "/workspace", "local", "revision")
+        class Service:
+            def entries(self):
+                return (entry,)
+            def rename(self, identity, name, revision):
+                self.saved = (identity, name, revision)
+        service = Service()
+        events = iter((MenuEvent(MenuAction.ACTIVATE), MenuEvent(MenuAction.DOWN),
+                       MenuEvent(MenuAction.ACTIVATE), MenuEvent(MenuAction.ACTIVATE),
+                       MenuEvent(MenuAction.ACTIVATE)))
+        panel = SimpleNamespace(renderer=Mock(), menu_input=SimpleNamespace(
+            read_event=lambda: next(events)), editor=Mock())
+        from unittest.mock import patch
+        with patch("fruitfly_agent.interactive.terminal.features.startup.projects.read_field_line",
+                   return_value="果蝇开发"):
+            selected = choose(panel, service)
+        self.assertEqual(selected.identity, entry.identity)
+        self.assertEqual(service.saved, (entry.identity, "果蝇开发", "revision"))
+
     def test_incomplete_configuration_focuses_editor_and_cannot_start(self):
         panel, output = self.panel('1', '')
         self.assertEqual(panel.run(StartupSnapshot('Select a model', 'Local', 'New session', False,

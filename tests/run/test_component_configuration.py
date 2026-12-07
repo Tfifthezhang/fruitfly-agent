@@ -23,7 +23,7 @@ class ComponentConfigurationTests(unittest.TestCase):
         self.document = {'id': 'layered-compaction', 'role': 'H',
                          'implementation': 'layered-compaction', 'parameters': {'settings': {'tail_tokens': 512}}}
         self.config = {'default_profile': 'baseline', 'profiles': {'baseline': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline'}},
+            'models': {'roles': {'executor': 'offline'}},
             'H': {'local-env': {'default': True}, 'read-tool': {'default': True},
                   'layered-compaction': {'file': 'reduction.yaml'}, 'base_prompt': {'inline': {
                 'id': 'base_prompt', 'role': 'H', 'implementation': 'base_prompt',
@@ -34,6 +34,35 @@ class ComponentConfigurationTests(unittest.TestCase):
     def write(self):
         self.path.write_text(yaml.safe_dump(self.config))
         (self.root / 'reduction.yaml').write_text(yaml.safe_dump(self.document))
+
+    def test_offline_workspace_isolates_an_invalid_independent_profile(self):
+        from fruitfly_agent.run.configuration.controller import RunConfigurationController
+        from fruitfly_agent.run.configuration.resolution import resolve_harness_selection
+        from fruitfly_agent.run.storage.artifacts import DataArtifactStore
+
+        self.config['profiles']['spare'] = {
+            'models': {'roles': {'executor': 'offline'}},
+            'H': {'layered-compaction': {'file': 'unavailable.yaml'}},
+        }
+        self.write()
+        broken = self.root / 'unavailable.yaml'
+        broken.write_text('parameters: [\n')
+        with self.assertRaisesRegex(ValueError, 'unavailable.yaml'):
+            load_system_config(self.path)
+        catalog = builtin_catalog()
+        selection = resolve_harness_selection(cwd=self.root, config_path=str(self.path),
+            profile_id=None, environment={}, catalog=catalog, allow_incomplete=True)
+        controller = RunConfigurationController(selection, catalog, DataArtifactStore(self.root / 'artifacts'))
+        report = controller.snapshot()
+        self.assertTrue(report.ready)
+        self.assertEqual(report.blockers('start'), ())
+        issue, = report.blockers('save')
+        self.assertEqual(issue.profile, 'spare')
+        self.assertIn('unavailable.yaml:', issue.message)
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'unavailable profiles'):
+            controller.save()
+        self.assertEqual(self.path.read_bytes(), before)
 
     def test_parse_is_pure_and_shared_runtime_uses_exact_prompt_and_limit(self):
         _write_catalog(self.root / 'models.yaml', {'offline': 'offline-model',

@@ -300,10 +300,15 @@ class RunApplicationFactory:
         return self._configuration
 
     def reload_configuration(self) -> None:
+        previous = self._requested_config_path, self._requested_profile_id
         self._requested_config_path = str(self._selection.config_path)
         self._requested_profile_id = None
-        self._allow_incomplete = False
-        self._selection = self._resolve()
+        try:
+            selection = self._resolve()
+        except (OSError, TypeError, ValueError):
+            self._requested_config_path, self._requested_profile_id = previous
+            raise
+        self._selection = selection
         self._bind_personal_sources(self._selection.profile)
         self._configuration = RunConfigurationController(
             self._selection,

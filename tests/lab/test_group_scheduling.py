@@ -150,7 +150,7 @@ class GroupSchedulingTests(unittest.TestCase):
             root = Path(tmp)
             runtime = root / 'runtime.yaml'
             runtime.write_text(
-                'default_profile: p\nprofiles:\n  p:\n    models:\n      catalog: m.yaml\n      roles:\n        executor: fake\n'
+                'models: {file: m.yaml}\ndefault_profile: p\nprofiles:\n  p:\n    models:\n      roles:\n        executor: fake\n'
                 '    I:\n      improvement-scheduling:\n        inline:\n          id: improvement-scheduling\n'
                 '          role: I\n          implementation: improvement-scheduling\n'
                 '          parameters:\n            settings:\n              method: parallel_tournament\n              max_parallel_groups: 2\n',

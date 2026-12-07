@@ -1,8 +1,9 @@
+models:
+  file: models.yaml
 default_profile: baseline
 profiles:
   baseline:
     models:
-      catalog: models.yaml
       roles:
         subagent:
           inherit: executor

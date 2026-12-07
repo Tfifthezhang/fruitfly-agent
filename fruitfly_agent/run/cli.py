@@ -6,6 +6,7 @@ import argparse
 import asyncio
 from dataclasses import replace
 import json
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -33,6 +34,12 @@ from fruitfly_agent.interactive.terminal.features.tool_services.approval import 
 from fruitfly_agent.interactive.contracts.tool_services import ToolServiceStartPlan
 
 
+class ConfigurationLoadError(ValueError):
+    def __init__(self, path: Path, reason: str) -> None:
+        self.path = path
+        super().__init__(f"{path}: {reason}")
+
+
 def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted, execution_workspace=None):
     frozen = bool(getattr(args, 'system_bundle', None))
     paths = DailyConfigurationPaths.resolve(cwd, config_override, personal_root=Path.home() / ".fruitfly")
@@ -45,12 +52,13 @@ def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted,
         raise ValueError('FRUITFLY_MAX_MODEL_CALLS is unsupported; use stage times')
     usage_path=environment.get('FRUITFLY_MODEL_USAGE_PATH')
     access_path = environment.get('FRUITFLY_MODEL_ACCESS_FILE')
-    from fruitfly_agent.runtime_spec import load_harness_config
+    from fruitfly_agent.runtime_spec.profiles import inspect_harness_sources, load_harness_config
     config_source = paths.config
     try:
-        selected = load_harness_config(config_source).select(args.profile) if config_source.is_file() else None
+        read_config = load_harness_config if single_task or frozen else inspect_harness_sources
+        selected = read_config(config_source).select(args.profile) if config_source.is_file() else None
     except (ValueError, OSError) as exc:
-        raise ValueError(str(config_source) + ': ' + str(exc)) from exc
+        raise ConfigurationLoadError(config_source, str(exc)) from exc
     declared = selected.extensions if selected is not None else ()
     registry: Any
     if access_path:
@@ -107,7 +115,16 @@ async def run_cli(args: argparse.Namespace) -> int:
             return _workspace_factory(args, directory, config_override, single_task=single_task,
                                       unrestricted=unrestricted, execution_workspace=execution_workspace)
 
-        factory, _, paths = open_workspace(cwd)
+        while True:
+            try:
+                factory, _, paths = open_workspace(cwd)
+                break
+            except ConfigurationLoadError as exc:
+                if single_task:
+                    raise
+                with transient_screen(sys.stdin, sys.stdout):
+                    if not TerminalStartupFrontend().recover_configuration(str(exc)):
+                        return 2
         if not single_task:
             application = await _start_interactive(args, factory, cwd, open_workspace=open_workspace)
             if application is None:
@@ -225,6 +242,13 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                              cwd: Path, *, open_workspace=None) -> AgentApplication | None:
     notice = ''
     configure = getattr(args, 'configure', False)
+    from .storage.projects import ProjectStore
+    from .adapters.projects import ProjectService
+    from fruitfly_agent.interactive.terminal.features.startup.projects import choose
+    from fruitfly_agent.interactive.contracts.projects import ProjectEntry
+    projects = ProjectService(ProjectStore(Path.home() / '.fruitfly/projects'))
+    pending_project = None
+    selected_local_project = False
     with transient_screen(sys.stdin, sys.stdout):
         panel = TerminalStartupFrontend()
         async def start(application: AgentApplication, session_path: Path, *, bind_remote: bool) -> None:
@@ -238,9 +262,12 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
             try:
                 await application.start(resume=bool(args.resume) and not bind_remote, session_path=session_path)
                 if bind_remote:
-                    remote = await application.resolve_execution_workspace('.')
+                    remote = await application.resolve_execution_workspace(
+                        pending_project.directory if pending_project else '.')
                     if remote is None:
                         raise ValueError('remote environment did not provide a workspace binding')
+                    if pending_project and 'remote-' + remote.identity != pending_project.identity:
+                        raise ValueError('SSH project identity differs from the selected project')
                     target, _, _ = open_workspace(cwd, remote)
                     target.tool_service_startup_approval = approve
                     fresh_path = None
@@ -270,25 +297,69 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                 except InputEnded:
                     return None
                 except (KeyboardInterrupt, InputInterrupted):
-                    factory.configuration.reset()
-                    notice = 'Configuration edits discarded.'
+                    notice = 'Configuration editor closed. Draft retained.'
                 configure = False
-            snapshot = describe_startup(factory.configuration.snapshot(), catalog=factory.catalog,
+            configuration_view = factory.configuration.snapshot()
+            save_before_start = configuration_view.changed and not factory.read_only_configuration
+            read_saved = getattr(factory.configuration, 'saved_snapshot', None)
+            saved_view = read_saved() if save_before_start and read_saved is not None else None
+            snapshot = describe_startup(configuration_view, catalog=factory.catalog,
                 workspace=cwd, resume=bool(args.resume), session=args.session,
                 configuration_path=str(factory.configuration.config_path))
-            action = panel.run(replace(snapshot, working_directory=str(cwd)), notice=notice)
+            local_identity = sha256(str(cwd.resolve()).encode()).hexdigest()
+            current_entry = next((item for item in projects.entries()
+                if item.identity == (pending_project.identity if pending_project else local_identity)), None)
+            project_label = current_entry.name if current_entry else cwd.name
+            action = panel.run(replace(snapshot, working_directory=project_label + ' · ' + (
+                pending_project.directory if pending_project else str(cwd)),
+                save_before_start=save_before_start,
+                saved_model=(saved_view.model_profile or '') if saved_view and saved_view.ready else '',
+                reload_available=not save_before_start and any(
+                    problem.code in {'source_changed', 'invalid_profile_source', 'invalid_catalog'}
+                    for problem in configuration_view.problems)),
+                notice=notice)
             if action == 'exit':
                 return None
             if action == 'configure':
                 configure = True
                 continue
+            if action == 'reload':
+                try:
+                    factory.reload_configuration()
+                    notice = 'Configuration reloaded.'
+                except (OSError, TypeError, ValueError) as exc:
+                    notice = f'Could not reload configuration: {exc}'
+                continue
             if action == 'directory':
                 try:
-                    entered = panel.read_directory()
+                    choice = choose(panel, projects)
+                    if choice is None:
+                        continue
+                    if factory.configuration.snapshot().changed:
+                        result = TerminalConfigurationFrontend(factory.configuration).run_for_startup()
+                        if not result.saved and factory.configuration.snapshot().changed:
+                            notice = 'Save or discard the draft before switching projects.'
+                            continue
+                    if isinstance(choice, ProjectEntry) and choice.kind == 'remote':
+                        if not choice.directory:
+                            entered = panel.read_directory()
+                            if not entered:
+                                continue
+                            choice = replace(choice, directory=entered)
+                        pending_project = choice
+                        selected_local_project = False
+                        notice = 'SSH project selected. Start will verify its identity.'
+                        continue
+                    if isinstance(choice, ProjectEntry) and choice.problem:
+                        notice = choice.problem
+                        continue
+                    entered = choice.directory if isinstance(choice, ProjectEntry) else choice
                     if entered and open_workspace is not None:
                         target = _resolve_directory(entered, cwd)
                         factory, _, _ = open_workspace(target)
                         cwd = target
+                        pending_project = None
+                        selected_local_project = True
                         notice = f'Working directory set to {cwd}'
                 except (ValueError, OSError, RuntimeError) as exc:
                     notice = f'Directory switch failed: {exc}'
@@ -302,11 +373,18 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                 if prepare_storage is not None:
                     prepare_storage()
                 # The explicit Start choice also persists a synthesized first-run baseline.
-                if factory.configuration.snapshot().changed and not factory.read_only_configuration:
+                if action == 'start' and save_before_start:
                     saved = factory.configuration.save()
                     if not saved.saved:
                         raise ValueError(saved.message)
                     factory.reload_configuration()
+                if action == 'start_saved' and saved_view is not None:
+                    snapshot = describe_startup(saved_view, catalog=factory.catalog, workspace=cwd,
+                        resume=bool(args.resume), session=args.session)
+                if selected_local_project and snapshot.remote_execution:
+                    raise ValueError('Select a local execution configuration before opening this project')
+                if pending_project and not snapshot.remote_execution:
+                    raise ValueError('Select an SSH execution configuration before opening this project')
                 bind_remote = snapshot.remote_execution and open_workspace is not None
                 if bind_remote and args.session and args.resume:
                     from fruitfly_agent.core.session import Session

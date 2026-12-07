@@ -61,6 +61,18 @@ class ConfigurationSelectionGroup:
 
 
 @dataclass(frozen=True)
+class ConfigurationProblem:
+    """A non-secret problem associated with a configuration operation."""
+
+    code: str
+    profile: str
+    message: str
+    operations: tuple[str, ...]
+    component: str = ""
+    source: str = ""
+
+
+@dataclass(frozen=True)
 class ConfigurationSnapshot:
     """Non-secret, renderer-neutral choices staged for explicit application."""
 
@@ -81,6 +93,14 @@ class ConfigurationSnapshot:
     prompt_option_labels: tuple[tuple[str, str], ...] = ()
     # Group ID, display label, opaque references, collapsible selector.
     prompt_option_groups: tuple[tuple[str, str, tuple[str, ...], bool], ...] = ()
+    problems: tuple[ConfigurationProblem, ...] = ()
+    revision: int = 0
+    source_fingerprints: tuple[tuple[str, str], ...] = ()
+
+    def blockers(self, operation: str) -> tuple[ConfigurationProblem, ...]:
+        """Return issues affecting the requested action in its current scope."""
+        return tuple(problem for problem in self.problems if operation in problem.operations
+                     and (operation == "save" or problem.profile == self.selected_profile))
 
 
 @dataclass(frozen=True)
@@ -159,6 +179,7 @@ __all__ = [
     "ConfigurationParameter",
     "ConfigurationMechanism",
     "ConfigurationSelectionGroup",
+    "ConfigurationProblem",
     "ConfigurationSnapshot",
     "ConfigurationActionResult",
     "ConfigurationLaunchResult",

@@ -124,13 +124,40 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
             path.parent.mkdir()
             body = 'unexpected: true\n'
             path.write_text(body)
-            errors = io.StringIO()
-            with patch.object(cli, 'AgentApplication') as application, patch.object(cli, 'TerminalConfigurationFrontend') as frontend, contextlib.redirect_stderr(errors):
+            output = io.StringIO()
+            with patch.object(cli, 'AgentApplication') as application, patch.object(
+                    cli, 'TerminalConfigurationFrontend') as frontend, patch(
+                    'sys.stdin', io.StringIO('q\n')), contextlib.redirect_stdout(output):
                 self.assertEqual(await cli.run_cli(_args(cwd=tmp)), 2)
-            self.assertIn(str(path), errors.getvalue())
+            self.assertIn(str(path.resolve()), output.getvalue().replace('\n', ''))
+            self.assertIn('Reload configuration', output.getvalue())
             self.assertEqual(path.read_text(), body)
             application.assert_not_called()
             frontend.assert_not_called()
+
+    async def test_recovery_reload_reopens_startup_without_constructing_application(self):
+        from tests.support.run import _write_catalog
+
+        path = self.home / '.fruitfly/config.yaml'
+        path.parent.mkdir()
+        path.write_text('unexpected: true\n')
+        _write_catalog(path.with_name('models.yaml'), {'offline': 'offline-model'})
+
+        class RepairInput(io.StringIO):
+            def readline(self, *args, **kwargs):
+                line = super().readline(*args, **kwargs)
+                if line == '1\n':
+                    path.write_text('default_profile: daily\nprofiles:\n  daily:\n'
+                                    '    models: {roles: {executor: offline}}\n')
+                return line
+
+        output = io.StringIO()
+        with patch.object(cli, 'AgentApplication') as application, patch(
+                'sys.stdin', RepairInput('1\nq\n')), contextlib.redirect_stdout(output):
+            self.assertEqual(await cli.run_cli(_args(cwd=str(self.home))), 0)
+        self.assertIn('Reload configuration', output.getvalue())
+        self.assertIn('Model: offline', output.getvalue())
+        application.assert_not_called()
 
     async def test_startup_save_failure_returns_to_panel_without_creating_session(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -211,3 +238,20 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(factory.reloads, 1)
         self.assertEqual(len(captured_paths), 2)
         self.assertNotEqual(captured_paths[0], captured_paths[1])
+
+    async def test_first_run_with_damaged_model_catalog_keeps_offline_panel_available(self):
+        path = self.home / '.fruitfly/models.yaml'
+        path.parent.mkdir()
+        text = 'models: {}\n  misplaced: {model: private-source-value}\n'
+        path.write_text(text)
+        output = io.StringIO()
+        with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'AgentApplication') as application, patch(
+                'sys.stdin', io.StringIO('2\n1\nback\nq\nq\n')), contextlib.redirect_stdout(output):
+            self.assertEqual(await cli.run_cli(_args(cwd=str(self.home))), 0)
+        self.assertIn('Configuration needs attention', output.getvalue())
+        self.assertIn(str(path), output.getvalue())
+        self.assertIn('Could not configure models', output.getvalue())
+        self.assertNotIn('private-source-value', output.getvalue())
+        self.assertEqual(path.read_text(), text)
+        self.assertFalse(path.with_name('config.yaml').exists())
+        application.assert_not_called()

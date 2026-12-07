@@ -61,8 +61,7 @@ strictly validated and participate in runtime identity.
 
 ## Reference model catalogs
 
-A system profile uses `models.catalog` for its primary model catalog. Set
-`models.subscriptions` to include a separate subscription catalog. Both paths
-resolve relative to the system configuration file unless absolute. Omitting
-the subscription reference leaves neighboring files outside the profile.
-`models.roles` binds aliases from the declared catalogs.
+Use top-level `models.file` for a shared catalog. The path resolves relative to
+the system configuration file unless absolute. Profiles bind aliases through
+`models.roles`. Use the [explicit conversion command](../run/configuration/README.md#consolidate-declared-model-catalogs)
+to review older profile-scoped references.

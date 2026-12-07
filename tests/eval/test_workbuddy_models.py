@@ -30,11 +30,14 @@ class WorkBuddyModelTests(unittest.TestCase):
                   'models': {'go': {'connection': 'personal', 'model': 'offline-go-fixture',
                       'context_window': 16000, 'max_output_tokens': 1024,
                       'capabilities': {'tools': True, 'streaming': True, 'vision': False, 'reasoning': False}}}}
-            (root / '.fruitfly/subscriptions.yaml').write_text(yaml.safe_dump(go))
+            catalog = root / '.fruitfly/models.yaml'
+            authored = yaml.safe_load(catalog.read_text())
+            authored['models'].update(go['models'])
+            authored.setdefault('connections', {}).update(go['connections'])
+            catalog.write_text(yaml.safe_dump(authored))
             for mode in ('api', 'go'):
                 profile = system['profiles']['baseline']
                 if mode == 'go':
-                    profile['models']['subscriptions'] = 'subscriptions.yaml'
                     profile['models']['roles']['executor'] = 'go'
                 system_path.write_text(yaml.safe_dump(system))
                 output = root / mode; output.mkdir()

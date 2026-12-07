@@ -32,7 +32,7 @@ class ResearchDelegationTests(unittest.IsolatedAsyncioTestCase):
         self.assembly = AssemblyWorkspace(self.root)
         path = self.root / 'config.yaml'
         path.write_text(yaml.safe_dump({'default_profile': 'test', 'profiles': {'test': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline', 'subagent': {'inherit': 'executor'}}},
+            'models': {'roles': {'executor': 'offline', 'subagent': {'inherit': 'executor'}}},
             'H': {'subagent': {'default': True}}, 'S': {}, 'I': {}}}}))
         self.roles = ResearchRoles(self.root, path, registry=self.assembly.registry, environment={})
         self.addAsyncCleanup(self.roles.aclose)

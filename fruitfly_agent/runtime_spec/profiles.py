@@ -136,9 +136,7 @@ class HarnessProfile:
         roles = {**self.model_roles, **({'executor': self.model_profile} if self.model_profile else {})}
         ordered = ({'executor': roles['executor']} if 'executor' in roles else {})
         ordered.update({role: binding for role, binding in roles.items() if role != 'executor'})
-        return {'models': {'catalog': self.model_catalog,
-                           **({'subscriptions': self.subscription_catalog} if self.subscription_catalog else {}),
-                           'roles': {role: dict(binding) if isinstance(binding, Mapping) else binding
+        return {'models': {'roles': {role: dict(binding) if isinstance(binding, Mapping) else binding
                                      for role, binding in ordered.items()}},
                 **groups, **({'extensions': list(self.extensions)} if self.extensions else {})}
 
@@ -147,6 +145,7 @@ class HarnessProfile:
 class HarnessConfig:
     default_profile: str
     profiles: Mapping[str, HarnessProfile] = field(default_factory=dict)
+    profile_errors: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         profiles = dict(self.profiles)
@@ -154,7 +153,7 @@ class HarnessConfig:
             raise ValueError("harness config requires at least one profile")
         if any(key != value.profile_id for key, value in profiles.items()):
             raise ValueError("harness profile mapping keys must match profile IDs")
-        if self.default_profile not in profiles:
+        if self.default_profile not in profiles and self.default_profile not in self.profile_errors:
             raise ValueError(
                 f"unknown default harness profile: {self.default_profile!r}"
             )
@@ -162,6 +161,8 @@ class HarnessConfig:
 
     def select(self, profile_id: str | None = None) -> HarnessProfile:
         selected = profile_id or self.default_profile
+        if selected in self.profile_errors:
+            raise ValueError(self.profile_errors[selected])
         try:
             return self.profiles[selected]
         except KeyError as exc:
@@ -170,21 +171,41 @@ class HarnessConfig:
                 f"unknown harness profile {selected!r} (available: {available})"
             ) from exc
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, references=True) -> dict[str, Any]:
+        if self.profile_errors:
+            raise ValueError("Repair and reload the unavailable profiles before saving: "
+                             + ", ".join(sorted(self.profile_errors)))
         network = {profile.network_file for profile in self.profiles.values()}
         if len(network) != 1:
             raise ValueError("Network configuration must be shared by all profiles")
         network_file = next(iter(network))
+        catalogs = {profile.model_catalog for profile in self.profiles.values()}
+        if len(catalogs) != 1 or any(profile.subscription_catalog for profile in self.profiles.values()):
+            raise ValueError("System profiles require one shared model catalog; run explicit conversion")
+        profiles = {key: self.profiles[key].to_dict(references=references) for key in sorted(self.profiles)}
         return {
+            "models": {"file": next(iter(catalogs))},
             **({"network": {"file": network_file}} if network_file is not None else {}),
             "default_profile": self.default_profile,
-            "profiles": {
-                key: self.profiles[key].to_dict() for key in sorted(self.profiles)
-            },
+            "profiles": profiles,
         }
 
 
 def load_harness_config(path: str | Path) -> HarnessConfig:
+    return _read_system(path, legacy_model_references=False)
+
+
+def inspect_harness_sources(path: str | Path) -> HarnessConfig:
+    """Load valid profiles for offline inspection while retaining unavailable profiles."""
+    return _read_system(path, legacy_model_references=False, collect_errors=True)
+
+
+def read_legacy_model_references(path: str | Path) -> HarnessConfig:
+    """Read older model references solely as input to explicit conversion."""
+    return _read_system(path, legacy_model_references=True)
+
+
+def _read_system(path: str | Path, *, legacy_model_references: bool, collect_errors=False) -> HarnessConfig:
     target = Path(path)
     reader = DocumentReader()
     raw = reader.read(target) or {}
@@ -192,7 +213,7 @@ def load_harness_config(path: str | Path) -> HarnessConfig:
         raise ValueError("harness config must be a mapping")
     _reject_unknown(
         raw,
-        {"default_profile", "profiles", "network"},
+        {"default_profile", "profiles", "network", "models"},
         "harness config",
     )
     default_profile = raw.get("default_profile")
@@ -201,10 +222,6 @@ def load_harness_config(path: str | Path) -> HarnessConfig:
     raw_profiles = raw.get("profiles")
     if not isinstance(raw_profiles, Mapping):
         raise ValueError("harness config profiles must be a mapping")
-    profiles = {
-        str(profile_id): _component_profile(str(profile_id), value, target.resolve(), reader)
-        for profile_id, value in raw_profiles.items()
-    }
     from dataclasses import replace
     network_file = None
     if 'network' in raw:
@@ -213,21 +230,41 @@ def load_harness_config(path: str | Path) -> HarnessConfig:
         if not isinstance(network_file, str) or not network_file.strip():
             raise ValueError('network.file must be a nonempty path')
         reader.reference(network, target.resolve())
-    profiles = {key: replace(profile, network_file=network_file, source_files=tuple(reader.sources.values()))
-                for key, profile in profiles.items()}
-    return HarnessConfig(
-        default_profile=default_profile,
-        profiles=profiles,
-    )
+    shared_catalog = None if legacy_model_references else "models.yaml"
+    if "models" in raw:
+        model_reference = mapping(raw["models"], {"file"}, "system model catalog")
+        shared_catalog = model_reference.get("file")
+        if not isinstance(shared_catalog, str) or not shared_catalog.strip():
+            raise ValueError("models.file must be a nonempty path")
+    if shared_catalog is not None:
+        reader.capture(target.resolve().parent / Path(shared_catalog))
+    profiles = {}
+    profile_errors = {}
+    for profile_id, value in raw_profiles.items():
+        profile_reader = DocumentReader()
+        profile_reader.sources.update(reader.sources)
+        try:
+            profile = _component_profile(profile_id, value, target.resolve(), profile_reader, shared_catalog)
+        except (TypeError, ValueError, OSError) as exc:
+            if not collect_errors:
+                raise
+            profile_errors[profile_id] = f"Profile {profile_id!r}: {exc}"
+        else:
+            profiles[profile_id] = replace(profile, network_file=network_file,
+                source_files=tuple(profile_reader.sources.values()))
+    if not profiles and profile_errors:
+        raise ValueError(profile_errors.get(default_profile, next(iter(profile_errors.values()))))
+    return HarnessConfig(default_profile, profiles, profile_errors)
 
 
-def _component_profile(profile_id, raw, target, reader):
+def _component_profile(profile_id, raw, target, reader, shared_catalog=None):
     mapping(raw, {'models', 'H', 'S', 'I', 'extensions'}, 'system profile')
     sources = raw.get('extensions', [])
     if not isinstance(sources, list) or any(not isinstance(v, str) or not v for v in sources):
         raise ValueError('extensions must be a list of source strings')
     sources = tuple(v if v.startswith('entrypoint:') else str((target.parent / v).expanduser().resolve()) for v in sources)
-    models = mapping(raw.get('models'), {'catalog', 'subscriptions', 'roles'}, 'system models')
+    model_fields = {'roles'} if shared_catalog is not None else {'catalog', 'subscriptions', 'roles'}
+    models = mapping(raw.get('models'), model_fields, 'profile models')
     roles = models.get('roles', {})
     if not isinstance(roles, dict):
         raise ValueError('model roles must be a mapping')
@@ -250,7 +287,7 @@ def _component_profile(profile_id, raw, target, reader):
             if document.id != name or document.role != role:
                 raise ValueError('component ID/role differs from its configuration position: ' + str(name))
             documents.append(document)
-    return HarnessProfile(profile_id, model_catalog=models.get('catalog', 'models.yaml'),
+    return HarnessProfile(profile_id, model_catalog=shared_catalog or models.get('catalog', 'models.yaml'),
                           subscription_catalog=models.get('subscriptions'), model_profile=roles.get('executor'), model_roles=roles,
                           component_documents=tuple(documents), extensions=sources)
 

@@ -18,7 +18,6 @@ that must exist in its model catalog. Credentials stay in the secret environment
 
 ```yaml
 models:
-  catalog: models.yaml
   roles:
     executor: main-model
     subagent: {inherit: executor}

@@ -202,3 +202,10 @@ Session grants and artifact hashes. A matching hash in another Session is not
 a grant. Recovery with the web-fetch tool disabled can read prior granted resources;
 closure retires the runtime view, not retained immutable bytes. See
 [media acquisition](../../lab/tools/web/README.md#acquire-source-images).
+
+## Project display names
+
+[projects.py](projects.py) enumerates project identity records and stores editable names
+in display.json. Empty names restore the directory-derived label. Writes check the
+previous display revision and publish atomically. Legacy SSH directories can be
+renamed before their identity record is available.

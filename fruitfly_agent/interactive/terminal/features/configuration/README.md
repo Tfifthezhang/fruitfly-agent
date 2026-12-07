@@ -7,6 +7,7 @@ Use `TerminalConfigurationFrontend` as the menu entry and `configuration_handler
 | File | Responsibility |
 |---|---|
 | [menu.py](menu.py) | Menu events, injected operations, draft review, and save confirmation |
+| [problems.py](problems.py) | Display configuration issues with a return path |
 | [presentation.py](presentation.py) | Pure projection of configuration snapshots into generic menu rows and stable action identities |
 | [command.py](command.py) | Busy feedback, menu lending, injected configuration application and saved/active feedback |
 | [forms.py](forms.py) | FormIO and shared value/field selection with distinct cancellation |
@@ -17,10 +18,17 @@ Use `TerminalConfigurationFrontend` as the menu entry and `configuration_handler
 draft handling and confirmation loop. Startup offers **Save and return**, saves
 offline, and returns a `ConfigurationEditResult` to the host's
 [startup panel](../startup/README.md). It never requests a session launch.
-Save failure retains the draft for retry. Active-session confirmation retains
+Save and return can persist valid settings with missing runtime credentials.
+The startup panel identifies incomplete setup and disables Start until it is resolved.
+Save failure retains the draft for retry. Model inspection and setup errors return
+to configuration with a notice; malformed catalogs never become an empty saved
+catalog. The host reports source paths and YAML locations without source excerpts. Active-session confirmation retains
 **Save and apply to this conversation** and delegates persistence to Application.
 Leaving the shared editor never starts a repair wizard or discards a draft
-implicitly. Incomplete configuration remains visible on the startup panel, where
+implicitly. Return with draft keeps confirmed edits available in the current
+process. Review changes describes pending edits without showing credential values.
+Switch profile selects which profile to edit when several are available.
+Incomplete configuration remains visible on the startup panel, where
 Start stays unavailable. Unsaved edits still require save, continue, discard or
 close-with-draft confirmation.
 
@@ -37,6 +45,12 @@ the host; apply, continue and discard choices apply. Read-only default
 controllers expose review only. No permission settings page is supplied.
 
 The host ConfigurationController owns choices and persistence. ModelSetupService owns validation and credential staging. Forms use explicitly supplied selection, rendering, reader, and staging operations; they do not access a menu owner's private methods. Credential values bypass readline/history and are absent from views and review text.
+
+**Configuration issues** lists affected profiles, source locations and blocked
+operations. Selecting a model or component issue opens its repair page. A missing
+executor or credential can block Start while the valid draft remains savable.
+**Review changes** shows affected components and write destinations. Credential
+values stay in the private draft and are excluded from the review.
 
 After capabilities, model setup edits host-supplied `parameters` as a complete
 JSON object. New API entries start with `{}`. Blank accepts the displayed

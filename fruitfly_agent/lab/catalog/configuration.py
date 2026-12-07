@@ -13,7 +13,7 @@ from fruitfly_agent.runtime_spec.components import ComponentConfiguration
 from .parameters import encode_parameters, decode_parameters
 from fruitfly_agent.improvement.contracts.optimization import OptimizationSpec
 from fruitfly_agent.runtime_spec.model_roles import ModelRoleBinding
-from fruitfly_agent.runtime_spec.profiles import load_harness_config, DEFAULT_PROMPT_ID
+from fruitfly_agent.runtime_spec.profiles import inspect_harness_sources, load_harness_config, DEFAULT_PROMPT_ID
 
 
 @dataclass(frozen=True)
@@ -220,12 +220,23 @@ def _surface_defaults(profile, catalog):
     return replace(profile, component_settings=settings)
 
 
-def load_system_config(path, *, catalog=None):
+def load_system_config(path, *, catalog=None, inspect_sources=False):
     if catalog is None:
         from .builtins import builtin_catalog
         catalog = builtin_catalog()
-    config = load_harness_config(path)
-    return replace(config, profiles={key: configure_profile(value, catalog) for key, value in config.profiles.items()})
+    config = inspect_harness_sources(path) if inspect_sources else load_harness_config(path)
+    if not inspect_sources:
+        return replace(config, profiles={key: configure_profile(value, catalog) for key, value in config.profiles.items()})
+    profiles = {}
+    errors = dict(config.profile_errors)
+    for key, profile in config.profiles.items():
+        try:
+            profiles[key] = configure_profile(profile, catalog)
+        except (TypeError, ValueError, OSError) as exc:
+            errors[key] = f"Profile {key!r}: {exc}"
+    if not profiles and errors:
+        raise ValueError(errors.get(config.default_profile, next(iter(errors.values()))))
+    return replace(config, profiles=profiles, profile_errors=errors)
 
 
 def edit_grants(profile, grants, catalog):
@@ -503,8 +514,7 @@ def materialize_system(profile, destination, *, catalog=None, artifact_reader=No
                     stream.write(body)
         projected = replace(projected, model_catalog='models.yaml',
                             subscription_catalog=next(iter(model_companions or {}), None))
-    data = {'default_profile': profile.profile_id,
-            'profiles': {profile.profile_id: projected.to_dict(references=False)}}
+    data = HarnessConfig(profile.profile_id, {profile.profile_id: projected}).to_dict(references=False)
     network_resource = None
     if profile.network_file is not None:
         from fruitfly_agent.runtime_spec.documents import DocumentSource

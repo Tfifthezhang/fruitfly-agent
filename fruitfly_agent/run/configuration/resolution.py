@@ -40,7 +40,7 @@ def resolve_harness_selection(
         raise ValueError(f"harness config is not a regular file: {target}")
     if target.is_file():
         try:
-            config = load_harness_config(target, catalog=catalog)
+            config = load_harness_config(target, catalog=catalog, inspect_sources=allow_incomplete)
         except (TypeError, ValueError) as exc:
             raise ValueError(f'invalid harness configuration {target}: {exc}') from exc
         profile = config.select(profile_id)
@@ -66,7 +66,13 @@ def resolve_harness_selection(
                 _model_catalog_reference(model_path, target),
             )
         raise ValueError("no models.yaml found; configure a model catalog")
-    models = load_model_specs(model_catalog)
+    try:
+        models = load_model_specs(model_catalog)
+    except (OSError, TypeError, ValueError):
+        if not allow_incomplete:
+            raise
+        # Keep the damaged source visible in snapshot warnings and leave it intact.
+        return _incomplete_selection(target, catalog, _model_catalog_reference(model_catalog, target))
     selected_model = environment.get("FRUITFLY_MODEL_PROFILE")
     if selected_model is not None and not selected_model.strip():
         selected_model = None

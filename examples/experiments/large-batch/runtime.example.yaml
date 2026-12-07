@@ -1,8 +1,9 @@
+models:
+  file: ../../configuration/models.example.yaml
 default_profile: baseline
 profiles:
   baseline:
     models:
-      catalog: ../../configuration/models.example.yaml
       roles:
         subagent:
           inherit: executor

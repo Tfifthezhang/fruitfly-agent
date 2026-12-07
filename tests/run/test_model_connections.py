@@ -4,13 +4,15 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
+
+import yaml
 from unittest.mock import AsyncMock, patch
 from fruitfly_agent.run import RunApplicationFactory
 from fruitfly_agent.providers.registry import default_registry, load_model_specs
 from fruitfly_agent.interactive import TerminalConfigurationFrontend
 from tests.support.connections import connection_service, account_record, seed_directory
 from tests.support.provider_streams import SDKStream
-from tests.support.terminal import ScriptedLines
+from tests.support.terminal import MenuScriptedLines, ScriptedLines
 
 class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -35,9 +37,9 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.connections.stage('opencode-go', 'account-a', 'model-2', 'daily')
         self.factory.configuration.save()
         catalog = self.root / '.fruitfly/models.yaml'
-        self.assertEqual(set(load_model_specs(catalog, catalog.with_name('subscriptions.yaml'))), {'daily'})
-        self.assertEqual(catalog.read_text(), 'models: {}\n')
-        text = catalog.with_name('subscriptions.yaml').read_text()
+        self.assertEqual(set(load_model_specs(catalog)), {'daily'})
+        self.assertFalse(catalog.with_name('subscriptions.yaml').exists())
+        text = catalog.read_text()
         self.assertIn('connection:', text)
         self.assertNotIn('access_token', text)
         self.assertNotIn('offline-token', text)
@@ -45,13 +47,48 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.factory.configuration.snapshot().ready)
 
     def test_unreferenced_neighbor_does_not_enter_model_roles(self):
-        from dataclasses import replace
+        from tests.support.run import _write_catalog
+
+        _write_catalog(self.root / '.fruitfly/subscriptions.yaml', {'neighbor': 'offline'})
         self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
         self.factory.configuration.save()
         profile = self.factory.configuration.profile()
-        self.assertEqual(profile.subscription_catalog, 'subscriptions.yaml')
-        self.assertIn('daily', self.setup.models(profile))
-        self.assertNotIn('daily', self.setup.models(replace(profile, subscription_catalog=None)))
+        self.assertIsNone(profile.subscription_catalog)
+        self.assertEqual(set(self.setup.models(profile)), {'daily'})
+
+    async def test_empty_subscription_catalog_saves_returns_and_opens_new_session(self):
+        from dataclasses import replace
+        import yaml
+
+        primary = self.root / '.fruitfly/models.yaml'
+        primary.parent.mkdir(parents=True, exist_ok=True)
+        primary.write_text('models: {} # Keep models\nconnections: {} # Keep connections\n'
+                           'metadata: {authored: true}\n')
+        self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
+        output = io.StringIO()
+        frontend = TerminalConfigurationFrontend(self.factory.configuration,
+            input_stream=io.StringIO(), output_stream=output,
+            line_editor=MenuScriptedLines(output, 'back', '@Save and return',
+                'q', '@Discard changes'))
+        result = frontend.run_for_startup()
+        self.assertTrue(result.saved, output.getvalue())
+        self.assertIn('Save and return', output.getvalue())
+        self.assertNotIn('Could not save configuration', output.getvalue())
+        text = primary.read_text()
+        self.assertIn('# Keep models', text)
+        self.assertIn('# Keep connections', text)
+        self.assertEqual(yaml.safe_load(text)['metadata'], {'authored': True})
+        self.factory.reload_configuration()
+        self.assertTrue(self.factory.configuration.snapshot().ready)
+        self.assertEqual(self.factory.configuration.profile().model_profile, 'daily')
+        client = NS(base_url='https://opencode.ai/inference/go/v1', close=AsyncMock(),
+            chat=NS(completions=NS(create=AsyncMock())))
+        with patch('openai.AsyncOpenAI', return_value=client):
+            handle = await self.factory.open(resume=False, session_path=self.root / 'session.jsonl')
+        try:
+            client.chat.completions.create.assert_not_called()
+        finally:
+            await handle.close()
 
     def test_wizard_stages_key_variable_and_only_confirmed_model_options(self):
         from dataclasses import replace
@@ -68,7 +105,7 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.connections.stage('opencode-go', account, 'model-0', 'daily',
                                parameters={'reasoning_effort': 'high'})
         self.factory.configuration.save()
-        catalog = self.root / '.fruitfly/subscriptions.yaml'
+        catalog = self.root / '.fruitfly/models.yaml'
         spec = load_model_specs(catalog)['daily']
         self.assertEqual(spec.parameters, {'reasoning_effort': 'high'})
         self.assertEqual(spec.access['credential'], {'env': 'OPENCODE_GO_KEY'})
@@ -81,7 +118,7 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
         self.factory.configuration.save()
         directory = self.root / '.fruitfly'
-        catalog = directory / 'subscriptions.yaml'
+        catalog = directory / 'models.yaml'
         document = yaml.safe_load(catalog.read_text())
         connection = next(iter(document['connections'].values()))
         connection.pop('account')
@@ -100,9 +137,9 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.factory.configuration.save()
         destination = self.root.resolve() / 'export'
         export_configuration(self.root / '.fruitfly/config.yaml', destination, apply=True)
-        exported = load_model_specs(destination / 'models.yaml', destination / 'subscriptions.yaml')
+        exported = load_model_specs(destination / 'models.yaml')
         self.assertEqual(exported['daily'].model, 'model-0')
-        self.assertNotIn('offline-token', (destination / 'subscriptions.yaml').read_text())
+        self.assertNotIn('offline-token', (destination / 'models.yaml').read_text())
         self.assertFalse((destination / 'secrets.env').exists())
 
     def test_first_api_model_can_be_added_after_subscription_only_setup(self):
@@ -110,12 +147,13 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.factory.configuration.save()
         primary = self.root / '.fruitfly/models.yaml'
         companion = primary.with_name('subscriptions.yaml')
-        saved = companion.read_bytes()
+        saved = load_model_specs(primary)['daily']
         self.setup.stage('openai', dict(profile='api', model='offline-model', base_url='',
             context_window='8192', max_output_tokens='1024', api_key_env=''), 'fixture-api-key')
         self.factory.configuration.save()
-        self.assertEqual(set(load_model_specs(primary, companion)), {'api', 'daily'})
-        self.assertEqual(companion.read_bytes(), saved)
+        self.assertEqual(set(load_model_specs(primary)), {'api', 'daily'})
+        self.assertEqual(load_model_specs(primary)['daily'], saved)
+        self.assertFalse(companion.exists())
 
     def test_cancelled_selection_and_concurrent_source_change_do_not_publish(self):
         self.connections.stage('opencode-go', 'account-a', 'model-1', 'daily')
@@ -144,7 +182,7 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
             result = frontend.run()
         self.assertTrue(result.saved)
         network.assert_not_called()
-        self.assertEqual(load_model_specs(self.root / '.fruitfly/models.yaml', self.root / '.fruitfly/subscriptions.yaml')['daily'].model, 'model-0')
+        self.assertEqual(load_model_specs(self.root / '.fruitfly/models.yaml')['daily'].model, 'model-0')
         self.assertIn('Subscription · OpenCode Go', output.getvalue())
 
     async def test_saved_subscription_assembles_and_reports_real_usage_without_key_environment(self):
@@ -173,9 +211,11 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
         self.factory.configuration.save()
         catalog = self.root / '.fruitfly/models.yaml'
-        catalog = catalog.with_name('subscriptions.yaml')
         catalog.write_text('# authored header\n' + catalog.read_text().replace(
             '    model: model-0\n', '    model: model-0\n    parameters: {temperature: 0.2} # keep option\n'))
+        self.factory.reload_configuration()
+        self.setup = self.factory.configuration.model_setup
+        self.connections = self.setup.connections
         self.connections.stage('opencode-go', 'account-a', 'model-1', 'secondary')
         self.factory.configuration.save()
         import yaml
@@ -213,3 +253,130 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
             configure_credential(frontend._model_form(), self.setup, 'daily')
         manage.assert_called_once()
         self.assertEqual(frontend.input.tell(), 0)
+
+    def test_connection_inspection_rejects_duplicate_names_across_declared_catalogs(self):
+        from dataclasses import replace
+        text = ('models: {}\nconnections:\n  shared:\n'
+                '    api: {sdk: openai, protocol: responses, api_key_env: FIXTURE_KEY}\n')
+        primary = self.root / '.fruitfly/models.yaml'
+        primary.parent.mkdir(parents=True, exist_ok=True)
+        primary.write_text(text)
+        companion = primary.with_name('subscriptions.yaml')
+        companion.write_text(text)
+        self.factory.configuration.stage_profile(replace(self.factory.configuration.profile(),
+            subscription_catalog='subscriptions.yaml'))
+        with self.assertRaisesRegex(ValueError, 'Duplicate connection names'):
+            self.connections.accounts()
+        self.assertFalse(self.factory.configuration.snapshot().ready)
+        self.assertEqual(primary.read_text(), text)
+        self.assertEqual(companion.read_text(), text)
+
+    async def test_subscription_save_returns_and_starts_with_an_unselected_blank_profile(self):
+        from dataclasses import replace
+        from fruitfly_agent.run.configuration.profile import HarnessConfig, load_harness_config, save_harness_config
+        from tests.support.run import _write_catalog
+
+        primary = self.root / '.fruitfly/models.yaml'
+        _write_catalog(primary, {'api-a': 'first', 'api-b': 'second'})
+        from fruitfly_agent.run.configuration.scaffolding import system_templates
+        path = self.factory.configuration.config_path
+        path.write_text(system_templates()['default-config.yaml'])
+        profile = replace(load_harness_config(path).select(), model_profile='api-a')
+        unused = replace(profile, profile_id='project-default', model_profile=None,
+                         model_roles={key: value for key, value in profile.model_roles.items() if key != 'executor'})
+        save_harness_config(path, HarnessConfig(profile.profile_id,
+            {profile.profile_id: profile, unused.profile_id: unused}))
+        self.factory.reload_configuration()
+        controller = self.factory.configuration
+        before = load_model_specs(primary)
+        original_unused = load_harness_config(path).profiles['project-default'].to_dict()
+        output = io.StringIO()
+        frontend = TerminalConfigurationFrontend(controller, input_stream=io.StringIO(), output_stream=output,
+            line_editor=MenuScriptedLines(output, '@model', '@Add model…', '@Subscription',
+                '@Subscription · OpenCode Go', '1', '1', '@Use model', 'daily', '@Stage model',
+                'back', '@Save and return', 'q', '@Discard changes'))
+        self.assertTrue(frontend.run_for_startup().saved, output.getvalue())
+        self.assertNotIn('Could not save configuration', output.getvalue())
+        after = load_model_specs(primary)
+        self.assertEqual({key: after[key] for key in before}, before)
+        saved = load_harness_config(path)
+        self.assertEqual(saved.select().model_profile, 'daily')
+        self.assertEqual(saved.profiles['project-default'].to_dict(), original_unused)
+        self.factory.reload_configuration()
+        self.assertTrue(self.factory.configuration.snapshot().ready)
+        client = NS(base_url='https://opencode.ai/inference/go/v1', close=AsyncMock(),
+            chat=NS(completions=NS(create=AsyncMock())))
+        with patch('openai.AsyncOpenAI', return_value=client):
+            handle = await self.factory.open(resume=False, session_path=self.root / 'session.jsonl')
+        try:
+            client.chat.completions.create.assert_not_called()
+        finally:
+            await handle.close()
+
+    def test_save_allows_unselected_executor_but_rejects_invalid_explicit_reference(self):
+        from dataclasses import replace
+        from fruitfly_agent.runtime_spec.profiles import load_harness_config
+        from tests.support.run import _write_catalog
+
+        _write_catalog(self.root / '.fruitfly/models.yaml', {'api-a': 'first', 'api-b': 'second'})
+        controller = self.factory.configuration
+        selected = replace(controller.profile(), model_profile=None)
+        unused = replace(selected, profile_id='unused')
+        for setup in (self.setup, None):
+            with self.subTest(setup=setup is not None):
+                controller.model_setup = setup
+                controller.stage_profile(selected)
+                controller.stage_profile(unused)
+                report = controller.snapshot()
+                problem = next(problem for problem in report.problems if problem.code == 'missing_model')
+                self.assertEqual(problem.operations, ('start', 'apply'))
+                controller.save()
+                self.assertIsNone(load_harness_config(controller.config_path).select().model_profile)
+                saved = controller.config_path.read_bytes()
+                controller.stage_profile(replace(unused, model_profile='missing'))
+                with self.assertRaises(ValueError):
+                    controller.save()
+                self.assertEqual(controller.config_path.read_bytes(), saved)
+        controller.model_setup = self.setup
+
+    def test_consolidation_preserves_aliases_and_later_subscription_edits(self):
+        from fruitfly_agent.run.configuration.conversion import consolidate_catalogs
+        from dataclasses import replace
+
+        controller = self.factory.configuration
+        primary = self.root / '.fruitfly/models.yaml'
+        primary.parent.mkdir(parents=True, exist_ok=True)
+        primary.write_text('models: {}\n')
+        primary.with_name('subscriptions.yaml').write_text('models: {}\n')
+        self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
+        controller.save()
+        config = controller.config_path
+        primary.rename(primary.with_name('subscriptions.yaml'))
+        primary.write_text('models: {}\n')
+        profile = replace(controller.profile(), subscription_catalog='subscriptions.yaml')
+        authored = profile.to_dict()
+        authored['models'].update(catalog='models.yaml', subscriptions='subscriptions.yaml')
+        config.write_text(yaml.safe_dump({'default_profile': profile.profile_id,
+            'profiles': {profile.profile_id: authored}}))
+        from fruitfly_agent.runtime_spec.profiles import load_harness_config
+        with self.assertRaisesRegex(ValueError, 'profile models'):
+            load_harness_config(config)
+        sources = profile.model_sources(config)
+        expected = load_model_specs(*sources)
+        originals = {path: path.read_bytes() for path in (*sources, config)}
+        target = consolidate_catalogs(config)
+        self.assertFalse(target.exists())
+        self.assertEqual(config.read_bytes(), originals[config])
+        self.assertEqual(consolidate_catalogs(config, apply=True), target)
+        self.assertEqual(load_model_specs(target), expected)
+        self.assertEqual(yaml.safe_load(config.read_bytes())['models'], {'file': target.name})
+        self.assertEqual(config.with_suffix('.yaml.before-consolidation.bak').read_bytes(), originals[config])
+        self.factory.reload_configuration()
+        controller = self.factory.configuration
+        self.assertEqual(controller.profile().model_sources(config), (target,))
+        controller.model_setup.connections.stage('opencode-go', 'account-a', 'model-1', 'second')
+        controller.save()
+        self.assertEqual(set(load_model_specs(target)), {'daily', 'second'})
+        self.assertEqual(controller.profile().model_sources(config), (target,))
+        for path in sources:
+            self.assertEqual(path.read_bytes(), originals[path])

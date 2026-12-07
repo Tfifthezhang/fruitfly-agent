@@ -173,6 +173,21 @@ class HarnessSelectionTest(unittest.TestCase):
         RunConfigurationController(chosen, builtin_catalog()).save()
         self.assertEqual(self.selection(environment={"FRUITFLY_MODEL_PROFILE": "missing"}).profile.model_profile, "b")
 
+    def test_prepared_application_detects_a_draft_revision_even_after_values_are_restored(self):
+        _write_catalog(self.root / ".fruitfly/models.yaml", {"a": "model-a", "b": "model-b"})
+        selection = self.selection(environment={"FRUITFLY_MODEL_PROFILE": "a"})
+        controller = RunConfigurationController(selection, builtin_catalog())
+        before = controller.snapshot()
+        prepared = controller.prepare_application({})
+        controller.select_model("b")
+        controller.select_model("a")
+        after = controller.snapshot()
+        self.assertEqual(after.model_profile, before.model_profile)
+        self.assertGreater(after.revision, before.revision)
+        with self.assertRaisesRegex(ValueError, "draft changed"):
+            prepared.commit(lambda: self.fail("stale preparation must not activate"))
+        self.assertFalse(controller.config_path.exists())
+
     def test_controller_saves_profile_state_without_activating_it(self) -> None:
         root = self.root
         _write_catalog(root / ".fruitfly/models.yaml", {"a": "model-a", "b": "model-b"})

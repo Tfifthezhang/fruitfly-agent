@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Mapping
+from dataclasses import replace
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fruitfly_agent.interactive import ConfigurationActionResult, ConfigurationSnapshot
+from fruitfly_agent.interactive.contracts.configuration import ConfigurationProblem
 from fruitfly_agent.lab.catalog import (
     LabCatalog,
     MechanismSelection,
@@ -15,29 +16,21 @@ from fruitfly_agent.lab.catalog import (
 from .profile import (
     HarnessConfig,
     HarnessProfile,
-    save_harness_config,
     load_harness_config,
 )
 from fruitfly_agent.providers.registry import load_model_specs
 from fruitfly_agent.run.storage.artifacts import DataArtifactStore
 from .views import mechanism_views, prompt_choices
-from .resolution import HarnessSelection, model_catalog_path, resolve_profile_models
+from .validation import inactive_profile_problems
+from .resolution import HarnessSelection, model_catalog_path
 from .persistence import FileTransaction, write_bytes
+from .planning import PreparedConfiguration
+from .draft import ConfigurationDraft
 from fruitfly_agent.providers.specs import ModelSpec
 
 if TYPE_CHECKING:
     from .model_setup import RunModelSetup
     from .mechanism_setup import RunMechanismSetup
-
-
-@dataclass(frozen=True)
-class PreparedConfiguration:
-    """Frozen assembly inputs and a host-owned commit operation."""
-
-    selection: HarnessSelection
-    models: Mapping[str, ModelSpec]
-    environment: Mapping[str, str] = field(repr=False)
-    commit: Callable[[Callable[[], None]], None] = field(repr=False)
 
 
 class RunConfigurationController:
@@ -58,8 +51,7 @@ class RunConfigurationController:
         self.read_only = read_only
         self._secret_resolver = secret_resolver
         self.default_config_path = default_config_path or selection.config_path.parent / "default-config.yaml"
-        self._draft = selection.config
-        self._selected = selection.profile.profile_id
+        self._draft = ConfigurationDraft(selection.config, selection.profile.profile_id)
         self._original_selected = selection.profile.profile_id
         self._path = selection.config_path
         self._catalog = catalog
@@ -76,7 +68,7 @@ class RunConfigurationController:
         return self._path
 
     def profile(self, profile_id: str | None = None) -> HarnessProfile:
-        return self._draft.select(profile_id or self._selected)
+        return self._draft.config.select(profile_id or self._draft.selected)
 
     def stage_profile(self, profile: HarnessProfile) -> None:
         self._assert_editable()
@@ -134,71 +126,78 @@ class RunConfigurationController:
 
     def snapshot(self) -> ConfigurationSnapshot:
         from fruitfly_agent.run.storage.prompts import resolve_base_prompt
-        profile = self._draft.select(self._selected)
+        profile = self._draft.config.select(self._draft.selected)
         warnings: list[str] = []
-        ready = True
+        problems: list[ConfigurationProblem] = []
+        def report(code: str, message: str, *, operations=("start", "apply"), component="", source="") -> None:
+            warnings.append(message)
+            problems.append(ConfigurationProblem(
+                code, profile.profile_id, message, operations, component, source or str(self._path)))
+
         for source in profile.source_files:
-            if source.path.startswith('package:'):
-                try:
-                    source.check()
-                except (OSError, ValueError) as exc:
-                    warnings.append(str(exc) + '; reload configuration before applying')
-                    ready = False
+            try:
+                source.check()
+            except (OSError, ValueError) as exc:
+                report("source_changed", str(exc) + "; reload configuration before applying",
+                       operations=("save", "start", "apply", "export"), source=source.path)
         try:
             models = self._models(profile)
             selected_model = profile.model_profile
             if selected_model is None and len(models) == 1:
                 selected_model = next(iter(models))
             elif selected_model is None:
-                warnings.append("select one model profile before saving")
-                ready = False
+                report("missing_model", "Select an executor model before starting")
             elif selected_model not in models:
-                warnings.append(f"unknown model profile {selected_model!r}")
-                ready = False
+                report("unknown_model", f"unknown model profile {selected_model!r}")
         except (OSError, TypeError, ValueError) as exc:
             models = {}
             selected_model = profile.model_profile
-            warnings.append(str(exc))
-            ready = False
+            report("invalid_catalog", str(exc), operations=("save", "start", "apply", "export"),
+                   source=str(model_catalog_path(profile, self._path)))
         if self._secret_resolver is not None and selected_model in models:
             name = models[selected_model].provider.api_key_env
             if not self._model_credential_available(models[selected_model]):
-                warnings.append(f"missing model credential: {name}")
-                ready = False
+                report("model_credential", f"missing model credential: {name}")
         if self.model_setup is not None and selected_model is not None and selected_model in models:
-            if self.model_setup.credential_status(selected_model) in {'API key missing', 'Authorization required'}:
-                warnings.append('missing model credential: ' + models[selected_model].provider.api_key_env)
-                ready = False
+            status = self.model_setup.credential_status(selected_model)
+            if status == 'Authorization required':
+                report("model_credential", f"Model {selected_model!r} requires account authorization. Open Configure → model → Connections…")
+            elif status == 'API key missing':
+                report("model_credential", 'missing model credential: ' + models[selected_model].provider.api_key_env)
+        if selected_model in models:
+            aliases = profile.resolved_model_roles(selected_model)
+            for role, alias in aliases.items():
+                if alias not in models:
+                    report("unknown_role_model", f"Model role {role!r} references unknown alias {alias!r}",
+                           operations=("save", "start", "apply", "export"))
         if self.read_only:
             try:
                 credential_missing = [name for name in self._catalog.required_credentials(profile.mechanisms)
                            if self._secret_resolver is not None and not self._secret_resolver(name)]
                 for name in self._catalog.required_model_profiles(profile.mechanisms):
                     if name not in models:
-                        warnings.append(f"unknown auxiliary model profile {name!r}")
-                        ready = False
+                        report("runtime_requirement", f"unknown auxiliary model profile {name!r}")
                     elif self._secret_resolver is not None and not self._model_credential_available(models[name]):
                         credential_missing.append(models[name].provider.api_key_env)
                 if credential_missing:
-                    warnings.append("missing credentials: " + ", ".join(credential_missing))
-                    ready = False
+                    report("runtime_requirement", "missing credentials: " + ", ".join(credential_missing))
             except (TypeError, ValueError) as exc:
-                warnings.append(str(exc))
-                ready = False
+                report("runtime_requirement", str(exc))
         try:
             self._catalog.resolve(profile.mechanisms)
         except (TypeError, ValueError) as exc:
-            warnings.append(str(exc))
-            ready = False
+            report("runtime_requirement", str(exc))
         try:
             _, prompt_identity = resolve_base_prompt(profile.prompt, self._artifact_store, contents=profile.artifact_contents)
             prompt_label = prompt_identity["label"]
         except (OSError, TypeError, ValueError) as exc:
-            warnings.append(str(exc))
+            report("invalid_prompt", str(exc), operations=("save", "start", "apply", "export"))
             prompt_label = profile.prompt
-            ready = False
         prompt_options, prompt_labels, prompt_groups = self._prompt_choices(profile)
-        mechanisms, selection_groups = mechanism_views(profile, self._catalog, warnings)
+        view_warnings: list[str] = []
+        mechanisms, selection_groups = mechanism_views(profile, self._catalog, view_warnings)
+        for message in view_warnings:
+            report("invalid_component", message, operations=("save", "start", "apply", "export"))
         if self.mechanism_setup is not None:
             projected = []
             for mechanism in mechanisms:
@@ -212,8 +211,7 @@ class RunConfigurationController:
                         *(name + (': set' if available else ': missing') for name, available in status)))
                     missing_names = [name for name, available in status if not available]
                     if mechanism.enabled and missing_names:
-                        warnings.append(mechanism.label + ': missing credentials: ' + ', '.join(missing_names))
-                        ready = False
+                        report("runtime_requirement", mechanism.label + ': missing credentials: ' + ', '.join(missing_names))
                 if definition.setup is not None:
                     try:
                         missing = self.mechanism_setup.issues(mechanism.mechanism_id)
@@ -222,15 +220,26 @@ class RunConfigurationController:
                     mechanism = replace(mechanism, setup_available=True,
                         setup_status='Missing: ' + ', '.join(missing) if missing else 'Ready; credentials set')
                     if mechanism.enabled and missing:
-                        warnings.append(f'{mechanism.label}: missing ' + ', '.join(missing) +
-                            '. Open Configure → ' + mechanism.category.capitalize() + ' → ' + mechanism.label + ' → Set up…')
-                        ready = False
+                        message = (f"{mechanism.label}: missing {', '.join(missing)}. "
+                                   f"Open Configure → {mechanism.category.capitalize()} → "
+                                   f"{mechanism.label} → Set up…")
+                        document = next((document for document in profile.component_documents
+                                         if document.id == mechanism.mechanism_id), None)
+                        report("incomplete_setup", message, component=mechanism.mechanism_id,
+                               source=document.source if document else str(self._path))
                 projected.append(mechanism)
             mechanisms = tuple(projected)
+        problems.extend(ConfigurationProblem("invalid_profile_source", profile_id, message,
+            ("save", "start", "apply", "export"), source=str(self._path))
+            for profile_id, message in self._draft.config.profile_errors.items())
+        problems.extend(inactive_profile_problems(
+            self._draft.config, self._draft.selected, self._path, self._catalog, self._models,
+            self._model_credential_available, self.mechanism_setup,
+        ))
         return ConfigurationSnapshot(
             config_path=str(self._path),
-            selected_profile=self._selected,
-            profiles=tuple(sorted(self._draft.profiles)),
+            selected_profile=self._draft.selected,
+            profiles=tuple(sorted(self._draft.config.profiles)),
             model_catalog=profile.model_catalog,
             model_profile=selected_model,
             model_profiles=tuple(sorted(models)),
@@ -241,21 +250,35 @@ class RunConfigurationController:
             prompt_options=prompt_options,
             prompt_option_labels=prompt_labels,
             prompt_option_groups=prompt_groups,
-            ready=ready,
+            ready=not any("start" in problem.operations and problem.profile == self._draft.selected
+                          for problem in problems),
             changed=self._is_changed(),
             warnings=tuple(warnings),
+            problems=tuple(problems),
+            revision=self._draft.revision,
+            source_fingerprints=tuple((source.path, source.digest) for source in profile.source_files),
         )
+
+    def saved_snapshot(self) -> ConfigurationSnapshot | None:
+        """Describe the saved configuration without consulting pending forms or secrets."""
+        if not self._persisted:
+            return None
+        selection = HarnessSelection(self._original, self._original.select(self._original_selected),
+                                     self._path, True)
+        resolver = self.model_setup.environment.get if self.model_setup is not None else self._secret_resolver
+        saved = RunConfigurationController(selection, self._catalog, self._artifact_store,
+            read_only=True, secret_resolver=resolver)
+        return saved.snapshot()
 
     def select_profile(self, profile_id: str) -> ConfigurationActionResult:
         self._assert_editable()
-        self._draft.select(profile_id)
-        self._selected = profile_id
+        self._draft.update(self._draft.config, selected=profile_id)
         return _changed(
             f"staged profile {profile_id!r}; save, then apply or start a session"
         )
 
     def select_model(self, model_profile: str) -> ConfigurationActionResult:
-        profile = self._draft.select(self._selected)
+        profile = self._draft.config.select(self._draft.selected)
         models = self._models(profile)
         if model_profile not in models:
             available = ", ".join(sorted(models)) or "none"
@@ -270,7 +293,7 @@ class RunConfigurationController:
     def select_prompt(self, reference: str) -> ConfigurationActionResult:
         from fruitfly_agent.run.storage.prompts import resolve_base_prompt
         resolve_base_prompt(reference, self._artifact_store)
-        profile = self._draft.select(self._selected)
+        profile = self._draft.config.select(self._draft.selected)
         self._replace_profile(replace(profile, prompt=reference))
         return _changed(f"staged base prompt {reference!r}; save, then apply or start a session")
 
@@ -280,12 +303,12 @@ class RunConfigurationController:
             return self.select_prompt(reference)
         if kind == 'configuration':
             from fruitfly_agent.runtime_spec import apply_profile_binding
-            profile = self._draft.select(self._selected)
+            profile = self._draft.config.select(self._draft.selected)
             self._replace_profile(apply_profile_binding(profile, kind, key, self._artifact_store.read_text(reference)))
             return _changed('staged execution configuration; save before applying settings')
         if kind != "artifact":
             raise ValueError("unsupported target binding kind")
-        profile = self._draft.select(self._selected)
+        profile = self._draft.config.select(self._draft.selected)
         slots = self._catalog.artifact_slots(profile.mechanisms)
         if key not in slots:
             raise ValueError("target slot is not enabled")
@@ -304,11 +327,18 @@ class RunConfigurationController:
         value = path.strip()
         if not value:
             raise ValueError("model catalog path must not be empty")
-        profile = self._draft.select(self._selected)
-        candidate = replace(profile, model_catalog=value, model_profile=None)
+        profile = self._draft.config.select(self._draft.selected)
+        self._assert_editable()
+        roles = {role: binding for role, binding in profile.model_roles.items() if role != "executor"}
+        candidate = replace(profile, model_catalog=value, model_profile=None, model_roles=roles)
         models = load_model_specs(*candidate.model_sources(self._path))
         selected = next(iter(models)) if len(models) == 1 else None
-        self._replace_profile(replace(candidate, model_profile=selected))
+        profiles = {
+            key: replace(item, model_catalog=value) if key != self._draft.selected
+            else replace(candidate, model_profile=selected)
+            for key, item in self._draft.config.profiles.items()
+        }
+        self._draft.update(replace(self._draft.config, profiles=profiles))
         suffix = f" and selected {selected!r}" if selected is not None else ""
         return _changed(
             f"staged model catalog {value!r}{suffix}; "
@@ -322,7 +352,7 @@ class RunConfigurationController:
         enabled: bool,
     ) -> ConfigurationActionResult:
         definition = self._catalog.get(mechanism_id)
-        profile = self._draft.select(self._selected)
+        profile = self._draft.config.select(self._draft.selected)
         selections = {
             item.mechanism_id: item for item in profile.mechanisms
         }
@@ -434,8 +464,8 @@ class RunConfigurationController:
             raise ValueError(f"option {option_id!r} is not in selection group {group_id!r}")
         if option_id is None and not members[0].selection_group_allow_disabled:
             raise ValueError(f"selection group {group_id!r} cannot be disabled")
-        profile = self._draft.select(self._selected)
-        original_draft = self._draft
+        profile = self._draft.config.select(self._draft.selected)
+        original_draft = self._draft.config
         try:
             selected = {item.mechanism_id: item for item in profile.mechanisms}
             if option_id is None:
@@ -451,10 +481,10 @@ class RunConfigurationController:
                         selected[mechanism_id] = replace(existing, enabled=False)
                 self._replace_profile(replace(profile, mechanisms=tuple(selected.values())))
                 self.set_mechanism(option_id, enabled=True)
-            candidate = self._draft.select(self._selected)
+            candidate = self._draft.config.select(self._draft.selected)
             self._catalog.resolve(candidate.mechanisms)
         except BaseException:
-            self._draft = original_draft
+            self._draft.update(original_draft)
             raise
         return _changed(f"staged selection {option_id or 'disabled'} in {group_id}; save, then apply or start a session")
 
@@ -477,7 +507,7 @@ class RunConfigurationController:
                 f"(available: {available})"
             ) from exc
         parsed = parameter.parse(value)
-        profile = self._draft.select(self._selected)
+        profile = self._draft.config.select(self._draft.selected)
         selections = list(profile.mechanisms)
         index = next((i for i, item in enumerate(selections)
                       if item.mechanism_id == mechanism_id), len(selections))
@@ -506,7 +536,7 @@ class RunConfigurationController:
     def network_targets(self) -> dict[str, tuple[str, ...]]:
         from fruitfly_agent.providers.connections.registry import builtin_connections
         connections = {item.id for item in builtin_connections().definitions()}
-        for profile in self._draft.profiles.values():
+        for profile in self._draft.config.profiles.values():
             connections.update(spec.connection_id for spec in self._models(profile).values()
                                if spec.connection_id is not None)
         services: set[str] = set()
@@ -515,7 +545,7 @@ class RunConfigurationController:
             discover = definition.network_services
             if discover is None:
                 continue
-            for profile in self._draft.profiles.values():
+            for profile in self._draft.config.profiles.values():
                 identifier = definition.descriptor.mechanism_id
                 values = next((item.parameters for item in profile.mechanisms
                                if item.mechanism_id == identifier), {})
@@ -527,13 +557,13 @@ class RunConfigurationController:
         from fruitfly_agent.providers.connections.registry import builtin_connections
 
         connections = {item.id: item.label for item in builtin_connections().definitions()}
-        models = [spec for profile in self._draft.profiles.values() for spec in self._models(profile).values()]
+        models = [spec for profile in self._draft.config.profiles.values() for spec in self._models(profile).values()]
         labels = {}
         workspace = self.model_setup.workspace if self.model_setup is not None else self._path.parent
         for definition in self._catalog.definitions():
             if definition.network_services is None:
                 continue
-            for profile in self._draft.profiles.values():
+            for profile in self._draft.config.profiles.values():
                 values = next((item.parameters for item in profile.mechanisms
                                if item.mechanism_id == definition.descriptor.mechanism_id), {})
                 for key in definition.network_services(definition.descriptor.normalize_parameters(values), workspace):
@@ -581,7 +611,7 @@ class RunConfigurationController:
             raise ValueError('Network policy must be a separate file inside the configuration directory')
         if target == self._path.with_name('secrets.env').resolve():
             raise ValueError('Network policy cannot overwrite the secret file')
-        if any(target in item.model_sources(self._path) for item in self._draft.profiles.values()):
+        if any(target in item.model_sources(self._path) for item in self._draft.config.profiles.values()):
             raise ValueError('Network policy cannot overwrite a model catalog')
         if profile.network_file is None and target.exists():
             raise ValueError('Reference the existing network.yaml before editing')
@@ -596,88 +626,134 @@ class RunConfigurationController:
                 self.model_setup.credentials.check(name, value)
             self.model_setup.credentials.values.update({name: value for name, value in secrets.items() if value})
         profiles = {key: replace(item, network_file=reference, network_content=content)
-                    for key, item in self._draft.profiles.items()}
-        self._draft = replace(self._draft, profiles=profiles)
+                    for key, item in self._draft.config.profiles.items()}
+        self._draft.update(replace(self._draft.config, profiles=profiles))
         return _changed('Network settings staged')
 
     def _validated_config(self) -> HarnessConfig:
         self._assert_editable()
         from fruitfly_agent.run.storage.prompts import resolve_base_prompt
-        candidate = HarnessConfig(
-            default_profile=self._selected,
-            profiles=self._draft.profiles,
-        )
+        if self._draft.config.profile_errors:
+            raise ValueError("Repair and reload unavailable profiles before saving: "
+                             + ", ".join(sorted(self._draft.config.profile_errors)))
+        candidate = replace(self._draft.config, default_profile=self._draft.selected)
         for profile in candidate.profiles.values():
             for source in profile.source_files:
                 source.check()
             self._catalog.resolve(profile.mechanisms)
-            if self.mechanism_setup is not None:
-                for item in profile.mechanisms:
-                    if item.enabled and self.mechanism_setup.issues(item.mechanism_id, profile):
-                        raise ValueError('Setup is incomplete. Open Configure and complete the selected mechanism’s Set up… form')
-            if self.model_setup is None:
-                resolve_profile_models(profile, self._path)
-            else:
+            bindings = {value for role, value in profile.model_roles.items()
+                        if role != "executor" and isinstance(value, str)}
+            if profile.model_profile is not None:
+                bindings.add(profile.model_profile)
+            if bindings or any(path.exists() for path in profile.model_sources(self._path)):
                 models = self._models(profile)
-                if profile.model_profile not in models and not (profile.model_profile is None and len(models) == 1):
-                    raise ValueError("Select a valid model before saving")
+                missing = bindings - models.keys()
+                if missing:
+                    raise ValueError(
+                        f"Select a valid model before saving (profile {profile.profile_id!r}): "
+                        + ", ".join(sorted(missing))
+                    )
             resolve_base_prompt(profile.prompt, self._artifact_store, contents=profile.artifact_contents)
         return candidate
 
+    def review_changes(self) -> tuple[str, ...]:
+        """Describe draft changes without exposing setting or credential values."""
+        rows = []
+        if self._draft.selected != self._original_selected:
+            rows.append(f"Selected profile: {self._draft.selected}")
+        for name, profile in self._draft.config.profiles.items():
+            original = self._original.profiles.get(name)
+            if original is None:
+                rows.append(f"New profile: {name}")
+            elif original != profile:
+                rows.append(f"Updated profile: {name}")
+                if original.model_profile != profile.model_profile:
+                    rows.append(f"Executor: {profile.model_profile or 'Unselected'}")
+                previous = {item.mechanism_id: item for item in original.mechanisms}
+                for item in profile.mechanisms:
+                    if previous.pop(item.mechanism_id, None) != item:
+                        rows.append(f"Updated component: {item.mechanism_id}")
+                rows.extend(f"Removed component: {identifier}" for identifier in previous)
+        if self.model_setup is not None and self.model_setup.changed:
+            rows.append("Model or credential changes staged")
+        if not self._persisted:
+            rows.append("Create system configuration")
+        if rows:
+            try:
+                prepared = self._prepare_commit({})
+            except (OSError, TypeError, ValueError) as exc:
+                rows.append(f"Save blocked: {exc}")
+            else:
+                rows.extend(f"Write: {path}" for path in prepared.destinations)
+        return tuple(rows)
+
     def prepare_application(self, environment: Mapping[str, str]) -> PreparedConfiguration:
+        blockers = [problem.message for problem in self.snapshot().blockers("apply")
+                    if problem.code == "incomplete_setup"]
+        if blockers:
+            raise ValueError("Cannot apply configuration: " + "; ".join(blockers))
+        return self._prepare_commit(environment, for_application=True)
+
+    def _prepare_commit(self, environment: Mapping[str, str], *, for_application: bool = False) -> PreparedConfiguration:
         """Freeze a draft for assembly; only activation may publish its files."""
         from copy import deepcopy
-        candidate = deepcopy(self._validated_config())
+        validated = deepcopy(self._validated_config())
+        candidate = validated
         setup = self.model_setup
-        payloads = setup.payloads() if setup is not None else {}
+        model_payloads = setup.payloads() if setup is not None and setup.changed else {}
         secrets = dict(setup.credentials.values) if setup is not None else {}
         from .component_files import prepare_component_files
         candidate, components = prepare_component_files(self._path, candidate, self._catalog, self._artifact_store.read_text)
-        payloads = {**payloads, **{path: data.decode('utf-8') for path, data in components.items()}}
+        if model_payloads.keys() & components.keys():
+            raise ValueError("Component output conflicts with a model or credential file")
+        payloads = {**model_payloads, **{path: data.decode('utf-8') for path, data in components.items()}}
         profile = candidate.select()
         from .network import network_payload
         network = network_payload(self._path, profile)
         if network.keys() & payloads.keys():
             raise ValueError('Network policy conflicts with another configuration document')
         payloads = {**payloads, **network}
-        models = deepcopy(self._models(profile))
-        files = FileTransaction.capture((*payloads, self._path, *profile.model_sources(self._path),
-            *(Path(source.path) for source in profile.source_files if not source.path.startswith('package:'))))
-        draft = deepcopy(self._draft)
-        selected = self._selected
+        models = deepcopy(self._models(profile)) if for_application else {}
+        sources = tuple(source for item in candidate.profiles.values() for source in item.source_files)
+        model_paths = tuple(path for item in candidate.profiles.values() for path in item.model_sources(self._path))
+        if self._path in payloads or (components.keys() | network.keys()) & set(model_paths):
+            raise ValueError("Configuration documents have conflicting write destinations")
+        files = FileTransaction.capture((*payloads, self._path, *model_paths,
+            *(Path(source.path) for source in sources if not source.path.startswith('package:'))))
+        revision = self._draft.revision
+        original_draft = deepcopy(self._draft.config)
+        selected = self._draft.selected
 
         def commit(activate):
-            for source in profile.source_files:
-                if source.path.startswith('package:'):
-                    source.check()
-            if (self._draft != draft or self._selected != selected or
-                    setup is not None and (setup.payloads() != {path: text for path, text in payloads.items() if path not in components and path not in network} or setup.credentials.values != secrets)):
-                raise ValueError('configuration draft changed while preparing; retry application')
+            for source in sources:
+                source.check()
+            if self._draft.revision != revision or self._draft.config != original_draft:
+                raise ValueError("Configuration draft changed while preparing; retry")
+            if setup is not None:
+                current_payloads = setup.payloads() if setup.changed else {}
+                if current_payloads != model_payloads or setup.credentials.values != secrets:
+                    raise ValueError("Model or credential draft changed while preparing; retry")
             with files.writing((*payloads, self._path)):
                 for path, text in payloads.items():
                     write_bytes(path, text.encode('utf-8'))
                 from fruitfly_agent.runtime_spec.profiles import save_harness_config as save_prepared
                 save_prepared(self._path, candidate)
+                accepted = self._saved_configuration(
+                    candidate if for_application else validated, candidate)
                 activate()
             if setup is not None:
                 setup.environment.update(secrets)
                 setup.reset()
-            self._accept_saved(candidate)
+            self._draft.update(accepted)
+            self._original = accepted
+            self._original_selected = selected
+            self._persisted = True
 
         return PreparedConfiguration(HarnessSelection(candidate, profile, self._path, True),
-            models, {**environment, **secrets}, commit)
+            models, {**environment, **secrets}, commit, (*payloads, self._path))
 
     def save(self) -> ConfigurationActionResult:
-        candidate = self._validated_config()
-        if candidate.select().network_content is not None:
-            self.prepare_application({}).commit(lambda: None)
-            return ConfigurationActionResult('Network settings saved', saved=True)
-        if self.model_setup is not None and self.model_setup.changed:
-            self.model_setup.persist(lambda: save_harness_config(self._path, candidate, catalog=self._catalog,
-                artifact_reader=self._artifact_store.read_text))
-        else:
-            save_harness_config(self._path, candidate, catalog=self._catalog, artifact_reader=self._artifact_store.read_text)
-        self._accept_saved(candidate)
+        self._prepare_commit({}).commit(lambda: None)
         return ConfigurationActionResult(
             message=(
                 f"saved {self._path}; apply settings or use them on a later start or recovery"
@@ -685,45 +761,39 @@ class RunConfigurationController:
             saved=True,
         )
 
-    def _accept_saved(self, candidate: HarnessConfig) -> None:
+    def _saved_configuration(self, candidate: HarnessConfig, published: HarnessConfig) -> HarnessConfig:
         import hashlib
         from fruitfly_agent.runtime_spec.documents import DocumentSource
-        from .component_files import prepare_component_files
-        _, payloads = prepare_component_files(self._path, candidate, self._catalog, self._artifact_store.read_text)
         profiles = {}
         for key, profile in candidate.profiles.items():
-            sources = {source.path: source for source in profile.source_files}
-            paths = {Path(source.path) for source in profile.source_files if not source.path.startswith('package:')}
-            for path in (*paths, *payloads, self._path):
-                sources[str(path)] = DocumentSource(str(path), hashlib.sha256(path.read_bytes()).hexdigest())
+            sources = {}
+            published_profile = published.profiles[key]
+            paths = [self._path]
+            paths.extend(Path(document.source) for document in published_profile.component_documents
+                         if document.source and "file" in document.reference)
+            paths.extend(path for path in published_profile.model_sources(self._path) if path.is_file())
             if profile.network_file is not None:
                 from .network import network_path
-                path = network_path(self._path, profile.network_file)
+                paths.append(network_path(self._path, profile.network_file))
+            for path in dict.fromkeys(paths):
                 sources[str(path)] = DocumentSource(str(path), hashlib.sha256(path.read_bytes()).hexdigest())
+            sources.update((source.path, source) for source in profile.source_files if source.path.startswith('package:'))
             profiles[key] = replace(profile, network_content=None, source_files=tuple(sources.values()))
-        candidate = replace(candidate, profiles=profiles)
-        self._draft = candidate
-        self._original = candidate
-        self._original_selected = self._selected
-        self._persisted = True
+        return replace(candidate, profiles=profiles)
 
     def reset(self) -> ConfigurationActionResult:
         if self.model_setup is not None:
             self.model_setup.reset()
-        self._draft = self._original
-        self._selected = self._original_selected
+        self._draft.update(self._original, selected=self._original_selected)
         return ConfigurationActionResult(
             "discarded staged changes; current session was unchanged"
         )
 
     def _replace_profile(self, profile: HarnessProfile) -> None:
         self._assert_editable()
-        profiles = dict(self._draft.profiles)
+        profiles = dict(self._draft.config.profiles)
         profiles[profile.profile_id] = profile
-        self._draft = HarnessConfig(
-            default_profile=self._draft.default_profile,
-            profiles=profiles,
-        )
+        self._draft.update(replace(self._draft.config, profiles=profiles))
 
     def _assert_editable(self) -> None:
         if self.read_only:
@@ -732,8 +802,8 @@ class RunConfigurationController:
     def _is_changed(self) -> bool:
         return (
             not self._persisted
-            or self._draft != self._original
-            or self._selected != self._original_selected
+            or self._draft.config != self._original
+            or self._draft.selected != self._original_selected
             or (self.model_setup is not None and self.model_setup.changed)
         )
 

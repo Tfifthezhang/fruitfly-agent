@@ -84,8 +84,8 @@ template's remote model compatibility is not established by offline checks.
 
 For the API template, set `DEEPSEEK_API_KEY` privately. To use OpenCode Go or
 another supported subscription, follow the [server subscription procedure](../../fruitfly_eval/SERVER_GUIDE.md#prepare-subscription-authorization-on-a-shared-server):
-provide the server credential, retain selected subscription model entries, declare
-`models.subscriptions` and select its executor alias in the baseline. Daily model
+provide the server credential, retain selected subscription entries in the shared
+model catalog, and select the executor alias in the baseline. Daily model
 selection does not change this baseline.
 
 Keep `FRUITFLY_EVAL_PYTHON_ROOT` and

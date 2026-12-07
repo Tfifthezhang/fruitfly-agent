@@ -55,9 +55,8 @@ replaced. Review updated metadata and save/apply before changing execution.
 
 ## Store references and freeze execution
 
-The wizard writes selected models to `subscriptions.yaml` and records the path
-in `models.subscriptions` in the profile. The loader reads only referenced
-catalogs and rejects duplicate aliases. The model-catalog grammar accepts optional root `connections`, `models`
+The wizard writes selected subscription models into the shared model catalog.
+Profiles use the same aliases for API and subscription entries. The model-catalog grammar accepts optional root `connections`, `models`
 and optional `metadata`. API entries retain explicit `sdk`/`protocol`/key variables.
 Connected entries reference a root connection and freeze the chosen model values:
 

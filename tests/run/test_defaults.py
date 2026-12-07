@@ -160,7 +160,7 @@ class DefaultConfigurationTests(unittest.TestCase):
             return {'inline': {'id': name, 'role': role,
                 'implementation': name, 'parameters': parameters}}
         path.write_text(yaml.safe_dump({'default_profile': 'baseline',
-            'profiles': {'baseline': {'models': {'catalog': 'models.yaml', 'roles': {'executor': 'fake'}},
+            'profiles': {'baseline': {'models': {'roles': {'executor': 'fake'}},
                 'H': {'base_prompt': component('base_prompt', 'H', {'instructions': {'system': 'Exact restored prompt.\n'}})},
                 'I': {'improvement-evaluator': component('improvement-evaluator', 'I', {'instructions': {'compare': 'Compare verified deliverables.'}})}}}}))
         original = path.read_bytes()

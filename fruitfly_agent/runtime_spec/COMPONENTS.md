@@ -9,11 +9,12 @@ registered. Configuration does not grant experiment modification or adoption.
 ## Select documents
 
 ```yaml
+models:
+  file: models.yaml
 default_profile: baseline
 profiles:
   baseline:
     models:
-      catalog: models.yaml
       roles:
         executor: offline
     H:
@@ -77,7 +78,6 @@ registered role that defaults to executor. Configure the task model once:
 
 ```yaml
 models:
-  catalog: models.yaml
   roles:
     executor: main
     editor: {inherit: executor}

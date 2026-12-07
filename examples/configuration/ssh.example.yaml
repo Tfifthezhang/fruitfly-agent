@@ -1,8 +1,9 @@
+models:
+  file: models.yaml
 default_profile: remote
 profiles:
   remote:
     models:
-      catalog: models.yaml
       roles:
         executor: deepseek-flash-openai
         editor: {inherit: executor}

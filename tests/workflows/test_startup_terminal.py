@@ -39,7 +39,7 @@ async def main():
         factory.configuration.set_parameter('remote-env', 'host', 'unavailable.example')
         factory.configuration.save()
         factory.reload_configuration()
-        with patch.object(cli, 'RunApplicationFactory', return_value=factory), patch.object(SshEnv, 'start', waiting):
+        with patch.object(Path, 'home', return_value=root), patch.object(cli, 'RunApplicationFactory', return_value=factory), patch.object(SshEnv, 'start', waiting):
             result = await cli.run_cli(_args(cwd=directory))
         print('CLEAN-EXIT=' + str(result), flush=True)
         print('MODEL-CALLS=' + str(len(provider.calls)), flush=True)

@@ -60,7 +60,7 @@ class ComponentAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.yaml'
             path.write_text(yaml.safe_dump({'default_profile': 'test',
-                'profiles': {'test': {'models': {'catalog': 'models.yaml', 'roles': {'executor': 'fake'}},
+                'profiles': {'test': {'models': {'roles': {'executor': 'fake'}},
                     'H': {'custom-owner': {'inline': {'id': 'custom-owner',
                         'implementation': 'custom-owner', 'role': 'H', 'parameters': {'capacity': 7}}}}}}}))
             with patch('fruitfly_agent.providers.registry.ProviderRegistry.create', side_effect=AssertionError('Provider')):

@@ -68,7 +68,7 @@ def initialize_workspace(workspace: Path, *, source: str | None = None,
         if models.is_symlink() or (models.exists() and not models.is_file()):
             raise ValueError(name + ' must be a regular file')
         if models.exists():
-            payloads.pop(name)
+            payloads.pop(name, None)
             preserved.append(str(models))
     conflicts = [name for name in payloads if (directory / name).exists() or (directory / name).is_symlink()]
     if conflicts:

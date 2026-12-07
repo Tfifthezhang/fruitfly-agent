@@ -7,8 +7,8 @@ from fruitfly_agent.lab.catalog import load_system_config, component_profile, bu
 from dataclasses import replace
 
 
-def load_harness_config(path, *, catalog=None):
-    return load_system_config(path, catalog=catalog)
+def load_harness_config(path, *, catalog=None, inspect_sources=False):
+    return load_system_config(path, catalog=catalog, inspect_sources=inspect_sources)
 
 
 def save_harness_config(path, config, *, catalog=None, artifact_reader=None):

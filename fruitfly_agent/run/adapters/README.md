@@ -56,3 +56,6 @@ batch review without constructing a model or choosing an algorithm.
 [subagents.py](subagents.py) projects borrowed child status into immutable
 Interactive snapshots and details. It owns no scheduling, message consumption,
 model requests or resources.
+
+[projects.py](projects.py) exposes project names, execution directories and local
+availability through the renderer-neutral project contract.

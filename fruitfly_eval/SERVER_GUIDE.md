@@ -103,14 +103,12 @@ scp .fruitfly/secrets.env \
 |---|---|
 | `.fruitfly/default-config.yaml` | Selected evaluation harness profile using local task execution |
 | `.fruitfly/models.yaml` | API model/protocol/endpoint settings and credential variable names |
-| `.fruitfly/subscriptions.yaml` | Selected subscription models and non-secret connection references, when declared by the profile |
 | `.fruitfly/secrets.env` | Actual model and enabled-tool credential values |
 | `.fruitfly/eval-host.yaml` | Server-specific paths, mounts and dependency preparation |
 | `.fruitfly/eval-smoke.json`, `.fruitfly/eval-selected.json` | Dataset selection and execution budgets |
 
-For subscription execution, also transfer the catalog referenced by
-`models.subscriptions` (normally `.fruitfly/subscriptions.yaml`). Preserve model
-entries and adjust only the server credential binding. Follow
+For subscription execution, keep the required model entries in the catalog
+referenced by top-level `models.file` and adjust the server credential binding. Follow
 [server subscription setup](#prepare-subscription-authorization-on-a-shared-server) before
 running the baseline. A copied account ID alone does not authorize this server.
 
@@ -570,9 +568,8 @@ keyring is not available there automatically. Choose one credential route:
 | Account registration | Select protected-file storage on the server, then use [selected-account SSH deployment](../fruitfly_agent/providers/auth/README.md#deploy-one-existing-account-through-ssh) from the authorized computer. The remote Python environment and verified SSH access must already exist. |
 
 Deployment transfers only the selected registration, not model catalogs or system
-configuration. Transfer the selected subscription catalog as a separate non-secret
-file. Declare `models.subscriptions: subscriptions.yaml` in the chosen baseline
-profile and set `models.roles.executor` to its exact selected alias. Preserve
+configuration. Include the selected subscription entries in the shared model
+catalog and set the baseline profile’s `models.roles.executor` to the selected alias. Preserve
 existing model metadata, H/S/I and other role bindings. Daily `.fruitfly/config.yaml`
 selection does not update Eval's `.fruitfly/default-config.yaml`.
 

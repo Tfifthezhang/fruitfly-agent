@@ -33,7 +33,7 @@ class ResearchRuntimeTests(unittest.IsolatedAsyncioTestCase):
         assembly = AssemblyWorkspace(root)
         path = root / 'config.yaml'
         path.write_text(yaml.safe_dump({'default_profile': 'test', 'profiles': {'test': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline'}},
+            'models': {'roles': {'executor': 'offline'}},
             'H': {'local-env': {'default': True}, 'read-tool': {'default': True},
                 'context-budget': {'inline': {'id': 'context-budget', 'role': 'H',
                     'implementation': 'context-budget', 'parameters': {'settings': {
@@ -98,7 +98,7 @@ class ResearchRuntimeTests(unittest.IsolatedAsyncioTestCase):
         fixture = AssemblyWorkspace(root)
         config_path = root / 'config.yaml'
         config_path.write_text(yaml.safe_dump({'default_profile': 'test', 'profiles': {'test': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline'}},
+            'models': {'roles': {'executor': 'offline'}},
             'H': {'work-products': {'default': True}}, 'S': {}, 'I': {}}}}))
         roles = ResearchRoles(root, config_path, registry=fixture.registry, environment={})
         self.addAsyncCleanup(roles.aclose)
@@ -151,7 +151,7 @@ class ResearchRuntimeTests(unittest.IsolatedAsyncioTestCase):
         fixture = AssemblyWorkspace(root)
         path = root / 'config.yaml'
         path.write_text(yaml.safe_dump({'default_profile': 'test', 'profiles': {'test': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline', 'context_summary': {'inherit': 'executor'}}},
+            'models': {'roles': {'executor': 'offline', 'context_summary': {'inherit': 'executor'}}},
             'H': {'local-env': {'default': True}, 'read-tool': {'default': True},
                 'layered-compaction': {'inline': {'id': 'layered-compaction', 'role': 'H',
                     'implementation': 'layered-compaction', 'parameters': {'settings': {'mode': 'hybrid'}}}}}, 'S': {}, 'I': {}}}}))

@@ -46,7 +46,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
     def test_save_failure_restores_files_and_retains_draft_for_retry(self):
         (self.workspace.root / ".fruitfly/secrets.env").write_text("# original\nOTHER=value\n")
         self.workspace.stage()
-        with patch("fruitfly_agent.run.configuration.controller.save_harness_config", side_effect=OSError("offline write failure")):
+        with patch("fruitfly_agent.runtime_spec.profiles.save_harness_config", side_effect=OSError("offline write failure")):
             with self.assertRaises(OSError):
                 self.workspace.controller.save()
         self.assertFalse((self.workspace.root / ".fruitfly/models.yaml").exists())
@@ -95,7 +95,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
         _write_catalog(catalog, {'existing': 'old-model'})
         original = catalog.read_bytes()
         self.workspace.stage()
-        with patch('fruitfly_agent.run.configuration.controller.save_harness_config', side_effect=OSError('offline write failure')):
+        with patch('fruitfly_agent.runtime_spec.profiles.save_harness_config', side_effect=OSError('offline write failure')):
             with self.assertRaises(OSError):
                 self.workspace.controller.save()
         self.assertEqual(catalog.read_bytes(), original)

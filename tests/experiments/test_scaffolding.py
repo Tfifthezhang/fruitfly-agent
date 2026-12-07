@@ -182,14 +182,14 @@ class ScaffoldingTests(unittest.TestCase):
         original = models.read_bytes()
         daily = directory / 'config.yaml'
         daily.write_text(yaml.safe_dump({'default_profile': 'daily', 'profiles': {'daily': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'daily-model'}},
+            'models': {'roles': {'executor': 'daily-model'}},
             'H': {}, 'S': {}, 'I': {}}}}))
         daily_bytes = daily.read_bytes()
         result = initialize_workspace(self.root)
         self.assertIn(str(models), result['preserved'])
         baseline = directory / 'default-config.yaml'
         config = yaml.safe_load(baseline.read_text())
-        self.assertEqual(config['profiles']['baseline']['models']['catalog'], 'models.yaml')
+        self.assertEqual(config['models']['file'], 'models.yaml')
         config['profiles']['baseline']['models']['roles'] = dict.fromkeys(
             ('executor', 'editor', 'assessor'), 'experiment-model')
         baseline.write_text(yaml.safe_dump(config))
@@ -277,7 +277,6 @@ class ScaffoldingTests(unittest.TestCase):
         expected = {
             'default-config.yaml': 'examples/configuration/default-config.example.yaml',
             'models.yaml': 'examples/configuration/models.example.yaml',
-            'subscriptions.yaml': 'examples/configuration/subscriptions.example.yaml',
         }
         for name, path in expected.items():
             self.assertEqual(templates[name], (project / path).read_text())
@@ -287,7 +286,7 @@ class ScaffoldingTests(unittest.TestCase):
         self.assertEqual(json.loads(benchmark['eval-request.json']),
             json.loads((project / 'examples/experiments/tb4-smoke-request.example.json').read_text()))
 
-    def test_existing_subscription_catalog_is_preserved_and_empty_template_loads_offline(self):
+    def test_existing_subscription_catalog_is_preserved(self):
         from fruitfly_agent.providers.registry import load_model_specs
         directory = self.root / '.fruitfly'
         directory.mkdir()

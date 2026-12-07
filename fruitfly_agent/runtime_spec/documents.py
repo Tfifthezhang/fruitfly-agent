@@ -74,7 +74,17 @@ class DocumentReader:
         try:
             return decode_yaml(data)
         except YamlSyntaxError as exc:
-            raise ValueError('invalid configuration document: ' + str(target)) from exc
+            mark = getattr(exc.__cause__, 'problem_mark', None)
+            location = f":{mark.line + 1}:{mark.column + 1}" if mark is not None else ""
+            raise ValueError(f"invalid configuration document: {target}{location}") from exc
+
+    def capture(self, path: str | Path) -> None:
+        """Capture an opaque file owned by another configuration parser."""
+        target = Path(path).resolve()
+        if str(target) not in self.sources and target.is_file():
+            with target.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            self.sources[str(target)] = DocumentSource(str(target), digest)
 
     def reference(self, value, declaring: Path):
         mapping(value, {'file', 'inline'}, 'document reference')

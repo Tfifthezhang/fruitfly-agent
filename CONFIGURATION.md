@@ -561,9 +561,9 @@ budget component retains Core enforcement with registered defaults.
 
 Use `/config` → model → Add model → Subscription, then choose OpenCode Go or ChatGPT.
 Connect an account, search its cached directory, select a model and save/apply.
-The wizard saves subscription models to `subscriptions.yaml` beside the API
-catalog and records its path in `models.subscriptions`. Declared catalogs
-contribute aliases to the same model roles. Connections manages accounts
+The wizard saves API and subscription models to the catalog referenced by
+top-level `models.file`. Profiles assign its aliases through `models.roles`.
+Connections manages accounts
 independently of model drafts. Startup uses saved model definitions. The picker
 reads its local cache and refreshes stale directories in the background.
 See [Connections](fruitfly_agent/providers/connections/README.md) for the current
@@ -579,10 +579,7 @@ for the configuration example.
 For a server without a browser, use the explicit
 [headless account commands](fruitfly_agent/providers/auth/README.md#authorize-a-headless-host).
 The same guide describes deploying one selected registration through SSH without
-copying host identity or unrelated accounts. An empty
-[subscription catalog template](examples/configuration/subscriptions.example.yaml)
-is installed by workspace initialization; profiles opt in through
-`models.subscriptions`.
+copying host identity or unrelated accounts.
 
 
 Harbor subscription execution uses temporary host-issued access grants rather
@@ -605,3 +602,11 @@ Media extraction and image downloading share the existing H web-fetch component.
 Tool enablement, transport limits, credentials and resource handoff are documented by
 the [web owner](fruitfly_agent/lab/tools/web/README.md#acquire-source-images); see
 [the component example](examples/configuration/web-media.example.yaml).
+
+## Name and select projects
+
+The startup Projects menu lists recorded execution workspaces and accepts a new
+working directory. Project names can be edited and reset. Display names are stored
+in projects/<project-id>/display.json. Execution identity determines session and
+artifact locations. SSH projects are verified against the connected workspace
+on explicit Start.

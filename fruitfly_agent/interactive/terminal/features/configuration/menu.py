@@ -22,6 +22,8 @@ from fruitfly_agent.interactive.terminal.features.configuration.model_setup impo
     add_model_on_connection,
     run_model_setup,
 )
+from fruitfly_agent.interactive.contracts.configuration_flow import EditDecision, EditEffect, edit_effect
+
 from .mechanism_setup import run_mechanism_setup
 from .presentation import category_rows, has_settings, settings_rows
 from .forms import FormIO, CANCELLED as _CANCELLED, choose_value, select_field
@@ -167,24 +169,25 @@ class TerminalConfigurationFrontend:
                 self._review_loop(self.configuration.snapshot())
                 return ConfigurationLaunchResult(start=False)
             while True:
-                quit_requested = self._configure_loop(back_detail="Review changes before returning")
+                self._configure_loop(back_detail="Review changes before returning")
                 snapshot = self.configuration.snapshot()
                 if not snapshot.changed:
                     return ConfigurationLaunchResult(start=False)
                 decision = self._confirm_application(startup=startup, return_to_panel=startup)
-                if decision == "cancel":
+                effect = edit_effect(decision, active_session=not startup)
+                if effect == EditEffect.RETURN:
                     return ConfigurationLaunchResult(start=False)
-                if decision == "continue":
+                if effect == EditEffect.CONTINUE:
                     continue
-                if decision == "discard":
+                if effect == EditEffect.RESET:
                     try:
                         self.configuration.reset()
                     except (OSError, TypeError, ValueError) as exc:
                         self.notice = f"Could not discard configuration: {exc}"
                         continue
                     return ConfigurationLaunchResult(start=False)
-                if startup:
-                    saved = self._start(snapshot)
+                if effect == EditEffect.SAVE:
+                    saved = self._save_draft()
                     if saved is None:
                         continue
                     return ConfigurationLaunchResult(start=False, saved=saved.saved)
@@ -250,6 +253,19 @@ class TerminalConfigurationFrontend:
             if network is not None:
                 rows.append(MenuRow('Network and proxy'))
             restore = getattr(self.configuration, "restore_defaults", None)
+            profile_row = None
+            if len(snapshot.profiles) > 1:
+                profile_row = len(rows)
+                rows.append(MenuRow("Switch profile", snapshot.selected_profile))
+            review_row = None
+            review = getattr(self.configuration, "review_changes", None)
+            if snapshot.changed and review is not None:
+                review_row = len(rows)
+                rows.append(MenuRow("Review changes"))
+            problem_row = None
+            if snapshot.problems or snapshot.warnings:
+                problem_row = len(rows)
+                rows.append(MenuRow("Configuration issues", str(len(snapshot.problems) or len(snapshot.warnings))))
             if restore is not None:
                 rows.append(MenuRow("Restore default configuration", help=MenuHelp("Restore default configuration", "Stage default harness settings; keep model and credentials")))
             rows.append(MenuRow("Back", help=MenuHelp("Back", back_detail)))
@@ -269,13 +285,41 @@ class TerminalConfigurationFrontend:
                 continue
             if event.action == MenuAction.QUIT:
                 return True
-            if event.action == MenuAction.BACK or selected == len(rows) - 1:
+            if event.action == MenuAction.BACK:
                 return False
             if event.action != MenuAction.ACTIVATE:
                 continue
-            if selected == 0:
-                if self._choose_model(snapshot):
-                    return True
+            if selected == len(rows) - 1:
+                return False
+            if selected == profile_row:
+                _, profile = self._choose_value(title="Switch profile", subtitle="Choose which profile to edit.",
+                    values=snapshot.profiles, current=snapshot.selected_profile)
+                if profile is not _CANCELLED:
+                    self._call(self.configuration.select_profile, str(profile))
+            elif selected == review_row and review is not None:
+                self._choose_value(title="Review changes", subtitle="\n".join(review()),
+                    values=("Back",), current="Back")
+            elif selected == problem_row:
+                from .problems import show_problems
+                problem = show_problems(self._model_form(), snapshot.problems, snapshot.warnings)
+                if problem is None or problem.profile not in snapshot.profiles:
+                    continue
+                if problem.component or problem.code in {"missing_model", "unknown_model", "model_credential"}:
+                    if problem.profile != snapshot.selected_profile:
+                        self._call(self.configuration.select_profile, problem.profile)
+                    service = getattr(self.configuration, "mechanism_setup", None)
+                    if problem.code == "incomplete_setup" and service is not None:
+                        run_mechanism_setup(self._model_form(), service, problem.component)
+                    elif problem.component:
+                        self._settings_loop(problem.component, snapshot)
+                    else:
+                        self._choose_model(self.configuration.snapshot())
+            elif selected == 0:
+                try:
+                    if self._choose_model(snapshot):
+                        return True
+                except (OSError, TypeError, ValueError) as exc:
+                    self.notice = f"Could not configure models: {exc}"
             elif selected == 1:
                 if self._choose_prompt(snapshot):
                     return True
@@ -293,7 +337,7 @@ class TerminalConfigurationFrontend:
             elif restore is not None:
                 self._call(restore)
 
-    def _confirm_application(self, *, startup: bool = False, return_to_panel: bool = False) -> str:
+    def _confirm_application(self, *, startup: bool = False, return_to_panel: bool = False) -> EditDecision:
         selected = 0
         rows = (
             MenuRow("Save and return" if return_to_panel else "Save and start" if startup else "Save and apply to this conversation"),
@@ -303,10 +347,20 @@ class TerminalConfigurationFrontend:
                 help=MenuHelp("Discard changes", "Exit without saving" if startup else "Keep using the current session and its existing configuration"),
             ),
         )
+        if return_to_panel or not startup:
+            rows += (MenuRow("Return with draft"),)
+        review = getattr(self.configuration, "review_changes", None)
+        details = review() if review is not None else ()
+        if return_to_panel:
+            summary = "Save settings and return to the startup panel."
+        elif startup:
+            summary = "Save the selected settings and start chatting."
+        else:
+            summary = "Prepare a replacement runtime and continue this conversation."
         while True:
             self._render(
                 title="Save configuration" if return_to_panel else "Start session" if startup else "Apply configuration",
-                subtitle="Save settings and return to the startup panel." if return_to_panel else "Save the selected settings and start chatting." if startup else "Apply the selected settings and continue this conversation.",
+                subtitle="\n".join((summary, *details)),
                 rows=rows,
                 selected=selected,
             )
@@ -315,12 +369,12 @@ class TerminalConfigurationFrontend:
             if handled:
                 continue
             if event.action == MenuAction.BACK:
-                return "continue"
+                return EditDecision.CONTINUE
             if event.action == MenuAction.QUIT:
-                return "cancel"
+                return EditDecision.KEEP_DRAFT
             if event.action != MenuAction.ACTIVATE:
                 continue
-            return ("apply", "continue", "discard")[selected]
+            return tuple(EditDecision)[selected]
 
     def _model_form(self) -> FormIO:
         return FormIO(
@@ -627,6 +681,9 @@ class TerminalConfigurationFrontend:
             return None
         if not snapshot.changed:
             return ConfigurationLaunchResult(start=True)
+        return self._save_draft()
+
+    def _save_draft(self) -> ConfigurationLaunchResult | None:
         try:
             result = self.configuration.save()
         except (OSError, TypeError, ValueError) as exc:

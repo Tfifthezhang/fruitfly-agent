@@ -142,7 +142,7 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         registry = Mock()
         registry.create.return_value = provider
         output = io.StringIO()
-        dialogue = io.StringIO('4\n../second-workspace\n1\n/memory\n/cd ../first-workspace\n/memory\n/exit\n')
+        dialogue = io.StringIO('4\n1\n../second-workspace\nback\n1\n1\n/memory\n/cd ../first-workspace\n/memory\n/exit\n')
         with patch.object(Path, 'home', return_value=home), patch(
                 'sys.stdin', dialogue), patch(
                 'fruitfly_agent.run.runtime.assembly.default_registry', return_value=registry), contextlib.redirect_stdout(output):

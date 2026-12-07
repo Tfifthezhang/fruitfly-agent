@@ -17,6 +17,7 @@ model discovery, OpenCode Go and official ChatGPT plan connections.
 | `ProviderRegistry`, `default_registry` | Construction using environment keys or explicit account connections |
 | `ProviderRegistry.registered_pairs()` | Read-only registered SDK/protocol choices for setup; no factory invocation |
 | `ProviderRegistry.sdk_for(protocol)` | Automatic setup SDK; unique registration or explicit default adapter |
+| `read_model_catalog` in `registry.py` | Strict offline document loading shared by runtime loading and connection inspection; YAML errors report path and location without source text |
 | `load_env` | Prepare the secret environment |
 | `ServiceDefinition`, `register_service` in [services.py](services.py) | Service metadata, client controls and explicit custom extension hooks |
 | [services.yaml](services.yaml) | Single built-in service/protocol/address table; no model or parameter policies |

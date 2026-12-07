@@ -26,7 +26,7 @@ class ParameterDefaultTests(unittest.IsolatedAsyncioTestCase):
         self.workspace = AssemblyWorkspace(self.root)
         self.path = self.root / 'config.yaml'
         self.raw = {'default_profile': 'test', 'profiles': {'test': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline'}},
+            'models': {'roles': {'executor': 'offline'}},
             'H': {name: {'default': True} for name in
                   ('local-env', 'read-tool', 'base_prompt', 'layered-compaction', 'context-budget')},
             'S': {}, 'I': {name: {'default': True} for name in

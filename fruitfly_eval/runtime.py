@@ -90,13 +90,12 @@ def prepare_runtime(
         if "sha256:" + hashlib.sha256(body).hexdigest() != reference:
             raise ValueError("runtime artifact content differs from its reference")
         return body.decode("utf-8")
-    from fruitfly_agent.runtime_spec import MechanismSelection
+    from fruitfly_agent.runtime_spec import HarnessConfig, MechanismSelection
     projected = component_profile(replace(selected, model_catalog=remote_catalog, subscription_catalog=None,
         model_profile=selected_model, mechanisms=tuple(MechanismSelection(item.mechanism_id,
             item.enabled, normalized.get(item.mechanism_id, dict(item.parameters))) for item in selections)),
         catalog, artifact_reader=read_artifact)
-    adjusted = {"default_profile": profile_id,
-                "profiles": {profile_id: projected.to_dict(references=False)}}
+    adjusted = HarnessConfig(profile_id, {profile_id: projected}).to_dict(references=False)
     network_path = None
     if selected.network_file is not None:
         from fruitfly_agent.network.policy import parse_policy

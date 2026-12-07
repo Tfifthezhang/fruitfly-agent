@@ -193,7 +193,7 @@ class MechanismSetupTests(unittest.TestCase):
 
     def test_failed_save_rolls_back_and_keeps_credentials_staged_for_retry(self):
         self.stage()
-        with patch('fruitfly_agent.run.configuration.controller.save_harness_config', side_effect=OSError('fixture save failure')):
+        with patch('fruitfly_agent.runtime_spec.profiles.save_harness_config', side_effect=OSError('fixture save failure')):
             with self.assertRaises(OSError):
                 self.configuration.save()
         self.assertFalse((self.root / '.fruitfly/secrets.env').exists())
@@ -219,8 +219,59 @@ class MechanismSetupTests(unittest.TestCase):
             self.configuration.save()
         self.assertEqual('UNRELATED=value\n', target.read_text())
 
-    def test_incomplete_configuration_cannot_be_saved(self):
+    def test_incomplete_configuration_can_be_saved_but_not_applied(self):
         self.configuration.set_mechanism('remote-env', enabled=True)
-        with self.assertRaisesRegex(ValueError, 'Set up…'):
+        self.assertTrue(self.frontend('@Configuration issues', 'back', 'back', '@Save and return').run_for_startup().saved)
+        self.assertFalse(self.configuration.snapshot().ready)
+        self.assertIn('Remote environment: missing', self.output.getvalue())
+        with self.assertRaisesRegex(ValueError, 'Remote environment.*Set up…'):
+            self.configuration.prepare_application(self.factory.environment)
+
+    def test_inactive_fetch_setup_does_not_block_current_save_or_application_preparation(self):
+        from dataclasses import replace
+        from fruitfly_agent.run.configuration.profile import load_harness_config
+
+        self.configuration.set_mechanism('web-fetch-tool', enabled=True)
+        self.configuration.save()
+        current = self.configuration.profile()
+        unused = replace(current, profile_id='unused', mechanisms=tuple(
+            replace(item, parameters={**item.parameters, 'backend': 'deepseek'})
+            if item.mechanism_id == 'web-fetch-tool' else item for item in current.mechanisms))
+        self.configuration.stage_profile(unused)
+        self.assertTrue(self.configuration.snapshot().ready)
+        self.assertEqual(self.service.issues('web-fetch-tool', unused), ('API key',))
+        result = self.frontend('back', '@Save and return', 'q', '@Discard changes').run_for_startup()
+        self.assertTrue(result.saved, self.output.getvalue())
+        self.assertNotIn('Could not save configuration', self.output.getvalue())
+        saved = load_harness_config(self.configuration.config_path)
+        inactive_fetch = next(item for item in saved.profiles['unused'].mechanisms
+                              if item.mechanism_id == 'web-fetch-tool')
+        self.assertEqual(inactive_fetch.parameters['backend'], 'deepseek')
+        self.assertFalse((self.root / '.fruitfly/secrets.env').exists())
+        self.configuration.set_parameter('web-fetch-tool', 'cache_ttl_seconds', '120')
+        prepared = self.configuration.prepare_application(self.factory.environment)
+        self.assertEqual(prepared.selection.profile.profile_id, current.profile_id)
+        self.configuration.select_profile('unused')
+        self.assertFalse(self.configuration.snapshot().ready)
+        with self.assertRaisesRegex(ValueError, 'Fetch web content.*API key.*Set up…'):
+            self.configuration.prepare_application(self.factory.environment)
+
+    def test_inactive_profile_still_rejects_invalid_component_parameters(self):
+        from dataclasses import replace
+        from fruitfly_agent.lab.catalog import MechanismSelection
+
+        current = self.configuration.profile()
+        self.configuration.stage_profile(replace(current, profile_id='unused', mechanisms=(
+            *current.mechanisms, MechanismSelection('web-fetch-tool', parameters={'backend': 'unknown'}))))
+        with self.assertRaises(ValueError):
             self.configuration.save()
-        self.assertFalse((self.root / '.fruitfly/config.yaml').exists())
+        self.assertFalse(self.configuration.config_path.exists())
+
+
+    def test_return_with_draft_keeps_completed_edit_without_writing(self):
+        self.configuration.set_mechanism('web-fetch-tool', enabled=True)
+        result = self.frontend('@Review changes', 'back', 'back', '@Return with draft').run_for_startup()
+        self.assertFalse(result.saved)
+        self.assertTrue(self.configuration.changed)
+        self.assertFalse(self.configuration.config_path.exists())
+        self.assertIn('Updated profile', self.output.getvalue())

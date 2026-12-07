@@ -15,7 +15,11 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
         _write_catalog(self.workspace.root / '.fruitfly/models.yaml', {'existing': 'offline-model'})
         missing = self.workspace.controller.snapshot()
         self.assertFalse(missing.ready)
-        self.assertIn('missing model credential: TEST_API_KEY', missing.warnings)
+        message = 'missing model credential: TEST_API_KEY'
+        self.assertIn(message, missing.warnings)
+        problem = next(problem for problem in missing.problems if problem.message == message)
+        self.assertEqual(problem.profile, missing.selected_profile)
+        self.assertEqual(problem.operations, ('start', 'apply'))
         self.workspace.setup.stage_credential('existing', 'offline-placeholder')
         self.assertTrue(self.workspace.controller.snapshot().ready)
         self.assertNotIn('offline-placeholder', repr(self.workspace.controller.snapshot()))
@@ -75,3 +79,43 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
         again = self.workspace.setup.defaults('qwen', {})
         self.assertEqual(again['parameters'], {})
         self.assertEqual(again['transport']['retry_max'], 3)
+
+    def test_damaged_catalog_returns_from_model_menu_without_writes_and_recovers(self):
+        import io
+        from fruitfly_agent.interactive import TerminalConfigurationFrontend
+        from tests.support.terminal import MenuScriptedLines
+
+        self.workspace.stage()
+        self.workspace.controller.save()
+        path = self.workspace.root / '.fruitfly/models.yaml'
+        original = path.read_bytes()
+        cases = (
+            'models: {}\n  misplaced: {model: private-source-value}\n',
+            'models: {}\nmisplaced: {}\n',
+            'models: {}\nconnections: []\n',
+            'models: {}\nconnections: {broken: null}\n',
+            'models: {}\nconnections: {}\nconnections: {}\n',
+        )
+        for text in cases:
+            for startup in (True, False):
+                with self.subTest(text=text, startup=startup):
+                    path.write_text(text)
+                    self.assertFalse(self.workspace.controller.snapshot().ready)
+                    output = io.StringIO()
+                    frontend = TerminalConfigurationFrontend(self.workspace.controller,
+                        input_stream=io.StringIO(), output_stream=output,
+                        line_editor=MenuScriptedLines(output, '@model', 'back'))
+                    result = frontend.run_for_startup() if startup else frontend.run_for_active_session()
+                    self.assertFalse(result.saved)
+                    self.assertIn('Could not configure models', output.getvalue())
+                    self.assertNotIn('private-source-value', output.getvalue())
+                    self.assertEqual(path.read_text(), text)
+        path.write_bytes(original)
+        self.assertTrue(self.workspace.controller.snapshot().ready)
+        output = io.StringIO()
+        frontend = TerminalConfigurationFrontend(self.workspace.controller,
+            input_stream=io.StringIO(), output_stream=output,
+            line_editor=MenuScriptedLines(output, '@model', 'back', 'back'))
+        self.assertFalse(frontend.run_for_startup().saved)
+        self.assertIn('local', output.getvalue())
+        self.assertNotIn('Could not configure models', output.getvalue())

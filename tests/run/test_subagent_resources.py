@@ -77,7 +77,7 @@ async def research():
     workspace = Path(sys.argv[2])
     (workspace / 'research-config.yaml').write_text(yaml.safe_dump({
         'default_profile': 'offline', 'profiles': {'offline': {
-            'models': {'catalog': 'models.yaml', 'roles': {'executor': 'offline'}},
+            'models': {'roles': {'executor': 'offline'}},
             'H': {'subagent': {'default': True}}, 'S': {}, 'I': {}}}}))
     class Scripted:
         count = 0

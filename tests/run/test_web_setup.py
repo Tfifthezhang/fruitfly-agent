@@ -212,7 +212,7 @@ class WebSetupTests(unittest.TestCase):
         self.assertTrue(self.wizard('web-search-tool', '@deepseek', '', '@Stage settings'))
         self.assertTrue(self.wizard('web-fetch-tool', '@deepseek', '', '@Stage settings', secrets='fixture-fetch-secret\n'))
         self.assertEqual(original, path.read_text(), 'staging must not write keys')
-        with patch('fruitfly_agent.run.configuration.controller.save_harness_config', side_effect=OSError('fixture save failure')):
+        with patch('fruitfly_agent.runtime_spec.profiles.save_harness_config', side_effect=OSError('fixture save failure')):
             with self.assertRaises(OSError):
                 self.configuration.save()
         self.assertEqual(original, path.read_text())

@@ -283,19 +283,11 @@ class RunModelSetup:
             additions = {name: entry for name, entry in entries.items()
                          if name not in self.connections.updates.get(path, {}) and name not in rewrites}
             payloads[path] = self.connections.payload(path, _append_models(text, additions) if additions else text)
-        from .model_files import separate_models
-        primary = model_catalog_path(self.current_profile(), self.config_path)
         sources = self.current_profile().model_sources(self.config_path)
-        companion = sources[1] if len(sources) > 1 else None
-        if companion is not None and companion in payloads and primary not in payloads and not primary.exists():
-            payloads[primary] = 'models: {}\n'
-        if companion is not None and (primary.is_file() or primary in payloads):
-            text = payloads.get(primary, primary.read_text() if primary.is_file() else '')
-            api, moved = separate_models(text)
-            if moved is not None:
-                if companion.exists() or companion in payloads:
-                    raise ValueError('Move connected entries to subscriptions.yaml before adding more; both catalogs already contain subscriptions')
-                payloads[primary], payloads[companion] = api, moved
+        if len(sources) > 1:
+            primary, companion = sources
+            if companion in payloads and primary not in payloads and not primary.exists():
+                payloads[primary] = 'models: {}\n'
         payloads.update(self.credentials.payloads())
         return payloads
 
