@@ -15,7 +15,7 @@ Selection disables the local environment and local IPython only after staging. C
 Configuration and construction are offline; Application startup opens the
 connection. Authentication failure prevents activation.
 
-After successful startup, welcome, `/lab` and `/status` show the local workspace
+After successful startup, welcome and `/status` show the local workspace
 separately from Remote SSH, the server/port and remote execution directory.
 Startup verifies the host key, authentication, SFTP and the remote directory;
 these descriptions do not claim continuous connection health or preflight every
@@ -52,23 +52,27 @@ rejected. The backend never automatically accepts or saves host keys. See
 ## Configure addresses and secrets
 
 Set these components under the selected profile's `H` in
-`.fruitfly/config.yaml`. Preserve unrelated model and component settings.
+`~/.fruitfly/config.yaml`. Preserve unrelated model and component settings.
 `server.example`, `2222` and `/srv/workspace` are placeholders. A complete minimal
 profile is in the [SSH configuration template](../../../../../examples/configuration/ssh.example.yaml).
 
+Replace the local environment selection with the remote component. Remove
+incompatible local-only IPython choices from this profile before applying.
+
 ```yaml
-local-env: {enabled: false}
-ipython-tool: {enabled: false}
-rlm-ipython: {enabled: false}
 remote-env:
-  enabled: true
-  parameters:
-    host: server.example
-    port: 2222
-    cwd: /srv/workspace
-    username_env: FRUITFLY_SSH_USERNAME
-    password_env: FRUITFLY_SSH_PASSWORD
-    known_hosts: ~/.ssh/known_hosts
+  inline:
+    id: remote-env
+    implementation: remote-env
+    role: H
+    enabled: true
+    parameters:
+      host: server.example
+      port: 2222
+      cwd: /srv/workspace
+      username_env: FRUITFLY_SSH_USERNAME
+      password_env: FRUITFLY_SSH_PASSWORD
+      known_hosts: ~/.ssh/known_hosts
 ```
 
 Keep `read-tool`, `write-tool`, `edit-tool` and `bash-tool` enabled. They share the
@@ -82,7 +86,7 @@ when starting a new session, before runtime construction. The expanded menu also
 offers **Set up…** for editing or repairing the selected environment.
 
 Only **Stage settings** changes the draft. Saving configuration writes credentials
-to the same workspace-local secret file as API keys with owner-only permissions;
+to the same secret file as API keys with owner-only permissions;
 process environment values keep precedence. Cancel, EOF or configuration discard
 leaves the new credentials unsaved. Model and mechanism forms share one credential
 draft and save transaction. Ordinary save failures restore written files and keep
@@ -93,14 +97,14 @@ automatically trusted or fetched by the form.
 For manual setup, use the [secret template](../../../../../examples/configuration/.env.example):
 
 ```dotenv
-# In the local workspace's .fruitfly/secrets.env; placeholders only.
+# In ~/.fruitfly/secrets.env; placeholders only.
 FRUITFLY_SSH_USERNAME=your-account
 FRUITFLY_SSH_PASSWORD=your-password
 ```
 
 Use the same secret-file format, process-environment precedence and selected
-workspace rules as [API keys](../../../../../CONFIGURATION.md#files-and-precedence).
-Restrict the local secret file with `chmod 600 .fruitfly/secrets.env`.
+configuration rules as [API keys](../../../../../CONFIGURATION.md#files-and-precedence).
+Restrict the local secret file with `chmod 600 ~/.fruitfly/secrets.env`.
 `.fruitfly/`, `.env`, `.env.*` and `secrets.env` are ignored by the repository;
 source distributions exclude local secrets too. Never force-add credential files.
 Git ignore rules do not remove files previously tracked by a user.

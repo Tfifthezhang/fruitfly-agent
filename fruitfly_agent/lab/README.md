@@ -4,6 +4,8 @@
 
 Add tools, execution backends, context strategies, and improvement algorithms through Core's public contracts. Lab owns implementations and registration; Run assembles them and Application manages their lifetime. The independent [Improvement runtime](../improvement/README.md) owns reliable stage orchestration through injected ports.
 
+[Find a module](#choose-a-module) · [Build an algorithm](#develop-an-algorithm) · [Declare editable fields](#design-for-improvement) · [Test](#test-and-evaluate)
+
 ## Choose a module
 
 | Module | Responsibility |

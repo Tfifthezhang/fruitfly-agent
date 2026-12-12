@@ -50,11 +50,21 @@ class CommandSection:
 
 
 @dataclass(frozen=True)
+class CommandMeter:
+    """A recorded input value and configured capacity; never a live measurement."""
+    value: int | None
+    capacity: int | None
+    reserve: int | None = None
+    estimated: bool = False
+
+
+@dataclass(frozen=True)
 class CommandPanel:
     """Optional structured presentation alongside a command's text fallback."""
     title: str
     sections: tuple[CommandSection, ...]
     footer: str = ""
+    meter: CommandMeter | None = None
 
 
 @dataclass(frozen=True)
@@ -97,4 +107,4 @@ def command_help_result(descriptions: tuple[CommandDescription, ...], arguments:
         ('/' + item.name, item.summary) for item in sorted(selected, key=lambda item: item.name)
         if item.help_group == group)) for group in groups)
     return CommandResult(text=format_command_help(selected), panel=CommandPanel('Commands:', sections,
-        '/help COMMAND for arguments · /help all for diagnostics'))
+        '/help COMMAND for arguments · /help all for diagnostics · Ctrl+C cancel / clear input; twice to exit · Tab complete'))

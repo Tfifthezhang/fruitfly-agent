@@ -42,7 +42,7 @@ class GroupingTarget:
     def describe_fields(self, text=None):
         settings = self.parameters if text is None else self.parse(text)
         method = settings['settings']['method']
-        if method in {'causal_contrastive', 'coding_causal_contrastive'}:
+        if 'similarity_weight' in settings['settings']:
             return (OptimizationField(
                 _SIMILARITY, 'integer', 'Cross-domain background similarity penalty weight',
                 settings['settings']['similarity_weight'],
@@ -56,7 +56,7 @@ class GroupingTarget:
         ),)
 
     def validate_options(self, options):
-        is_contrastive = self.parameters['settings']['method'] in {'causal_contrastive', 'coding_causal_contrastive'}
+        is_contrastive = 'similarity_weight' in self.parameters['settings']
         field = _SIMILARITY if is_contrastive else _FIELD
         if (not isinstance(options, dict) or set(options) - {'editable_fields'}
                 or options.get('editable_fields', [field]) != [field]):
@@ -71,7 +71,7 @@ class GroupingTarget:
         self.validate_options(options)
         authored = self.parse(text)
         prior = self.parameters['settings']
-        editable = 'similarity_weight' if prior['method'] in {'causal_contrastive', 'coding_causal_contrastive'} else 'batch_size'
+        editable = 'similarity_weight' if 'similarity_weight' in prior else 'batch_size'
         expected = deepcopy(self.parameters)
         expected['settings'][editable] = authored['settings'][editable]
         if authored != expected:

@@ -8,7 +8,8 @@ def choose(panel, service):
     notice = ""
     while True:
         entries = service.entries()
-        rows = tuple(MenuRow(item.name, item.kind + " · " + (item.directory or "Directory unknown"))
+        rows = tuple(MenuRow(item.name, (item.directory or "Directory unknown") + (' · ' + item.problem if item.problem else ''),
+                     value=item.kind.upper(), state='unavailable' if item.problem else '')
                      for item in entries) + (MenuRow("Enter working directory"), MenuRow("Back"))
         panel.renderer.render(title="Projects", subtitle="", rows=rows, selected=selected, notice=notice)
         event = panel.menu_input.read_event()

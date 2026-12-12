@@ -82,13 +82,8 @@ case does not establish efficiency or exclude improvement. Detailed grants come
 from the independent [selector](../evidence_selection/README.md). Selection and
 catalog navigation never establish full original reading.
 
-Prepared hosts preserve configured context mechanisms and scoped archive
-readback. When [work products](../../agents/work_products/README.md) are enabled,
-roles checkpoint progress and can submit an exact saved JSON revision through
-the same final validator. Rejected fields can be patched without retransmitting
-the complete document. Direct Lab embeddings without a prepared host retain
-minimal execution and record `role-runtime-mode`; they do not inherit ambient
-configuration or claim an installed context policy.
+See [research role execution](../README.md#run-a-research-role) for archive
+access, checkpointing and saved JSON repair.
 
 ## Check and hand off a large investigation
 

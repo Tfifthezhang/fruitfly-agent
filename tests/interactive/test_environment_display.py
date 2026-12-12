@@ -17,7 +17,7 @@ class EnvironmentDisplayTests(unittest.TestCase):
         status = InteractiveStatus('offline', '/local/workspace/long-project-directory', '', 0, (), (),
             execution_environment=InteractiveExecutionEnvironment('Remote SSH',
                 '/srv/remote/complete-project-directory', '[2001:db8::1]:2222'))
-        result = CommandRouter().execute(InteractiveCommand('lab'), SimpleNamespace(status=status))
+        result = CommandRouter().execute(InteractiveCommand('status'), SimpleNamespace(status=status))
         for columns in (8, 18, 44, 80, 120):
             for color in (False, True):
                 with self.subTest(columns=columns, color=color):
@@ -26,7 +26,8 @@ class EnvironmentDisplayTests(unittest.TestCase):
                     for rendered in (welcome, panel):
                         plain = re.sub(r'\x1b\[[0-9;]*m', '', rendered)
                         self.assertTrue(all(cell_width(line) <= columns - 1 for line in plain.splitlines()))
-                        compact = ''.join(plain.split())
+                        content = [line.split('│')[-2] if rendered == welcome and columns >= 80 and '│' in line else line.replace('│', '') for line in plain.splitlines()]
+                        compact = ''.join(''.join(content).split())
                         for value in (status.working_directory, status.execution_environment.working_directory,
                                       status.execution_environment.server, 'RemoteSSH'):
                             self.assertIn(value, compact)
@@ -39,7 +40,7 @@ class EnvironmentDisplayTests(unittest.TestCase):
                 status = replace(base, execution_environment=environment)
                 host = SimpleNamespace(status=status)
                 outputs = (render_welcome(status, columns=80, terminal_ui=False, color=True),
-                    CommandRouter().execute(InteractiveCommand('lab'), host).text,
+                    CommandRouter().execute(InteractiveCommand('status'), host).text,
                     CommandRouter().execute(InteractiveCommand('status'), host).text)
                 for text in outputs:
                     self.assertNotIn('\x1b', text)

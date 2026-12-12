@@ -11,7 +11,7 @@ Verify Application state/lifecycle, resource cleanup, events, menus, commands, a
 | `test_authorization.py` | Single/directory/session approval, stale replies, serialization, timeout, and cancellation |
 | `test_run_control.py / test_context_status.py` | Quiet cancellation, complete interrupted tool associations, queue/retirement bounds, live canonical-message counts across compaction/recovery, context usage bars, separate measurements, and restored committed-compaction counts |
 | `test_extensions.py` | Independent service injection, async commands, explicit host bindings, menu capability composition, cleanup, and improvement completion/cancellation races |
-| `test_lab.py` | Single-snapshot runtime inspection, unknown metadata, capability availability, generic title blocks, plain-output fallback and narrow-window wrapping |
+| `test_active_inspection.py` | Single-snapshot runtime inspection, unknown metadata, capability availability, responsive cards, plain-output fallback and narrow-window wrapping |
 | `test_environment_display.py` | Distinct host/execution locations, complete narrow-window and IPv6 addresses, plain output and unknown/custom backend metadata |
 | `test_native_display.py` | Buffered assistant/tool output, retained unfinished previews and drafts while a menu borrows the main-screen terminal |
 | `test_tool_presentation.py` | Tool-owned descriptions, fallback/isolation, serialized outcomes, parallel cancellation, legacy events, bounded output and rejection of the removed tool-inspection command |
@@ -37,3 +37,10 @@ Finite input and TTY streams come from [terminal support](../support/terminal.py
 
 `test_subagents` owns read-only child status, list/detail rendering, unknown
 measurements and terminal text sanitization.
+
+`test_session_commands.py` owns idle/draft protection, model shortcut cancellation,
+failure retention, fresh-session feedback and real-key menu lending. The Run
+configuration-application tests prove model switching changes the next fake request
+and fresh Sessions retain recoverable history. `test_context_command.py` owns
+capacity/reserve arithmetic, unknown measurements, plain/color meters and bounds.
+Shared menu tests cover detail paging, resize, short screens and complete facts.

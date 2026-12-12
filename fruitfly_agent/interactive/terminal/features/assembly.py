@@ -1,8 +1,9 @@
 """Bind built-in command handlers without adding branches to the input loop."""
 from fruitfly_agent.interactive.contracts.commands import CommandResult
-from fruitfly_agent.interactive.terminal.features.retained_state.commands import retained_handler, skill_creator_handler
-from fruitfly_agent.interactive.terminal.features.operations import operations_handler
-from fruitfly_agent.interactive.terminal.features.subagent import subagent_handler
+from fruitfly_agent.interactive.terminal.features.retained_state.commands import retained_handler
+from fruitfly_agent.interactive.terminal.features.tasks import tasks_handler
+from fruitfly_agent.interactive.terminal.features.new_session import new_session_handler
+from fruitfly_agent.interactive.terminal.features.configuration.model_command import model_handler
 from fruitfly_agent.interactive.terminal.features.configuration.command import configuration_handler
 from fruitfly_agent.interactive.terminal.features.resume.command import resume_handler, history_handler
 
@@ -20,10 +21,10 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
             except (ValueError, OSError, RuntimeError) as exc:
                 return CommandResult(text='Directory switch failed: ' + str(exc) + '\n')
             return CommandResult(text=result + '\n')
-        registry.register('cd', cd, summary='show or switch the execution directory', usage='/cd [PATH]')
+        registry.register('cd', cd, summary='show or switch the execution directory', usage='/cd [PATH]', help_group='session-model')
     if bindings.conversation is not None:
         registry.register('history', history_handler(show_history, browse_history),
-            summary='show recent saved messages or the preceding page', usage='/history [older|close]')
+            summary='show recent saved messages or the preceding page', usage='/history [older|close]', help_group='diagnostics')
     if bindings.retained_state is not None:
         for name, kind in (('memory', 'memory'), ('skills', 'skill')):
             registry.register(name, retained_handler(kind=kind, describe=bindings.retained_state,
@@ -31,17 +32,15 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
                 run=bindings.retained_run),
                 summary='inspect retained documents and review pending updates',
                 usage='/' + name + ('' if kind == 'memory'
-                    else ' [read ID|prepare ID|commit UPDATE|reject UPDATE]'))
-        if bindings.retained_action is not None:
-            registry.register('skill-creator', skill_creator_handler(bindings.retained_action),
-                summary='create or install a reusable Skill',
-                usage='/skill-creator <instruction or URL/path>')
-    if bindings.subagents is not None:
-        registry.register('subagent', subagent_handler(bindings.subagents),
-            summary='inspect subagent executions', usage='/subagent [AGENT_ID [RUN_ID]]')
-    if bindings.operations is not None:
-        registry.register('operations', operations_handler(bindings.operations),
-            summary='inspect or cancel background operations', usage='/operations [HANDLE [OFFSET]|cancel HANDLE]')
+                    else ' [create INSTRUCTION|read ID|prepare ID|commit UPDATE|reject UPDATE]'), help_group='inspect-knowledge')
+    if bindings.subagents is not None or bindings.operations is not None:
+        registry.register('tasks', tasks_handler(bindings.subagents, bindings.operations),
+            summary='inspect subagents and background operations',
+            usage='/tasks [agent AGENT_ID [RUN_ID]|operation HANDLE [OFFSET]|cancel HANDLE]', help_group='inspect-knowledge')
+    if bindings.rebuild is not None:
+        registry.register('new', new_session_handler(rebuild=bindings.rebuild, configuration=configuration,
+            busy=bindings.busy, status=status, welcome=welcome), summary='start a fresh session using saved configuration',
+            help_group='session-model')
 
     def cancel_command(command):
         if command.arguments:
@@ -50,17 +49,21 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
             "cancellation requested; pending inputs cleared\n" if cancel() else "no active run\n"
         ))
 
-    registry.register("cancel", cancel_command, summary='cooperatively stop the active run')
+    registry.register("cancel", cancel_command, summary='cooperatively stop the active run', help_group='diagnostics')
     if configuration() is not None:
+        registry.register('model', model_handler(configuration=configuration, status=status, busy=bindings.busy,
+            apply_configuration=bindings.apply_configuration, menu_scope=menu_scope, input_stream=input_stream,
+            output_stream=output_stream, line_editor=line_editor), summary='save and switch the active model',
+            usage='/model [ALIAS]', help_group='session-model')
         registry.register("config", configuration_handler(
             configuration=configuration, busy=bindings.busy,
             apply_configuration=bindings.apply_configuration, menu_scope=menu_scope, input_stream=input_stream,
             output_stream=output_stream, line_editor=line_editor, write=write,
-        ), summary='open the model and mechanism selection menu')
+        ), summary='open the model and mechanism selection menu', help_group='session-model')
     if bindings.resume is not None:
         registry.register("resume", resume_handler(
             resume=bindings.resume, discover=bindings.discover, discover_progress=bindings.discover_progress, status=status,
             busy=bindings.busy, menu_scope=menu_scope, input_stream=input_stream,
             output_stream=output_stream, line_editor=line_editor, write=write,
             welcome=welcome, show_history=show_history,
-        ), summary='continue saved history using current configuration', usage='/resume [PATH]')
+        ), summary='continue saved history using current configuration', usage='/resume [PATH]', help_group='session-model')

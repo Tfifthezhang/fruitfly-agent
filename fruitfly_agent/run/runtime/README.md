@@ -33,19 +33,25 @@ Catalog registers object-owned improvement targets. The improvement host discove
 
 Preparation uses [Session writer leases](../storage/README.md) scoped to one preparer. Configuration application recovers the already-owned Session without opening a competing writer. Both handles hold a lease until retirement or failed-start cleanup; Application serializes their use. An empty currently owned conversation can be rebound, while standalone empty-session recovery remains rejected.
 
-Manifest schema 7 records all effective declared execution parameters and the
-resolved harness inventory in runtime identity. Recovery also reads schemas 3, 4, 5 and 6 without adding invented
-historical limits. It validates each manifest against its own contents and allows
-changed environments; it does not restore arbitrary Python state or replay unknown
-paid work. See [Run recovery](../README.md#recovery) and [Session](../../core/session/README.md).
-Optional external tool providers are prepared before Providers and synchronous
-assembly. `build_runtime(tool_providers=...)` accepts those prepared declarations;
-missing enabled preparations fail explicitly. Startup approval is a host callback,
-separate from tool-call approval. Manifest schema 8 adds verified declaration
-artifacts for external services. Recovery checks those artifacts before launching
-current services, creates fresh grants and never replays calls. Ordinary runtimes
-continue to use schema 7. Live service views come from Catalog status callbacks
-without transport probes. See [MCP](../../lab/mcp/README.md).
+## Validate a runtime manifest
+
+[Assembly](assembly.py) selects the schema from the prepared service identities.
+[Recovery](recovery.py) accepts versions 3 through 8. It validates each saved
+digest against the recorded fields, then checks required artifacts.
+
+| Schema | Recorded information |
+|---|---|
+| 3 to 6 | Historical fields as written. Recovery leaves absent limits unspecified. |
+| 7 | Effective execution parameters and resolved harness inventory. Used when no external tool service identities are present. |
+| 8 | The same runtime information plus verified service declarations and tool identities. |
+
+Prepare enabled external tool providers before synchronous assembly. Pass their
+declarations through `build_runtime(tool_providers=...)`. Missing preparations
+fail explicitly. Startup approval and individual tool approval are separate.
+Recovery checks declaration artifacts before launching current services and
+creates fresh grants. Live status uses Catalog callbacks without transport
+probes. See [MCP](../../lab/mcp/README.md), [Run recovery](../README.md#recovery)
+and [Session](../../core/session/README.md).
 
 No module-specific environment variables.
 

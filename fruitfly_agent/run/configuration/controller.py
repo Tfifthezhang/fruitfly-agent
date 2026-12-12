@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fruitfly_agent.interactive import ConfigurationActionResult, ConfigurationSnapshot
-from fruitfly_agent.interactive.contracts.configuration import ConfigurationProblem
 from fruitfly_agent.lab.catalog import (
     LabCatalog,
     MechanismSelection,
@@ -20,13 +19,15 @@ from .profile import (
 )
 from fruitfly_agent.providers.registry import load_model_specs
 from fruitfly_agent.run.storage.artifacts import DataArtifactStore
-from .views import mechanism_views, prompt_choices
-from .validation import inactive_profile_problems
-from .resolution import HarnessSelection, model_catalog_path
+from .views import prompt_choices
+from .selection import choose_algorithm, toggle
+from .snapshot import ModelAccess, configuration_snapshot
+from .validation import validate_for_save
+from .publication import saved_configuration
+from .resolution import HarnessSelection
 from .persistence import FileTransaction, write_bytes
 from .planning import PreparedConfiguration
 from .draft import ConfigurationDraft
-from fruitfly_agent.providers.specs import ModelSpec
 
 if TYPE_CHECKING:
     from .model_setup import RunModelSetup
@@ -88,7 +89,7 @@ class RunConfigurationController:
             if reference not in baseline.artifact_contents:
                 self._artifact_store.read_text(reference)
         current = self.profile()
-        models = self._models(current)
+        models = self._model_access.models_for(current)
         missing = set(self._catalog.required_model_profiles(baseline.mechanisms)) - models.keys()
         if missing:
             raise ValueError("default mechanisms require model profiles in the daily catalog: " + ", ".join(sorted(missing)))
@@ -106,158 +107,14 @@ class RunConfigurationController:
     def changed(self) -> bool:
         return self._is_changed()
 
-    def _models(self, profile: HarnessProfile):
-        return self.model_setup.models(profile) if self.model_setup is not None else load_model_specs(*profile.model_sources(self._path))
-
-    def _model_credential_available(self, spec: ModelSpec) -> bool:
-        if spec.access and 'credential' in spec.access:
-            from fruitfly_agent.providers.registry import credential_available
-            if self.model_setup is not None:
-                return credential_available(spec, {**self.model_setup.environment, **self.model_setup.credentials.values})
-            name = spec.access['credential']['env']
-            value = self._secret_resolver(name) if self._secret_resolver is not None else None
-            return credential_available(spec, {name: value} if value else {})
-        if spec.access:
-            if self.model_setup is not None:
-                return self.model_setup.connections.service.ready(spec.access['integration'], spec.access['account'])
-            from fruitfly_agent.providers.registry import credential_available
-            return credential_available(spec, {})
-        return self._secret_resolver is None or bool(self._secret_resolver(spec.provider.api_key_env))
+    @property
+    def _model_access(self) -> ModelAccess:
+        return ModelAccess(self._path, self.model_setup, self._secret_resolver)
 
     def snapshot(self) -> ConfigurationSnapshot:
-        from fruitfly_agent.run.storage.prompts import resolve_base_prompt
-        profile = self._draft.config.select(self._draft.selected)
-        warnings: list[str] = []
-        problems: list[ConfigurationProblem] = []
-        def report(code: str, message: str, *, operations=("start", "apply"), component="", source="") -> None:
-            warnings.append(message)
-            problems.append(ConfigurationProblem(
-                code, profile.profile_id, message, operations, component, source or str(self._path)))
-
-        for source in profile.source_files:
-            try:
-                source.check()
-            except (OSError, ValueError) as exc:
-                report("source_changed", str(exc) + "; reload configuration before applying",
-                       operations=("save", "start", "apply", "export"), source=source.path)
-        try:
-            models = self._models(profile)
-            selected_model = profile.model_profile
-            if selected_model is None and len(models) == 1:
-                selected_model = next(iter(models))
-            elif selected_model is None:
-                report("missing_model", "Select an executor model before starting")
-            elif selected_model not in models:
-                report("unknown_model", f"unknown model profile {selected_model!r}")
-        except (OSError, TypeError, ValueError) as exc:
-            models = {}
-            selected_model = profile.model_profile
-            report("invalid_catalog", str(exc), operations=("save", "start", "apply", "export"),
-                   source=str(model_catalog_path(profile, self._path)))
-        if self._secret_resolver is not None and selected_model in models:
-            name = models[selected_model].provider.api_key_env
-            if not self._model_credential_available(models[selected_model]):
-                report("model_credential", f"missing model credential: {name}")
-        if self.model_setup is not None and selected_model is not None and selected_model in models:
-            status = self.model_setup.credential_status(selected_model)
-            if status == 'Authorization required':
-                report("model_credential", f"Model {selected_model!r} requires account authorization. Open Configure → model → Connections…")
-            elif status == 'API key missing':
-                report("model_credential", 'missing model credential: ' + models[selected_model].provider.api_key_env)
-        if selected_model in models:
-            aliases = profile.resolved_model_roles(selected_model)
-            for role, alias in aliases.items():
-                if alias not in models:
-                    report("unknown_role_model", f"Model role {role!r} references unknown alias {alias!r}",
-                           operations=("save", "start", "apply", "export"))
-        if self.read_only:
-            try:
-                credential_missing = [name for name in self._catalog.required_credentials(profile.mechanisms)
-                           if self._secret_resolver is not None and not self._secret_resolver(name)]
-                for name in self._catalog.required_model_profiles(profile.mechanisms):
-                    if name not in models:
-                        report("runtime_requirement", f"unknown auxiliary model profile {name!r}")
-                    elif self._secret_resolver is not None and not self._model_credential_available(models[name]):
-                        credential_missing.append(models[name].provider.api_key_env)
-                if credential_missing:
-                    report("runtime_requirement", "missing credentials: " + ", ".join(credential_missing))
-            except (TypeError, ValueError) as exc:
-                report("runtime_requirement", str(exc))
-        try:
-            self._catalog.resolve(profile.mechanisms)
-        except (TypeError, ValueError) as exc:
-            report("runtime_requirement", str(exc))
-        try:
-            _, prompt_identity = resolve_base_prompt(profile.prompt, self._artifact_store, contents=profile.artifact_contents)
-            prompt_label = prompt_identity["label"]
-        except (OSError, TypeError, ValueError) as exc:
-            report("invalid_prompt", str(exc), operations=("save", "start", "apply", "export"))
-            prompt_label = profile.prompt
-        prompt_options, prompt_labels, prompt_groups = self._prompt_choices(profile)
-        view_warnings: list[str] = []
-        mechanisms, selection_groups = mechanism_views(profile, self._catalog, view_warnings)
-        for message in view_warnings:
-            report("invalid_component", message, operations=("save", "start", "apply", "export"))
-        if self.mechanism_setup is not None:
-            projected = []
-            for mechanism in mechanisms:
-                definition = self._catalog.get(mechanism.mechanism_id)
-                if definition.credential_variables is not None:
-                    try:
-                        status = self.mechanism_setup.credential_status(mechanism.mechanism_id)
-                    except (TypeError, ValueError):
-                        status = ()  # Existing parameter validation reports the error.
-                    mechanism = replace(mechanism, effects=(*mechanism.effects,
-                        *(name + (': set' if available else ': missing') for name, available in status)))
-                    missing_names = [name for name, available in status if not available]
-                    if mechanism.enabled and missing_names:
-                        report("runtime_requirement", mechanism.label + ': missing credentials: ' + ', '.join(missing_names))
-                if definition.setup is not None:
-                    try:
-                        missing = self.mechanism_setup.issues(mechanism.mechanism_id)
-                    except (TypeError, ValueError):
-                        missing = ('valid settings',)
-                    mechanism = replace(mechanism, setup_available=True,
-                        setup_status='Missing: ' + ', '.join(missing) if missing else 'Ready; credentials set')
-                    if mechanism.enabled and missing:
-                        message = (f"{mechanism.label}: missing {', '.join(missing)}. "
-                                   f"Open Configure → {mechanism.category.capitalize()} → "
-                                   f"{mechanism.label} → Set up…")
-                        document = next((document for document in profile.component_documents
-                                         if document.id == mechanism.mechanism_id), None)
-                        report("incomplete_setup", message, component=mechanism.mechanism_id,
-                               source=document.source if document else str(self._path))
-                projected.append(mechanism)
-            mechanisms = tuple(projected)
-        problems.extend(ConfigurationProblem("invalid_profile_source", profile_id, message,
-            ("save", "start", "apply", "export"), source=str(self._path))
-            for profile_id, message in self._draft.config.profile_errors.items())
-        problems.extend(inactive_profile_problems(
-            self._draft.config, self._draft.selected, self._path, self._catalog, self._models,
-            self._model_credential_available, self.mechanism_setup,
-        ))
-        return ConfigurationSnapshot(
-            config_path=str(self._path),
-            selected_profile=self._draft.selected,
-            profiles=tuple(sorted(self._draft.config.profiles)),
-            model_catalog=profile.model_catalog,
-            model_profile=selected_model,
-            model_profiles=tuple(sorted(models)),
-            mechanisms=tuple(mechanisms),
-            selection_groups=tuple(selection_groups),
-            prompt_reference=profile.prompt,
-            prompt_label=prompt_label,
-            prompt_options=prompt_options,
-            prompt_option_labels=prompt_labels,
-            prompt_option_groups=prompt_groups,
-            ready=not any("start" in problem.operations and problem.profile == self._draft.selected
-                          for problem in problems),
-            changed=self._is_changed(),
-            warnings=tuple(warnings),
-            problems=tuple(problems),
-            revision=self._draft.revision,
-            source_fingerprints=tuple((source.path, source.digest) for source in profile.source_files),
-        )
+        return configuration_snapshot(self._draft, self._model_access, catalog=self._catalog,
+            mechanism_setup=self.mechanism_setup, read_only=self.read_only, artifact_store=self._artifact_store,
+            prompt_choices=self._prompt_choices, changed=self.changed)
 
     def saved_snapshot(self) -> ConfigurationSnapshot | None:
         """Describe the saved configuration without consulting pending forms or secrets."""
@@ -279,7 +136,7 @@ class RunConfigurationController:
 
     def select_model(self, model_profile: str) -> ConfigurationActionResult:
         profile = self._draft.config.select(self._draft.selected)
-        models = self._models(profile)
+        models = self._model_access.models_for(profile)
         if model_profile not in models:
             available = ", ".join(sorted(models)) or "none"
             raise ValueError(
@@ -351,98 +208,9 @@ class RunConfigurationController:
         *,
         enabled: bool,
     ) -> ConfigurationActionResult:
-        definition = self._catalog.get(mechanism_id)
-        profile = self._draft.config.select(self._draft.selected)
-        selections = {
-            item.mechanism_id: item for item in profile.mechanisms
-        }
-        changed_ids = {mechanism_id}
-        if enabled:
-            descriptor = definition.descriptor
-            disabled = set(descriptor.conflicts)
-            disabled.update(
-                item.mechanism_id
-                for item in self._catalog.descriptors()
-                if mechanism_id in item.conflicts
-            )
-            if descriptor.exclusive_group is not None:
-                disabled.update(
-                    item.mechanism_id
-                    for item in self._catalog.descriptors()
-                    if item.exclusive_group == descriptor.exclusive_group
-                    and item.mechanism_id != mechanism_id
-                )
-            for other_id in disabled:
-                if other_id in selections:
-                    selections[other_id] = replace(
-                        selections[other_id],
-                        enabled=False,
-                    )
-                    changed_ids.add(other_id)
-            pending = list(self._catalog.capability_dependencies(mechanism_id, selections.values()))
-            visited: set[str] = set()
-            while pending:
-                required_id = pending.pop()
-                if required_id in visited:
-                    continue
-                visited.add(required_id)
-                required = self._catalog.get(required_id).descriptor
-                existing = selections.get(required_id)
-                selections[required_id] = MechanismSelection(
-                    required_id,
-                    enabled=True,
-                    parameters=(
-                        existing.parameters
-                        if existing is not None
-                        else {item.name: item.default for item in required.parameters}
-                    ),
-                )
-                changed_ids.add(required_id)
-                pending.extend(self._catalog.capability_dependencies(required_id, selections.values()))
-        else:
-            dependency_map = {
-                item.mechanism_id: self._catalog.capability_dependencies(item.mechanism_id, selections.values())
-                for item in self._catalog.descriptors()
-                if selections.get(item.mechanism_id, MechanismSelection(item.mechanism_id, False)).enabled
-            }
-            pending = [mechanism_id]
-            visited = set()
-            while pending:
-                disabled_id = pending.pop()
-                if disabled_id in visited:
-                    continue
-                visited.add(disabled_id)
-                existing = selections.get(disabled_id)
-                if existing is not None:
-                    selections[disabled_id] = replace(existing, enabled=False)
-                changed_ids.add(disabled_id)
-                pending.extend(
-                    item.mechanism_id
-                    for item in self._catalog.descriptors()
-                    if disabled_id in dependency_map.get(item.mechanism_id, ())
-                    and selections.get(
-                        item.mechanism_id,
-                        MechanismSelection(item.mechanism_id, False),
-                    ).enabled
-                )
-        existing = selections.get(mechanism_id)
-        selections[mechanism_id] = MechanismSelection(
-            mechanism_id,
-            enabled=enabled,
-            parameters=(
-                existing.parameters
-                if existing is not None
-                else {
-                    item.name: item.default
-                    for item in definition.descriptor.parameters
-                }
-            ),
-        )
-        self._replace_profile(
-            replace(profile, mechanisms=tuple(selections.values()))
-        )
+        candidate, related = toggle(self._catalog, self.profile(), mechanism_id, enabled)
+        self._replace_profile(candidate)
         action = "enabled" if enabled else "disabled"
-        related = sorted(changed_ids - {mechanism_id})
         suffix = (
             f"; adjusted dependencies/conflicts: {', '.join(related)}"
             if related
@@ -455,37 +223,8 @@ class RunConfigurationController:
 
     def select_algorithm(self, group_id: str, option_id: str | None) -> ConfigurationActionResult:
         """Apply one declared algorithm choice to the draft as an atomic operation."""
-        members = [definition for definition in self._catalog.definitions()
-                   if definition.selection_group == group_id]
-        if not members:
-            raise ValueError(f"unknown algorithm selection group {group_id!r}")
-        member_ids = {item.descriptor.mechanism_id for item in members}
-        if option_id is not None and option_id not in member_ids:
-            raise ValueError(f"option {option_id!r} is not in selection group {group_id!r}")
-        if option_id is None and not members[0].selection_group_allow_disabled:
-            raise ValueError(f"selection group {group_id!r} cannot be disabled")
-        profile = self._draft.config.select(self._draft.selected)
-        original_draft = self._draft.config
-        try:
-            selected = {item.mechanism_id: item for item in profile.mechanisms}
-            if option_id is None:
-                for mechanism_id in member_ids:
-                    if selected.get(mechanism_id, MechanismSelection(mechanism_id, False)).enabled:
-                        self.set_mechanism(mechanism_id, enabled=False)
-            else:
-                # Disable sibling choices in the candidate draft, then let the
-                # ordinary mechanism controller install dependencies/conflicts.
-                for mechanism_id in member_ids - {option_id}:
-                    existing = selected.get(mechanism_id)
-                    if existing is not None:
-                        selected[mechanism_id] = replace(existing, enabled=False)
-                self._replace_profile(replace(profile, mechanisms=tuple(selected.values())))
-                self.set_mechanism(option_id, enabled=True)
-            candidate = self._draft.config.select(self._draft.selected)
-            self._catalog.resolve(candidate.mechanisms)
-        except BaseException:
-            self._draft.update(original_draft)
-            raise
+        self._assert_editable()
+        self._replace_profile(choose_algorithm(self._catalog, self.profile(), group_id, option_id))
         return _changed(f"staged selection {option_id or 'disabled'} in {group_id}; save, then apply or start a session")
 
     def set_parameter(
@@ -537,39 +276,22 @@ class RunConfigurationController:
         from fruitfly_agent.providers.connections.registry import builtin_connections
         connections = {item.id for item in builtin_connections().definitions()}
         for profile in self._draft.config.profiles.values():
-            connections.update(spec.connection_id for spec in self._models(profile).values()
+            connections.update(spec.connection_id for spec in self._model_access.models_for(profile).values()
                                if spec.connection_id is not None)
-        services: set[str] = set()
+        return {'connections': tuple(sorted(connections)), 'services': tuple(sorted(self._service_labels()))}
+
+    def _service_labels(self) -> dict[str, str]:
+        from .network import service_labels
         workspace = self.model_setup.workspace if self.model_setup is not None else self._path.parent
-        for definition in self._catalog.definitions():
-            discover = definition.network_services
-            if discover is None:
-                continue
-            for profile in self._draft.config.profiles.values():
-                identifier = definition.descriptor.mechanism_id
-                values = next((item.parameters for item in profile.mechanisms
-                               if item.mechanism_id == identifier), {})
-                services.update(discover(definition.descriptor.normalize_parameters(values), workspace))
-        return {'connections': tuple(sorted(connections)), 'services': tuple(sorted(services))}
+        return service_labels(self._catalog, self._draft.config.profiles.values(), workspace)
 
     def network_rows(self):
         from .network import service_rows
         from fruitfly_agent.providers.connections.registry import builtin_connections
 
         connections = {item.id: item.label for item in builtin_connections().definitions()}
-        models = [spec for profile in self._draft.config.profiles.values() for spec in self._models(profile).values()]
-        labels = {}
-        workspace = self.model_setup.workspace if self.model_setup is not None else self._path.parent
-        for definition in self._catalog.definitions():
-            if definition.network_services is None:
-                continue
-            for profile in self._draft.config.profiles.values():
-                values = next((item.parameters for item in profile.mechanisms
-                               if item.mechanism_id == definition.descriptor.mechanism_id), {})
-                for key in definition.network_services(definition.descriptor.normalize_parameters(values), workspace):
-                    label = definition.descriptor.label
-                    labels[key] = label + (' · ' + key.split('.', 1)[1] if '.' in key else '')
-        return service_rows(models, connections, labels)
+        models = [spec for profile in self._draft.config.profiles.values() for spec in self._model_access.models_for(profile).values()]
+        return service_rows(models, connections, self._service_labels())
 
     def check_network(self, connection: str) -> ConfigurationActionResult:
         import yaml
@@ -579,7 +301,7 @@ class RunConfigurationController:
 
         profile = self.profile()
         default, routes, _ = parse_policy(yaml.safe_dump(self.network_document()).encode())
-        specs = [spec for spec in self._models(profile).values() if spec.connection_id == connection]
+        specs = [spec for spec in self._model_access.models_for(profile).values() if spec.connection_id == connection]
         if specs:
             spec = specs[0]
             endpoint = spec.provider.base_url or service_definition(spec.service, spec.provider.protocol).base_url
@@ -632,29 +354,8 @@ class RunConfigurationController:
 
     def _validated_config(self) -> HarnessConfig:
         self._assert_editable()
-        from fruitfly_agent.run.storage.prompts import resolve_base_prompt
-        if self._draft.config.profile_errors:
-            raise ValueError("Repair and reload unavailable profiles before saving: "
-                             + ", ".join(sorted(self._draft.config.profile_errors)))
-        candidate = replace(self._draft.config, default_profile=self._draft.selected)
-        for profile in candidate.profiles.values():
-            for source in profile.source_files:
-                source.check()
-            self._catalog.resolve(profile.mechanisms)
-            bindings = {value for role, value in profile.model_roles.items()
-                        if role != "executor" and isinstance(value, str)}
-            if profile.model_profile is not None:
-                bindings.add(profile.model_profile)
-            if bindings or any(path.exists() for path in profile.model_sources(self._path)):
-                models = self._models(profile)
-                missing = bindings - models.keys()
-                if missing:
-                    raise ValueError(
-                        f"Select a valid model before saving (profile {profile.profile_id!r}): "
-                        + ", ".join(sorted(missing))
-                    )
-            resolve_base_prompt(profile.prompt, self._artifact_store, contents=profile.artifact_contents)
-        return candidate
+        return validate_for_save(self._draft.config, self._draft.selected, catalog=self._catalog,
+                                 models_for=self._model_access.models_for, path=self._path, artifact_store=self._artifact_store)
 
     def review_changes(self) -> tuple[str, ...]:
         """Describe draft changes without exposing setting or credential values."""
@@ -713,7 +414,7 @@ class RunConfigurationController:
         if network.keys() & payloads.keys():
             raise ValueError('Network policy conflicts with another configuration document')
         payloads = {**payloads, **network}
-        models = deepcopy(self._models(profile)) if for_application else {}
+        models = deepcopy(self._model_access.models_for(profile)) if for_application else {}
         sources = tuple(source for item in candidate.profiles.values() for source in item.source_files)
         model_paths = tuple(path for item in candidate.profiles.values() for path in item.model_sources(self._path))
         if self._path in payloads or (components.keys() | network.keys()) & set(model_paths):
@@ -762,24 +463,7 @@ class RunConfigurationController:
         )
 
     def _saved_configuration(self, candidate: HarnessConfig, published: HarnessConfig) -> HarnessConfig:
-        import hashlib
-        from fruitfly_agent.runtime_spec.documents import DocumentSource
-        profiles = {}
-        for key, profile in candidate.profiles.items():
-            sources = {}
-            published_profile = published.profiles[key]
-            paths = [self._path]
-            paths.extend(Path(document.source) for document in published_profile.component_documents
-                         if document.source and "file" in document.reference)
-            paths.extend(path for path in published_profile.model_sources(self._path) if path.is_file())
-            if profile.network_file is not None:
-                from .network import network_path
-                paths.append(network_path(self._path, profile.network_file))
-            for path in dict.fromkeys(paths):
-                sources[str(path)] = DocumentSource(str(path), hashlib.sha256(path.read_bytes()).hexdigest())
-            sources.update((source.path, source) for source in profile.source_files if source.path.startswith('package:'))
-            profiles[key] = replace(profile, network_content=None, source_files=tuple(sources.values()))
-        return replace(candidate, profiles=profiles)
+        return saved_configuration(candidate, published, self._path)
 
     def reset(self) -> ConfigurationActionResult:
         if self.model_setup is not None:

@@ -4,6 +4,8 @@
 
 Verify public contracts, module boundaries, and observable behavior with offline `unittest` tests. Fake model results are not capability or benchmark scores.
 
+For repeatable timing and peak allocation measurements, see [Offline benchmarks](performance/README.md).
+
 ## Run checks
 
 ```bash

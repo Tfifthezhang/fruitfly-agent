@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: Use this skill when the user explicitly invokes /skill-creator to create, distill, or install a reusable Skill from conversation experience, local documents, a URL, a GitHub repository, or a local directory.
+description: Use this skill when the user explicitly invokes /skills create to create, distill, or install a reusable Skill from conversation experience, local documents, a URL, a GitHub repository, or a local directory.
 disable-model-invocation: true
 ---
 

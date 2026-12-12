@@ -292,7 +292,7 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         original_unused = load_harness_config(path).profiles['project-default'].to_dict()
         output = io.StringIO()
         frontend = TerminalConfigurationFrontend(controller, input_stream=io.StringIO(), output_stream=output,
-            line_editor=MenuScriptedLines(output, '@model', '@Add model…', '@Subscription',
+            line_editor=MenuScriptedLines(output, '@Model', '@Add model…', '@Subscription',
                 '@Subscription · OpenCode Go', '1', '1', '@Use model', 'daily', '@Stage model',
                 'back', '@Save and return', 'q', '@Discard changes'))
         self.assertTrue(frontend.run_for_startup().saved, output.getvalue())

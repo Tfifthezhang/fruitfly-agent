@@ -52,3 +52,18 @@ def service_rows(models, connections, service_labels):
     rows.extend(NetworkService(label, 'Services', 'services', (key,))
                 for key, label in sorted(service_labels.items()))
     return tuple(rows)
+
+
+def service_labels(catalog, profiles, workspace):
+    """Use the same declared services for both route validation and display."""
+    labels = {}
+    for definition in catalog.definitions():
+        if definition.network_services is None:
+            continue
+        for profile in profiles:
+            values = next((item.parameters for item in profile.mechanisms
+                           if item.mechanism_id == definition.descriptor.mechanism_id), {})
+            for key in definition.network_services(definition.descriptor.normalize_parameters(values), workspace):
+                label = definition.descriptor.label
+                labels[key] = label + (' · ' + key.split('.', 1)[1] if '.' in key else '')
+    return labels

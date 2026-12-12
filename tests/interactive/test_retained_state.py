@@ -9,6 +9,20 @@ from fruitfly_agent.interactive.contracts.commands import InteractiveCommand
 
 
 class RetainedApplicationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_skill_creation_requires_instruction_and_preserves_its_raw_text(self):
+        from unittest.mock import AsyncMock
+        from fruitfly_agent.interactive.interaction.commands import parse_command
+        review = AsyncMock(return_value='Explicit creation procedure.')
+        handler = retained_handler(kind='skill', describe=lambda kind: {}, read=None, review=review)
+        result = await handler(parse_command('/skills create'))
+        self.assertIn('usage: /skills create', result.text)
+        review.assert_not_awaited()
+        instruction = 'Install "a directory with spaces"\nKeep this second line.'
+        result = await handler(parse_command('/skills create ' + instruction))
+        review.assert_awaited_once_with('skill-creator', 'invoke-skill')
+        self.assertIn(instruction, result.submit_prompt)
+        self.assertIn('explicit /skills create request', result.submit_prompt)
+
     async def test_memory_overview_explains_authorized_and_legacy_batches(self):
         from fruitfly_agent.interactive.terminal.features.retained_state.views import render_state
         authorized = render_state({'memory_path': '/memory', 'auto_enabled': True,

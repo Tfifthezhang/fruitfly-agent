@@ -10,13 +10,14 @@ from fruitfly_agent.interactive.contracts.configuration import (
     ConfigurationController,
     ConfigurationActionResult,
     ConfigurationLaunchResult,
-    ConfigurationMechanism,
     ConfigurationSnapshot,
 )
 from fruitfly_agent.interactive.contracts.network import NetworkConfiguration
 from fruitfly_agent.interactive.contracts.startup import ConfigurationEditResult
 from fruitfly_agent.interactive.terminal.io.input import LineEditor, create_line_editor, read_field_line, field_prompt, parse_field_value
 from fruitfly_agent.interactive.terminal.io.live import InputInterrupted
+from fruitfly_agent.interactive.terminal.io.layout import terminal_size
+from fruitfly_agent.interactive.terminal.io.text import wrap_cells
 from fruitfly_agent.interactive.terminal.features.configuration.model_setup import (
     configure_credential,
     add_model_on_connection,
@@ -25,11 +26,15 @@ from fruitfly_agent.interactive.terminal.features.configuration.model_setup impo
 from fruitfly_agent.interactive.contracts.configuration_flow import EditDecision, EditEffect, edit_effect
 
 from .mechanism_setup import run_mechanism_setup
-from .presentation import category_rows, has_settings, settings_rows
+from .presentation import (category_rows, has_settings, settings_rows, category_label,
+                           warnings)
+from .navigation import configuration_rows, prompt_rows
+from .review import confirm_application, review_configuration
 from .forms import FormIO, CANCELLED as _CANCELLED, choose_value, select_field
 from fruitfly_agent.interactive.terminal.io.menu import (
     MenuAction,
     MenuInput,
+    MenuEvent,
     LineMenuInput,
     MenuRow,
     MenuHelp,
@@ -64,6 +69,12 @@ class TerminalConfigurationFrontend:
         self.renderer.numbered = isinstance(self.menu_input, LineMenuInput)
         self.notice = ""
         self._inside_active_session = False
+
+    def _read_event(self) -> MenuEvent:
+        event = self.menu_input.read_event()
+        if self.renderer.scroll_details(event):
+            return MenuEvent(MenuAction.IGNORE)
+        return event
 
     def run(self, *, configure: bool = False) -> ConfigurationLaunchResult:
         """Start directly when ready; lend input only for requested edits or repair."""
@@ -138,7 +149,7 @@ class TerminalConfigurationFrontend:
                 return ConfigurationLaunchResult(start=False)
             snapshot = self.configuration.snapshot()
             if not snapshot.ready:
-                self.notice = _warnings(snapshot) or 'Configuration needs attention.'
+                self.notice = warnings(snapshot) or 'Configuration needs attention.'
                 continue
             if snapshot.changed:
                 decision = self._confirm_application(startup=True)
@@ -161,6 +172,44 @@ class TerminalConfigurationFrontend:
         """Use the same editor as /config, saving offline before returning."""
         result = self._edit_configuration(startup=True)
         return ConfigurationEditResult(saved=result.saved)
+
+    def choose_session_model(self, active: str) -> str | None:
+        """Browse configured aliases; management keeps explicit save/apply review."""
+        snapshot = self.configuration.snapshot()
+        setup = getattr(self.configuration, 'model_setup', None)
+        details = {}
+        labels = {}
+        for alias in snapshot.model_profiles:
+            credential = setup.credential_status(alias) if setup is not None else 'Unknown'
+            authentication = setup.authentication_kind(alias) if setup is not None else 'Unknown'
+            describe = getattr(setup, 'describe_model', None)
+            facts = describe(alias) if describe is not None else ()
+            labels[alias] = alias + (' · ● Active' if alias == active else '')
+            details[alias] = f'Alias: {alias}\nCredentials: {credential}\nAuthentication: {authentication}\n' \
+                + '\n'.join(f'{label}: {value}' for label, value in facts) + '\n' \
+                + 'Saves this choice and retains the conversation. Temporary approvals and runtime state are recreated.'
+        manage = 'Add or manage models…'
+        _, choice = self._choose_value(title='Switch model',
+            subtitle='Enter saves and applies the selected model to this conversation.',
+            values=(*snapshot.model_profiles, manage), current=active, labels=labels,
+            details={**details, manage: 'Open model setup. Review any edits in /config before applying.'})
+        if choice is _CANCELLED:
+            return None
+        if choice == manage:
+            self._choose_model(snapshot)
+            return None
+        return str(choice)
+
+    def complete_model_credentials(self, alias: str) -> bool:
+        setup = getattr(self.configuration, 'model_setup', None)
+        if setup is None:
+            return True
+        if setup.credential_status(alias) == 'API key missing':
+            configure_credential(self._model_form(), setup, alias)
+        elif setup.credential_status(alias) == 'Authorization required':
+            from .model_connections import manage_connections
+            manage_connections(self._model_form(), setup.connections)
+        return setup.credential_status(alias) not in {'API key missing', 'Authorization required'}
 
     def _edit_configuration(self, *, startup: bool) -> ConfigurationLaunchResult:
         self._inside_active_session = not startup
@@ -197,16 +246,20 @@ class TerminalConfigurationFrontend:
 
     def _preview_prompt(self, label: str, content_hash: str, content: str) -> tuple[bool, object]:
         """Preview complete prompt text before staging a configuration choice."""
-        import textwrap
-        lines = [part for line in content.splitlines()
-                 for part in (textwrap.wrap(line, width=80, replace_whitespace=False) or [''])]
-        page, selected, size = 0, 1, 8
+        page, selected = 0, 1
         values = ('Use this prompt', 'Back')
+        width = 0
+        lines: list[str] = []
         while True:
-            self._render(title='prompt · preview',
-                subtitle=f'{label} · {content_hash}\nReview prompt ({page + 1}/{max(1, (len(lines) + size - 1)//size)})\n'
-                         + '\n'.join(lines[page*size:(page+1)*size])
-                         + '\nPageUp/PageDown: text pages',
+            viewport = terminal_size(self.output)
+            if width != max(2, viewport.columns - 2):
+                width = max(2, viewport.columns - 2)
+                lines = [part for line in content.splitlines() for part in wrap_cells(line, width)]
+            size = max(1, min(8, viewport.lines - 13))
+            pages = max(1, (len(lines) + size - 1) // size)
+            page = min(page, pages - 1)
+            self._render(title=f'prompt · preview · {label} · {content_hash[:15]}',
+                subtitle=f'Review prompt ({page + 1}/{pages})\n' + '\n'.join(lines[page*size:(page+1)*size]),
                 rows=tuple(MenuRow(value) for value in values), selected=selected, help_panel=False)
             event = self.menu_input.read_event()
             selected, handled = navigate_menu(event, selected, len(values))
@@ -234,52 +287,21 @@ class TerminalConfigurationFrontend:
         selected = 0
         while True:
             snapshot = self.configuration.snapshot()
-            categories = _group_mechanisms(snapshot)
-            rows = [
-                MenuRow("model", snapshot.model_profile or "Select a model",
-                    help=MenuHelp('Model', 'Select a model or configure its connection.')),
-                MenuRow("prompt", f"{snapshot.prompt_label} · draft",
-                    help=MenuHelp('Prompt', 'Preview an instruction before selecting it.')),
-            ]
-            rows.extend(
-                MenuRow(
-                    _category_label(category, snapshot),
-                    _category_summary(mechanisms),
-                    help=MenuHelp(_category_label(category, snapshot), 'Choose components and their settings.'),
-                )
-                for category, mechanisms in categories
-            )
             network = self.configuration if isinstance(self.configuration, NetworkConfiguration) else None
-            if network is not None:
-                rows.append(MenuRow('Network and proxy'))
             restore = getattr(self.configuration, "restore_defaults", None)
-            profile_row = None
-            if len(snapshot.profiles) > 1:
-                profile_row = len(rows)
-                rows.append(MenuRow("Switch profile", snapshot.selected_profile))
-            review_row = None
             review = getattr(self.configuration, "review_changes", None)
-            if snapshot.changed and review is not None:
-                review_row = len(rows)
-                rows.append(MenuRow("Review changes"))
-            problem_row = None
-            if snapshot.problems or snapshot.warnings:
-                problem_row = len(rows)
-                rows.append(MenuRow("Configuration issues", str(len(snapshot.problems) or len(snapshot.warnings))))
-            if restore is not None:
-                rows.append(MenuRow("Restore default configuration", help=MenuHelp("Restore default configuration", "Stage default harness settings; keep model and credentials")))
-            rows.append(MenuRow("Back", help=MenuHelp("Back", back_detail)))
+            rows, routes = configuration_rows(snapshot, getattr(self.configuration, 'model_setup', None),
+                back_detail, network=network is not None, restore=restore is not None, review=review is not None)
             selected = min(selected, len(rows) - 1)
             self._render(
                 title="Configuration",
-                subtitle=(
-                    "Choose the model, runtime components, and primary "
-                    "algorithm selections."
-                ),
+                subtitle='Choose the model, runtime components, and primary algorithm selections.',
                 rows=tuple(rows),
                 selected=selected,
+                status_badge=('Unsaved draft' if snapshot.changed else 'Saved configuration')
+                    + (f' · {len(snapshot.problems)} issues' if snapshot.problems else ''),
             )
-            event = self.menu_input.read_event()
+            event = self._read_event()
             selected, handled = navigate_menu(event, selected, len(rows))
             if handled:
                 continue
@@ -289,17 +311,18 @@ class TerminalConfigurationFrontend:
                 return False
             if event.action != MenuAction.ACTIVATE:
                 continue
-            if selected == len(rows) - 1:
+            route, category = routes[selected]
+            if route == 'done':
                 return False
-            if selected == profile_row:
+            if route == 'profile':
                 _, profile = self._choose_value(title="Switch profile", subtitle="Choose which profile to edit.",
                     values=snapshot.profiles, current=snapshot.selected_profile)
                 if profile is not _CANCELLED:
                     self._call(self.configuration.select_profile, str(profile))
-            elif selected == review_row and review is not None:
+            elif route == 'review' and review is not None:
                 self._choose_value(title="Review changes", subtitle="\n".join(review()),
                     values=("Back",), current="Back")
-            elif selected == problem_row:
+            elif route == 'problems':
                 from .problems import show_problems
                 problem = show_problems(self._model_form(), snapshot.problems, snapshot.warnings)
                 if problem is None or problem.profile not in snapshot.profiles:
@@ -314,67 +337,32 @@ class TerminalConfigurationFrontend:
                         self._settings_loop(problem.component, snapshot)
                     else:
                         self._choose_model(self.configuration.snapshot())
-            elif selected == 0:
+            elif route == 'model':
                 try:
                     if self._choose_model(snapshot):
                         return True
                 except (OSError, TypeError, ValueError) as exc:
                     self.notice = f"Could not configure models: {exc}"
-            elif selected == 1:
+            elif route == 'prompt':
                 if self._choose_prompt(snapshot):
                     return True
-            elif selected <= len(categories) + 1:
-                category = categories[selected - 2][0]
+            elif route == 'category':
                 if self._category_loop(category):
                     return True
-            elif selected == len(categories) + 2 and network is not None:
+            elif route == 'network' and network is not None:
                 from .network import edit_network
                 try:
                     edit_network(self._model_form(), network.network_document, network.stage_network,
                                  network.network_rows)
                 except (OSError, ValueError) as exc:
                     self.notice = f'Configuration error: {exc}'
-            elif restore is not None:
+            elif route == 'restore' and restore is not None:
                 self._call(restore)
 
     def _confirm_application(self, *, startup: bool = False, return_to_panel: bool = False) -> EditDecision:
-        selected = 0
-        rows = (
-            MenuRow("Save and return" if return_to_panel else "Save and start" if startup else "Save and apply to this conversation"),
-            MenuRow("Continue configuring", help=MenuHelp("Continue configuring", "Return to the configuration menu")),
-            MenuRow(
-                "Discard changes",
-                help=MenuHelp("Discard changes", "Exit without saving" if startup else "Keep using the current session and its existing configuration"),
-            ),
-        )
-        if return_to_panel or not startup:
-            rows += (MenuRow("Return with draft"),)
         review = getattr(self.configuration, "review_changes", None)
-        details = review() if review is not None else ()
-        if return_to_panel:
-            summary = "Save settings and return to the startup panel."
-        elif startup:
-            summary = "Save the selected settings and start chatting."
-        else:
-            summary = "Prepare a replacement runtime and continue this conversation."
-        while True:
-            self._render(
-                title="Save configuration" if return_to_panel else "Start session" if startup else "Apply configuration",
-                subtitle="\n".join((summary, *details)),
-                rows=rows,
-                selected=selected,
-            )
-            event = self.menu_input.read_event()
-            selected, handled = navigate_menu(event, selected, len(rows))
-            if handled:
-                continue
-            if event.action == MenuAction.BACK:
-                return EditDecision.CONTINUE
-            if event.action == MenuAction.QUIT:
-                return EditDecision.KEEP_DRAFT
-            if event.action != MenuAction.ACTIVATE:
-                continue
-            return tuple(EditDecision)[selected]
+        return confirm_application(self._render, self._read_event, review() if review else (),
+                                   startup=startup, return_to_panel=return_to_panel)
 
     def _model_form(self) -> FormIO:
         return FormIO(
@@ -396,7 +384,7 @@ class TerminalConfigurationFrontend:
                 values += ("Group API models…",)
             labels = {name: f"{name} · {setup.credential_status(name)}" for name in snapshot.model_profiles}
             if snapshot.model_profile in snapshot.model_profiles and setup.authentication_kind(snapshot.model_profile) == 'account':
-                labels['Set API key…'] = 'Manage account…' 
+                labels['Set API key…'] = 'Manage account…'
             quit_requested, value = self._choose_value(
                 title="model.profile", subtitle="Choose a model or add one. Review and save before applying changes.",
                 values=values, current=snapshot.model_profile, labels=labels,
@@ -439,32 +427,26 @@ class TerminalConfigurationFrontend:
     def _choose_prompt(self, snapshot: ConfigurationSnapshot) -> bool:
         selected = 0
         expanded: set[str] = set()
+        previews: dict[str, tuple[str, str, str]] = {}
         while True:
-            snapshot = self.configuration.snapshot()
-            labels = dict(snapshot.prompt_option_labels)
-            groups = snapshot.prompt_option_groups or (
-                ("prompts", "Prompts", snapshot.prompt_options, False),
-            )
-            rows, actions = [], []
-            for group_id, label, references, collapsible in groups:
-                if collapsible:
-                    current = labels.get(snapshot.prompt_reference) if snapshot.prompt_reference in references else None
-                    rows.append(MenuRow(label + (" ▴" if group_id in expanded else " ▾"),
-                                        current or f"{len(references)} available", marker="✓" if current else " "))
-                    actions.append(("expand", group_id))
-                    if group_id not in expanded:
-                        continue
-                for reference in references:
-                    rows.append(MenuRow(("  " if collapsible else "") + labels.get(reference, reference),
-                                        help=MenuHelp(labels.get(reference, reference), "Preview before applying"), marker="✓" if reference == snapshot.prompt_reference else " "))
-                    actions.append(("prompt", reference))
-            rows.append(MenuRow("Back", help=MenuHelp("Back", "Return to configuration")))
-            actions.append(("back", ""))
+            rows, actions = prompt_rows(snapshot, expanded)
             selected = min(selected, len(rows) - 1)
+            action, reference = actions[selected]
+            viewport = terminal_size(self.output)
+            if (action == 'prompt' and self.renderer.ansi and not self.renderer.numbered
+                    and viewport.columns >= 92 and viewport.lines >= 18):
+                try:
+                    if reference not in previews:
+                        previews[reference] = self.configuration.preview_prompt(reference)
+                    label, content_hash, content = previews[reference]
+                    rows[selected] = replace(rows[selected], help=MenuHelp(label, content,
+                        facts=(('Identity', content_hash),), note='Enter to review and confirm. PgUp/PgDn scroll the preview.'))
+                except (OSError, TypeError, ValueError) as exc:
+                    self.notice = f'Could not preview base prompt: {exc}'
             self._render(title="prompt · draft",
                          subtitle="Built-in prompts and task / scenario adaptations. Preview before applying.",
                          rows=tuple(rows), selected=selected)
-            event = self.menu_input.read_event()
+            event = self._read_event()
             selected, handled = navigate_menu(event, selected, len(rows))
             if handled:
                 continue
@@ -488,6 +470,10 @@ class TerminalConfigurationFrontend:
             except (OSError, TypeError, ValueError) as exc:
                 self.notice = f"Could not preview base prompt: {exc}"
                 continue
+            size = terminal_size(self.output)
+            if self.renderer.ansi and not self.renderer.numbered and size.columns >= 92 and size.lines >= 18:
+                self._call(self.configuration.select_prompt, value)
+                return False
             quit_requested, decision = self._preview_prompt(label, content_hash, content)
             if quit_requested:
                 return True
@@ -513,10 +499,10 @@ class TerminalConfigurationFrontend:
             activate = 'select'
             if focused_action.kind == 'expand':
                 activate = 'expand' if len(focused_action.options) > 1 else 'settings'
-            self._render(title=_category_label(category, snapshot),
+            self._render(title=category_label(category, snapshot),
                          subtitle='Choose runtime components.' + (' Unsaved changes.' if snapshot.changed else ''),
                          rows=tuple(rows), selected=selected, toggle=focused_action.kind == 'expand', activate=activate)
-            event = self.menu_input.read_event()
+            event = self._read_event()
             selected, handled = navigate_menu(event, selected, len(rows))
             focus = actions[selected].identity
             if handled:
@@ -585,7 +571,7 @@ class TerminalConfigurationFrontend:
             identities = [action.identity for action in actions]
             selected = identities.index(focus) if focus in identities else min(selected, len(rows) - 1)
             self._render(title=current.label, subtitle='', rows=tuple(rows), selected=selected)
-            event = self.menu_input.read_event()
+            event = self._read_event()
             selected, handled = navigate_menu(event, selected, len(rows))
             focus = actions[selected].identity
             if handled:
@@ -641,39 +627,14 @@ class TerminalConfigurationFrontend:
             values=values, current=current, labels=labels, details=details, notice=notice)
 
     def _review_loop(self, snapshot: ConfigurationSnapshot) -> bool:
-        selected = 0
-        categories = _group_mechanisms(snapshot)
-        rows = [
-            MenuRow("model.profile", snapshot.model_profile or "Not selected"),
-            MenuRow("prompt", snapshot.prompt_label),
-        ]
-        rows.extend(
-            MenuRow(_category_label(category, snapshot), _category_summary(mechanisms))
-            for category, mechanisms in categories
-        )
-        rows.append(MenuRow("Back", help=MenuHelp("Back", "Return from configuration review")))
-        while True:
-            self._render(
-                title="Configuration summary",
-                subtitle=_warnings(snapshot) or "Configuration is valid.",
-                rows=tuple(rows),
-                selected=selected,
-            )
-            event = self.menu_input.read_event()
-            selected, handled = navigate_menu(event, selected, len(rows))
-            if handled:
-                continue
-            if event.action == MenuAction.QUIT:
-                return True
-            if event.action == MenuAction.BACK or selected == len(rows) - 1:
-                return False
+        return review_configuration(snapshot, self._render, self._read_event)
 
     def _start(
         self,
         snapshot: ConfigurationSnapshot,
     ) -> ConfigurationLaunchResult | None:
         if not snapshot.ready:
-            self.notice = _warnings(snapshot) or "Configuration needs attention."
+            self.notice = warnings(snapshot) or "Configuration needs attention."
             return None
         setup = getattr(self.configuration, "model_setup", None)
         if setup is not None and snapshot.model_profile is not None and setup.credential_status(snapshot.model_profile) == "API key missing":
@@ -715,6 +676,7 @@ class TerminalConfigurationFrontend:
         toggle: bool = False,
         activate: str = 'select',
         help_panel: bool = True,
+        status_badge: str = '',
     ) -> None:
         if self.renderer.ansi and not self.renderer.numbered:
             instructions = f"↑↓ move · Enter {activate}"
@@ -742,38 +704,11 @@ class TerminalConfigurationFrontend:
             notice=self.notice,
             instructions=instructions,
             help_panel=help_panel,
+            breadcrumb=("Configuration", title) if title != "Configuration" else ("Configuration",),
+            status_badge=status_badge,
         )
         self.notice = ""
 
-
-
-
-
-def _group_mechanisms(
-    snapshot: ConfigurationSnapshot,
-) -> tuple[tuple[str, tuple[ConfigurationMechanism, ...]], ...]:
-    grouped: dict[str, list[ConfigurationMechanism]] = {}
-    for mechanism in snapshot.mechanisms:
-        if mechanism.visible:
-            grouped.setdefault(mechanism.category, []).append(mechanism)
-    return tuple(
-        (category, tuple(grouped[category])) for category in sorted(grouped, key=lambda key: next((item.feature_path[0][2]
-            for item in grouped[key] if item.feature_path), 0))
-    )
-
-
-def _category_label(category: str, snapshot: ConfigurationSnapshot) -> str:
-    return next((item.feature_path[0][1] for item in snapshot.mechanisms
-        if item.category == category and item.feature_path), category.replace('-', ' ').capitalize())
-
-
-def _category_summary(mechanisms: tuple[ConfigurationMechanism, ...]) -> str:
-    enabled = sum(item.enabled for item in mechanisms)
-    return f"{enabled} of {len(mechanisms)} enabled"
-
-
-def _warnings(snapshot: ConfigurationSnapshot) -> str:
-    return " · ".join(snapshot.warnings)
 
 
 __all__ = ["TerminalConfigurationFrontend"]

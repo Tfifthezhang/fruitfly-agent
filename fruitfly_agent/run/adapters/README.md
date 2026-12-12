@@ -7,7 +7,7 @@ explicit queries and operations, not Factory internals or algorithm implementati
 
 | File / entry | Responsibility |
 |---|---|
-| [improvement.py](improvement.py): `RunImprovementService` | Workflow previews, execution, progress and persisted history |
+| [improvement.py](improvement.py) | Workflow configuration, experience, progress, cancellation and scoped history |
 | [improvement_results.py](improvement_results.py) | Completion, comparison, usage and evidence sections |
 | [candidates.py](candidates.py) | Candidate review and isolated preparation |
 | [task_packs.py](task_packs.py) | Task material views and corrections |
@@ -23,7 +23,7 @@ Runtime descriptions cover visible assembled components, including capability-on
 tools and execution environments. They honor each registration's configuration
 category and exclude hidden internal components. The experimental ID collection
 keeps its original scope. These read-only descriptions drive
-[`/lab`](../../interactive/terminal/README.md#inspect-the-active-harness) without
+[`/status`](../../interactive/terminal/README.md#inspect-the-active-harness) without
 giving the command access to Catalog or a configuration draft. General parameter
 maps, credentials and algorithm objects do not enter this overview.
 
@@ -32,12 +32,12 @@ maps, credentials and algorithm objects do not enter this overview.
 passes only label, directory and optional server, separately from the local
 workspace. No concrete backend inspection, secret access or network query is
 needed. An absent description remains absent; a malformed published view fails
-preparation explicitly. Welcome, `/lab` and `/status` read the resulting active
+preparation explicitly. Welcome and `/status` read the resulting active
 status snapshot.
 
-Confirmed workflow submissions use Application's existing lifecycle. History
-retains completed, failed, empty and cancelled work. Independent verification
-remains an injected capability; ordinary search does not imply verification.
+History marks previously running jobs as interrupted when they no longer
+belong to the active invocation. [Run Improvement](../improvement/README.md)
+owns stage execution and independent verification.
 Benchmark execution is provided by the external [Eval CLI](../../../fruitfly_eval/README.md).
 
 ```bash

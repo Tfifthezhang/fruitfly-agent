@@ -4,7 +4,25 @@ from types import SimpleNamespace
 from fruitfly_agent.run.improvement.context import ResearchContext
 
 
+def _reject_overrides(args):
+    """The stage recorded in a research document is the execution authority."""
+    fields = {
+        'study': 'research.id', 'output_root': 'research.output_root',
+        'inputs': 'inputs', 'source': 'source', 'path': 'path', 'related_records': 'related_records',
+        'fresh': 'attempt', 'retry_unresolved': 'attempt', 'position': 'position',
+        'measured_policy': 'measured_policy', 'apply_to_current': 'inputs.harness',
+    }
+    for name, field in fields.items():
+        value = getattr(args, name, None)
+        if value is None or value is False or value == []:
+            continue
+        option = 'positional ' + name if name in ('inputs', 'path') else '--' + name.replace('_', '-')
+        target = field if field.startswith('research.') else f'stages.{args.command}.{field}'
+        raise ValueError(f'{option} cannot override a research document. Set {target} in the file.')
+
+
 async def dispatch(args, workspace):
+    _reject_overrides(args)
     path = Path(args.config) if args.config else Path(workspace) / '.fruitfly/improvement.yaml'
     if not path.is_absolute():
         path = Path(workspace) / path
@@ -37,9 +55,9 @@ async def dispatch(args, workspace):
             from fruitfly_agent.lab.improvement.api import EvidenceSettings, EvidenceDelegation
             definition = context.preview()['definition']
             if context.stage == 'group':
-                from fruitfly_agent.lab.improvement.grouping.registration import RESEARCH_METHODS
+                from fruitfly_agent.lab.improvement.grouping.factory import needs_model_profiling
                 settings = profile.component_settings['grouping']['settings']
-                if settings['method'] in RESEARCH_METHODS and settings['profile_mode'] == 'model':
+                if needs_model_profiling(settings):
                     definition.update(model_role='grouping', effects='Bounded model requests for mechanism evidence')
             if context.stage == 'compare':
                 from fruitfly_agent.lab.improvement.assessment.registration import method_and_role

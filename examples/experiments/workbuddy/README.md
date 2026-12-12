@@ -126,6 +126,9 @@ backend confirms retirement. Review unresolved work before requesting retries.
 
 ## Validate selected tasks and compare candidates
 
+Select the local directory ID. Preserve the official name in the dataset.
+See [task identities](../../../fruitfly_eval/workbuddy/README.md#prepare-exact-material).
+
 For a non-smoke subset, use request `benchmark.variant: full` and exact
 `task_names` in the request or task collection. Copy
 [selected.example.yaml](tasks/selected.example.yaml) and replace both task names.
@@ -173,10 +176,3 @@ Comparison does not activate candidates or run another stage automatically.
 Current registered scope is Code. Other WorkBuddy subsets and independent LLM
 judge requirements are not implied by Code support. Offline fake rewards test
 contracts, not benchmark quality or real server compatibility.
-
-Task selection uses the exact local directory ID, for example
-`api_contract-hard-openapi_params`. Preparation retains the official
-`task.name`, for example `workbuddy/api_contract-hard-openapi_params`, separately
-for engine results and attribution. The short name must match the directory ID.
-Do not remove the organization prefix from official task files. Run preparation
-again after updating the adapter.

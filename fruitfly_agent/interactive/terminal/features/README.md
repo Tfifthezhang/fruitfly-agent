@@ -12,7 +12,8 @@ Keep each user-facing function's command flow and menus in one package. Features
 | [tool_services/approval.py](tool_services/approval.py) | TTY-only external process startup review while ordinary terminal input is suspended |
 | [Retained state](retained_state/README.md) | Memory and Skill inspection and batch review |
 | [assembly.py](assembly.py): bind_commands | Bind available built-in features and cancellation to the terminal registry |
-| [subagent.py](subagent.py), [operations.py](operations.py) | Snapshot counts, states and task blocks through optional read-only bindings; existing operation output/cancel routes |
+| [new_session.py](new_session.py) | Idle fresh-session requests with draft protection |
+| [tasks.py](tasks.py) | Independent child and operation snapshots, explicit detail namespaces and operation cancellation |
 | [Composer](composer/README.md) | Structured text/image drafts, paste, path selection and rejected-input recovery |
 
 Each feature exports its menu entry and a handler factory. Factories return synchronous/asynchronous handlers accepted by [TerminalCommandRegistry](../commands.py). CommandResult lets the input loop display output and handle exit. Application's public methods remain authoritative for work exclusion and runtime switching.
@@ -27,7 +28,7 @@ No new environment variables or model training. Existing confirmation steps gove
 .venv/bin/python -m unittest tests.interactive.test_extensions tests.interactive.test_terminal tests.workflows.test_resume_history tests.workflows.test_optional_eval -v
 ```
 
-[subagent.py](subagent.py) registers read-only child execution list/detail views.
+[tasks.py](tasks.py) registers read-only child execution list/detail views.
 It consumes the optional monitor binding and works independently of configuration
 menus and the input loop.
 
@@ -36,3 +37,8 @@ Snapshot handlers build shared `CommandPanel` sections through
 consistent. Each list invocation reads its service once. Subagent details read
 only the requested execution; operation output and cancellation retain their
 separate explicit routes.
+
+`/tasks agent AGENT_ID [RUN_ID]` retains exact child-execution selection.
+`/tasks operation HANDLE [OFFSET]` reads bounded retained output; `/tasks cancel
+HANDLE` requests operation cancellation. Missing one service does not hide the
+other. Lists take one snapshot per available service and do not auto-refresh.

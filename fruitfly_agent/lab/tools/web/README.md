@@ -2,6 +2,8 @@
 
 [Up: Tools](../README.md)
 
+[Setup](#enable-the-tools) · [Calls](#call-the-tools) · [Limits](#bound-requests-and-state) · [Images](#acquire-source-images) · [Offline checks](#extend-and-verify-offline)
+
 Search public sources with `web_search`, then read important URLs with `web_fetch`.
 Both are Core `AgentTool` implementations, selectable under Tools in `/config`,
 disabled by default, and independent of execution workflows.
@@ -25,7 +27,7 @@ form. Direct fetch skips key input. Blank key input reuses an existing credentia
 review shows only entered/reused status, never the value. Field `/clear` removes
 an existing variable override so the selected service default is used. API keys
 bypass input history and terminal echo. Values remain staged until configuration
-save, which writes the workspace `.fruitfly/secrets.env` with owner-only permissions
+save, which writes `~/.fruitfly/secrets.env` with owner-only permissions
 and updates the current process. Secret-file selection follows
 [Configuration](../../../../CONFIGURATION.md#files-and-precedence), as for model keys.
 Cancel, EOF, interruption or discarded configuration does not save new keys.
@@ -36,7 +38,7 @@ with a different value is not overwritten; reuse it or choose another variable.
 For manual configuration, enable **Search the web** and **Fetch web content**, then
 start a new session.
 Search supports Brave (default), Tavily and DeepSeek. Put `BRAVE_SEARCH_API_KEY`,
-`TAVILY_API_KEY` or `DEEPSEEK_SEARCH_API_KEY` in the process environment or `.fruitfly/secrets.env`.
+`TAVILY_API_KEY` or `DEEPSEEK_SEARCH_API_KEY` in the process environment or `~/.fruitfly/secrets.env`.
 `api_key_env` selects another variable name. Never put key values in YAML.
 Direct fetching (default) needs no credential. DeepSeek fetching needs a DeepSeek
 key in `DEEPSEEK_FETCH_API_KEY`. Model, search and fetch credentials use separate

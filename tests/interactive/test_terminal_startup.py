@@ -14,6 +14,23 @@ from tests.support.terminal import MenuScriptedLines
 
 
 class StartupPanelTests(unittest.TestCase):
+    def test_ansi_configuration_recovery_keeps_long_diagnostic_reachable(self):
+        import os
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from tests.support.terminal import TtyStringIO
+        output = TtyStringIO()
+        events = iter([MenuEvent(MenuAction.PAGE_DOWN)] * 30 + [MenuEvent(MenuAction.BACK)])
+        with patch.dict(os.environ, {'TERM': 'xterm-256color', 'NO_COLOR': '1'}, clear=True), patch(
+                'os.get_terminal_size', return_value=os.terminal_size((38, 18))):
+            panel = TerminalStartupFrontend(input_stream=io.StringIO(), output_stream=output,
+                menu_input=SimpleNamespace(read_event=lambda: next(events)))
+            diagnostic = ' '.join(f'Problem-{index:03d}' for index in range(60))
+            self.assertFalse(panel.recover_configuration(diagnostic))
+        for index in range(60):
+            self.assertIn(f'Problem-{index:03d}', output.getvalue())
+        self.assertNotIn('\x1b[2J', output.getvalue())
+
     def test_leaving_incomplete_configuration_does_not_reopen_setup_or_reset_draft(self):
         for changed in (False, True):
             with self.subTest(changed=changed):

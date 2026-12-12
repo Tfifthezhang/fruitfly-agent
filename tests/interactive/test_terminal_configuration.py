@@ -118,7 +118,7 @@ class TerminalConfigurationFrontendTest(unittest.TestCase):
     def test_startup_returns_only_after_save_when_configuration_changes(self) -> None:
         controller = MockConfiguration()
         output = self.output
-        frontend = self.frontend(controller, '@model', '1', 'back', '@Save and start')
+        frontend = self.frontend(controller, '@Model', '1', 'back', '@Save and start')
 
         result = frontend.run(configure=True)
 
@@ -127,7 +127,7 @@ class TerminalConfigurationFrontendTest(unittest.TestCase):
         self.assertTrue(controller.saved)
         self.assertNotIn("Start new session", output.getvalue())
         self.assertIn("Save and start", output.getvalue())
-        self.assertIn("1. model", output.getvalue())
+        self.assertIn("1. Model", output.getvalue())
         self.assertNotIn("Advanced settings", output.getvalue())
 
     def test_ready_configuration_starts_without_reading_input_or_rendering_a_menu(self) -> None:

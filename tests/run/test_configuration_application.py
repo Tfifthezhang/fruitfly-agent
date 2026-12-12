@@ -19,6 +19,65 @@ from tests.support.terminal import MenuScriptedLines
 
 
 class ConfigurationApplicationTest(unittest.IsolatedAsyncioTestCase):
+    async def test_model_shortcut_changes_actual_execution_and_retains_history(self):
+        from fruitfly_agent.interactive.interaction.commands import parse_command
+        app, provider = await self.fixture()
+        app.configuration.model_setup.environment['TEST_API_KEY'] = 'offline-placeholder'
+        provider.respond_text('before')
+        await app.submit('original question')
+        history, path = app.conversation(), app.status.session_path
+        self.assertEqual(app.status.model_profile, 'a')
+        frontend = TerminalFrontend(app, input_stream=io.StringIO(), output_stream=io.StringIO())
+        result = await frontend.commands.execute(parse_command('/model b'))
+        self.assertIn('saved and switched to b', result.text)
+        self.assertEqual((app.status.model_profile, app.status.model), ('b', 'model-b'))
+        self.assertEqual(app.conversation(), history)
+        self.assertEqual(app.status.session_path, path)
+        self.assertEqual(load_harness_config(app.configuration.config_path).select().model_profile, 'b')
+        provider.respond_text('after')
+        await app.submit('next question')
+        self.assertEqual(provider.calls[-1]['model'], 'model-b')
+        self.assertEqual(len(provider.calls[-1]['messages']), 3)
+
+    async def test_new_shortcut_starts_empty_without_deleting_old_session_or_making_requests(self):
+        from fruitfly_agent.interactive.interaction.commands import parse_command
+        app, provider = await self.fixture()
+        provider.respond_text('retained answer')
+        await app.submit('retained question')
+        old_path = Path(app.status.session_path)
+        old_bytes = old_path.read_bytes()
+        controller = app.configuration
+        saved = controller.config_path.read_bytes()
+        frontend = TerminalFrontend(app, input_stream=io.StringIO(), output_stream=io.StringIO())
+        result = await frontend.commands.execute(parse_command('/new'))
+        self.assertIn('New session started', result.text)
+        self.assertNotEqual(str(old_path), app.status.session_path)
+        self.assertEqual(app.status.message_count, 0)
+        self.assertEqual(app.conversation(), ())
+        self.assertTrue(old_path.read_bytes().startswith(old_bytes))
+        self.assertEqual(len(Session.inspect(old_path).canonical_messages()), 2)
+        self.assertEqual(controller.config_path.read_bytes(), saved)
+        self.assertEqual(len(provider.calls), 1)
+        await app.resume(old_path)
+        self.assertEqual(app.status.message_count, 2)
+
+    async def test_failed_model_shortcut_retains_files_and_incumbent_then_config_can_retry(self):
+        from fruitfly_agent.interactive.interaction.commands import parse_command
+        app, _ = await self.fixture()
+        app.configuration.model_setup.environment['TEST_API_KEY'] = 'offline-placeholder'
+        path = Path(app.status.session_path)
+        config = app.configuration.config_path
+        before = (path.read_bytes(), config.read_bytes())
+        frontend = TerminalFrontend(app, input_stream=io.StringIO(), output_stream=io.StringIO())
+        with patch.object(RuntimeHandle, 'start', AsyncMock(side_effect=RuntimeError('startup failed'))):
+            result = await frontend.commands.execute(parse_command('/model b'))
+        self.assertIn('draft retained', result.text)
+        self.assertEqual((path.read_bytes(), config.read_bytes()), before)
+        self.assertEqual(app.status.model_profile, 'a')
+        self.assertEqual(app.configuration.snapshot().model_profile, 'b')
+        await app.apply_configuration()
+        self.assertEqual(app.status.model_profile, 'b')
+
     async def fixture(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         _write_catalog(root / '.fruitfly/models.yaml', {'a': 'model-a', 'b': 'model-b'})
@@ -188,7 +247,7 @@ class ConfigurationApplicationTest(unittest.IsolatedAsyncioTestCase):
         await app.submit('retained question')
         path = app.status.session_path
         output = io.StringIO()
-        reader = MenuScriptedLines(output, '/config', '@model', '@b', 'back',
+        reader = MenuScriptedLines(output, '/config', '@Model', '@b', 'back',
             '@Save and apply to this conversation', '/exit')
         await TerminalFrontend(app, input_stream=io.StringIO(), output_stream=output, line_editor=reader).run()
         text = output.getvalue()

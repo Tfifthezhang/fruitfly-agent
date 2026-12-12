@@ -1,6 +1,6 @@
 """Prepare complete owner-admitted component snapshots without task environments."""
 from types import SimpleNamespace
-from .configuration import configuration_surfaces
+from .surfaces import configuration_surfaces
 from .adapters.parameters import ParameterTarget
 from .defaults import read_default
 from .optimization import optimization_grants

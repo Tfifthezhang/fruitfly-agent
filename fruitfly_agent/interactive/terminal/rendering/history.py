@@ -3,12 +3,13 @@
 from fruitfly_agent.interactive.contracts.models import ConversationMessage
 from fruitfly_agent.interactive.terminal.rendering.markdown import TerminalMarkdownRenderer
 from fruitfly_agent.interactive.terminal.io.text import safe_terminal_text
+from fruitfly_agent.interactive.terminal.io.theme import Theme
 
 _TOOL_RESULT_LIMIT = 800
 
 
 def render_history_message(
-    message: ConversationMessage, *, columns: int, terminal_ui: bool, color: bool,
+    message: ConversationMessage, *, columns: int, terminal_ui: bool, color: bool, theme: Theme | None = None,
 ) -> str:
     label = {"user": "You", "assistant": "FruitFlyAgent", "tool": "Tool"}[message.role]
     if message.role == "user" and color:
@@ -18,7 +19,7 @@ def render_history_message(
         if message.is_error:
             label += " (error)"
     parts: list[str] = [label + "\n"]
-    markdown = TerminalMarkdownRenderer(columns=columns, color=color) if terminal_ui else None
+    markdown = TerminalMarkdownRenderer(columns=columns, color=color, theme=theme) if terminal_ui else None
     remaining = _TOOL_RESULT_LIMIT
     for block in message.content:
         text = safe_terminal_text(block.text)

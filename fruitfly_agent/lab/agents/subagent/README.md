@@ -2,6 +2,8 @@
 
 [Up: Agents](../README.md)
 
+[Enable](#enable-delegation-and-choose-a-model) · [Tools](#call-the-tools) · [Limits](#bound-ordinary-and-research-child-work) · [Recovery](#retain-and-recover-results) · [Research workers](#configure-named-research-workers)
+
 One `subagent` H component supplies five model tools, a bounded delegation service,
 independent child Sessions and a read-only monitor. Construction makes no model
 request. Explicit execution uses the selected Provider and tools and may incur cost.
@@ -209,11 +211,11 @@ service and prevents further admission; stopping does not roll back tool effects
 
 ## Inspect executions
 
-`/subagent` reads one snapshot on each invocation. Count and state sections cover
+`/tasks` reads one snapshot on each invocation. Count and state sections cover
 all retained executions, distinguishing unique agent conversations from execution
 attempts. Task blocks preserve snapshot order and show up to the latest 50 records.
 The configured concurrency limit is separate from observed state counts. The
-command does not refresh automatically or start or stop children. `/subagent AGENT_ID` shows
+command does not refresh automatically or start or stop children. `/tasks agent AGENT_ID` shows
 its latest execution; append `RUN_ID` for a particular attempt. These commands
 work during parent work, make no model requests and consume the public
 [monitor contract](../../../interactive/contracts/README.md). Snapshot revisions

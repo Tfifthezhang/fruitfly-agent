@@ -32,75 +32,75 @@ class WelcomeRenderingTest(unittest.TestCase):
             mechanisms=("WorkingMemoryReducer", "HookRegistry"),
         )
 
-    def test_wide_layout_has_fly_wordmark_and_runtime_context(self) -> None:
+    def test_wide_layout_has_compact_brand_and_runtime_context(self):
         rendered = self._render(120)
+        self.assertIn('◉ ▄▄▄ ◉', rendered)
+        self.assertIn('F R U I T F L Y', rendered)
+        self.assertIn('FruitFlyAgent v0.1', rendered)
+        self.assertIn('Runtime', rendered)
+        self.assertIn('resumed · 3 messages', rendered)
+        self.assertIn('/config', rendered)
+        self.assertIn('/resume', rendered)
+        self.assertIn('/help', rendered)
+        self.assertNotIn('WorkingMemoryReducer', rendered)
+        self.assertNotIn('HookRegistry', rendered)
+        self._assert_fits(rendered, 108)
 
-        self.assertIn("⣀⣈⣷⡴⢦⣾⣁⣀", rendered)
-        self.assertIn("⣾⠶⠶⠶⠶⣷", rendered)
-        self.assertIn("⠛⠶⠶⠿⠖⠚⠛", rendered)
-        self.assertNotIn("●", rendered)
-        self.assertIn("████ ███  █  █ ████", rendered)
-        self.assertIn("AGENT", rendered)
-        self.assertIn("The model organism for agent research.", rendered)
-        self.assertNotIn("2 mechanisms · 3 tools", rendered)
-        self.assertIn(
-            "/config settings · /resume history · /help commands",
-            rendered,
-        )
-        self.assertNotIn("View commands", rendered)
-        self.assertNotIn("WorkingMemoryReducer", rendered)
-        self.assertNotIn("HookRegistry", rendered)
-        self.assertIn("session resumed · 3 messages", rendered)
-        self._assert_fits(rendered, 119)
-
-    def test_standard_eighty_column_layout_keeps_original_fly_and_larger_wordmark(self) -> None:
+    def test_standard_eighty_column_layout_uses_two_columns(self):
         rendered = self._render(80)
-
-        self.assertIn("⣀⣈⣷⡴⢦⣾⣁⣀", rendered)
-        self.assertIn("⠛⠶⠶⠿⠖⠚⠛", rendered)
-        self.assertNotIn("●", rendered)
-        self.assertIn("████ ███  █  █ ████", rendered)
-        self.assertIn("AGENT", rendered)
+        self.assertIn('◉ ▄▄▄ ◉', rendered)
+        self.assertIn('┬', rendered)
+        self.assertIn('/model', rendered)
+        self.assertIn('/context', rendered)
+        self.assertIn('FruitFlyAgent v0.1', rendered)
         self._assert_fits(rendered, 79)
 
-    def test_medium_layout_preserves_fly_with_plain_wordmark(self) -> None:
-        rendered = self._render(70)
+    def test_medium_layout_preserves_runtime_information(self):
+        rendered = self._render(60)
+        self.assertIn('◉═█═◉', rendered)
+        self.assertIn(self.status.model, rendered)
+        self._assert_fits(rendered, 59)
 
-        self.assertIn("⣀⣈⣷⡴⢦⣾⣁⣀", rendered)
-        self.assertIn("FruitFlyAgent", rendered)
-        self.assertNotIn("████", rendered)
-        self.assertIn("AGENT", rendered)
-        self._assert_fits(rendered, 69)
-
-    def test_narrow_layout_is_compact_and_width_safe(self) -> None:
+    def test_narrow_layout_is_width_safe(self):
         rendered = self._render(44)
-
-        self.assertIn("✦ FruitFlyAgent", rendered)
-        self.assertIn("(o)(o)", rendered)
-        self.assertNotIn("███", rendered)
-        self.assertIn("offline-model", rendered)
+        self.assertIn('✦ FruitFlyAgent', rendered)
+        self.assertIn('◉═█═◉', rendered)
+        self.assertIn('offline-model', rendered)
         self._assert_fits(rendered, 43)
 
-    def test_prompt_identity_is_visible_in_wide_and_compact_layouts(self) -> None:
-        self.status = replace(
-            self.status,
-            prompt_label="Assistant default",
-            prompt_hash="sha256:1234567890abcdef",
-        )
-        wide = self._render(120)
-        compact = self._render(44)
-        self.assertIn("Assistant default", wide)
-        self.assertNotIn("sha256:", wide)
-        self.assertNotIn("(active)", compact)
-        self.assertIn("prompt:", compact)
-        self._assert_fits(compact, 43)
+    def test_prompt_identity_is_visible_without_internal_hash(self):
+        self.status = replace(self.status, prompt_label='Assistant default', prompt_hash='sha256:1234567890abcdef')
+        for width in (44, 120):
+            rendered = self._render(width)
+            self.assertIn('Assistant default', rendered)
+            self.assertNotIn('sha256:', rendered)
+            self._assert_fits(rendered, width - 1)
 
-    def test_every_width_keeps_a_fly_variant_and_fits_without_clipping(self) -> None:
-        for columns in range(8, 125):
+    def test_every_width_keeps_a_fly_variant_and_fits_without_clipping(self):
+        from fruitfly_agent.interactive.terminal.io.text import strip_sgr
+        for columns in range(8, 131):
             with self.subTest(columns=columns):
                 rendered = self._render(columns)
-                self.assertTrue(any(mark in rendered for mark in ('(o)', '(o)(o)', '⣀⣈⣷⡴⢦⣾⣁⣀')))
+                self.assertTrue(any(mark in rendered for mark in ('◉█◉', '◉═█═◉', '◉ ▄▄▄ ◉')))
                 self._assert_fits(rendered, columns - 1)
+                colored = render_welcome(self.status, columns=columns, terminal_ui=True, color=True)
+                self.assertEqual(strip_sgr(colored), rendered)
+
+    def test_long_local_and_remote_locations_remain_complete(self):
+        from fruitfly_agent.interactive.contracts.models import InteractiveExecutionEnvironment
+        local = '/local/' + 'long-directory/' * 10
+        remote = '/remote/' + 'nested-directory/' * 10
+        self.status = replace(self.status, working_directory=local,
+            execution_environment=InteractiveExecutionEnvironment('SSH', remote, 'server.example:2222'))
+        for columns in (8, 24, 44, 82, 130):
+            rendered = self._render(columns)
+            # Each card row has a left brand column; read only the right column.
+            content = ''.join(line.split('│')[-2] if columns >= 82 and '│' in line else line
+                              for line in rendered.splitlines())
+            compact = ''.join(content.split())
+            for location in (local, remote, 'server.example:2222'):
+                self.assertIn(location, compact)
+            self._assert_fits(rendered, columns - 1)
 
     def test_non_terminal_output_preserves_the_plain_startup_contract(self) -> None:
         rendered = render_welcome(
@@ -129,8 +129,8 @@ class WelcomeRenderingTest(unittest.TestCase):
         )
 
         self.assertNotIn("\x1b", plain)
-        self.assertIn("\x1b[1m⢶", colored)
-        self.assertIn("\x1b[34m█", colored)
+        self.assertIn("\x1b[91m◉", colored)
+        self.assertIn("\x1b[36m", colored)
 
     def _render(self, columns: int) -> str:
         return render_welcome(

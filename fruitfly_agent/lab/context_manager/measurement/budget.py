@@ -12,7 +12,7 @@ from fruitfly_agent.core.context.budget import InputMeasurement, request_identit
 from fruitfly_agent.core.data_model import ImageBlock
 from fruitfly_agent.core.errors import FatalError
 from fruitfly_agent.core.context.tasks import bounded_call
-from .methods.heuristic.estimator import estimate_message_tokens, resolve_token_estimator
+from .methods.heuristic.estimator import estimate_message_tokens, resolve_token_estimator, text_units
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,7 @@ class MeasurementConfig:
 class MeasurementService:
     def __init__(self, config=None):
         self.config = config or MeasurementConfig()
+        self._estimate_text = resolve_token_estimator(self.config.token_estimator)
         self.ratios: dict[tuple, deque] = {}
         self.raw: dict[str, tuple[tuple, int]] = {}
         self.counts: dict[tuple, int] = {}
@@ -58,8 +59,14 @@ class MeasurementService:
         if self.config.strict and not getattr(provider, 'input_count_supported', False):
             raise ValueError('strict input counting is unsupported by this Provider')
 
+    def text_units(self, text):
+        return text_units(text) if self.config.token_estimator == 'heuristic_cjk' else len(text)
+
+    def tokens_from_units(self, units):
+        return math.ceil(((units + 3) // 4) * 4 / self.config.chars_per_token)
+
     def text_tokens(self, text):
-        base = resolve_token_estimator(self.config.token_estimator)(text)
+        base = self._estimate_text(text)
         return math.ceil(base * 4 / self.config.chars_per_token)
 
     def estimate(self, view):
@@ -119,7 +126,8 @@ class MeasurementService:
         self.raw[identity] = (key, raw)
         while len(self.raw) > 256: self.raw.pop(next(iter(self.raw)))
         uncertain = {'protocol-framing'}
-        if any(isinstance(b, ImageBlock) for m in view.messages for b in getattr(m, 'content', ()) if not isinstance(getattr(m, 'content', None), str)):
+        if any(isinstance(b, ImageBlock) for m in view.messages
+               if not isinstance(getattr(m, 'content', None), str) for b in getattr(m, 'content', ())):
             uncertain.add('image-estimate')
         if key[-1]: uncertain.add('opaque-continuation')
         margin = max(self.config.margin_tokens, math.ceil(value * self.config.margin_ratio))

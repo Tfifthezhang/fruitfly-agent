@@ -5,7 +5,9 @@ from collections import Counter
 import json
 import re
 from typing import Any
+from types import SimpleNamespace
 
+from .observations import ObservationIndex
 from .trajectory import (
     classify_outcome,
     extract_timing_and_artifacts,
@@ -45,6 +47,7 @@ def compute_trajectory_features(
     read,
     *,
     events: list[dict[str, Any]] | None = None,
+    timing=None,
     facts: Any = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Compute flat structural features and 5-dimension Harness component signals.
@@ -53,7 +56,8 @@ def compute_trajectory_features(
     """
     if events is None:
         events = extract_trajectory_events(record, read)
-    elapsed_s, unfinished, captured_files = extract_timing_and_artifacts(record, read)
+    elapsed_s, unfinished, captured_files = (extract_timing_and_artifacts(record, read)
+                                             if timing is None else timing)
 
     calls = [e for e in events if e['kind'] == 'toolCall']
     results = [e for e in events if e['kind'] == 'toolResult']
@@ -241,6 +245,21 @@ def compute_trajectory_features(
     return flat_features, harness_signals
 
 
+def _locators(record):
+    return {
+        r.path: r.artifact_id
+        for r in record.artifacts
+        if r.kind == 'trajectory'
+        or r.path in {
+            'evidence/events.json',
+            'diagnostics/outcome.json',
+            'diagnostics/capture-manifest.json',
+            'diagnostics/execution-facts.json',
+            'agent/0/operations.json',
+        }
+    }
+
+
 def build_execution_digest(
     task,
     record,
@@ -250,7 +269,7 @@ def build_execution_digest(
     facts: Any = None,
 ) -> dict[str, Any]:
     """Build deterministic compact multi-component digest + raw locators for one execution."""
-    pool_shim = type('_Pool', (), {'observations': observations})()
+    pool_shim = SimpleNamespace(observations=observations)
     outcome_type, termination_reason = classify_outcome(pool_shim, record, read)
     name = task_display_name(task, record, read)
     events = extract_trajectory_events(record, read)
@@ -267,18 +286,6 @@ def build_execution_digest(
         usable = True
         reason = 'sufficient_events'
 
-    locators = {
-        r.path: r.artifact_id
-        for r in record.artifacts
-        if r.kind == 'trajectory'
-        or r.path in {
-            'evidence/events.json',
-            'diagnostics/outcome.json',
-            'diagnostics/capture-manifest.json',
-            'diagnostics/execution-facts.json',
-            'agent/0/operations.json',
-        }
-    }
     return {
         'kind': 'execution-digest-v1',
         'run_id': record.run_id,
@@ -295,7 +302,7 @@ def build_execution_digest(
         'usability_reason': reason,
         'harness_signals': harness_signals,
         'features': flat_features,
-        'locators': locators,
+        'locators': _locators(record),
     }
 
 
@@ -303,18 +310,20 @@ def read_or_build_digest(task, record, read, *, observations: tuple[dict[str, An
     """Read persisted evidence/digest.json when present, else build deterministically."""
     existing = read_json_artifact(record, DIGEST_PATH, read)
     if (isinstance(existing, dict) and existing.get('kind') == 'execution-digest-v1'
-            and existing.get('run_id') == record.run_id):
-        if observations:
-            pool_shim = type('_Pool', (), {'observations': observations})()
-            outcome_type, termination_reason = classify_outcome(pool_shim, record, read)
-            existing = {
-                **existing,
-                'outcome': {
-                    **existing['outcome'],
-                    'outcome_type': outcome_type,
-                    'termination_reason': termination_reason,
-                },
-            }
+            and existing.get('run_id') == record.run_id and existing.get('task_id') == task.task_id
+            and isinstance(existing.get('features'), dict) and isinstance(existing.get('harness_signals'), dict)
+            and isinstance(existing.get('outcome'), dict) and existing['outcome'].get('status') == record.status
+            and isinstance(existing.get('task_name'), str)
+            and existing.get('locators') == _locators(record)
+            and type(existing.get('usable_for_grouping')) is bool
+            and isinstance(existing.get('usability_reason'), str)
+            and all(type(existing['features'].get(key)) is int and existing['features'][key] >= 0
+                    for key in ('total_events', 'tool_call_count', 'write_count', 'error_count'))
+            and all(isinstance(existing['harness_signals'].get(key), dict)
+                    for key in ('prompt_discipline', 'tool_friction', 'context_pressure',
+                                'delegation_signals', 'termination_budget'))):
+        outcome, reason = classify_outcome(SimpleNamespace(observations=observations), record, read)
+        existing['outcome'].update(outcome_type=outcome, termination_reason=reason)
         return existing
     return build_execution_digest(task, record, read, observations=observations)
 
@@ -322,7 +331,7 @@ def read_or_build_digest(task, record, read, *, observations: tuple[dict[str, An
 def build_import_health(tasks, records, observations, read) -> dict[str, Any]:
     """Build pool-level import health and funnel eligibility summary."""
     by_task = {t.task_id: t for t in tasks}
-    obs_tuple = tuple(observations)
+    index = ObservationIndex(observations)
     outcome_counts: Counter[str] = Counter()
     usable_count = 0
     low_signal_runs: list[dict[str, Any]] = []
@@ -333,7 +342,7 @@ def build_import_health(tasks, records, observations, read) -> dict[str, Any]:
             missing_instructions.append(task.task_id)
 
     for rec in records:
-        dig = read_or_build_digest(by_task[rec.task_id], rec, read, observations=obs_tuple)
+        dig = read_or_build_digest(by_task[rec.task_id], rec, read, observations=index.for_run(rec.run_id))
         outcome_counts[dig['outcome']['outcome_type']] += 1
         if dig['usable_for_grouping']:
             usable_count += 1

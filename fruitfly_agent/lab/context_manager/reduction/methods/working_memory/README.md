@@ -63,18 +63,14 @@ messages/artifacts through ordinary `read`. It adds no historical tools. See
 | [state.py](state.py) | Coverage, frozen boundary, policy/model identity and failed-attempt evidence |
 | [config.py](config.py), [registration.py](registration.py), [improvement.py](improvement.py) | Strict defaults, role admission and H grants |
 
-Offline: `tests.lab.test_working_memory`, `tests.lab.test_reduction_safety` and
-`tests.lab.test_working_memory`. These checks establish control
+Run `tests.lab.test_working_memory` and `tests.lab.test_reduction_safety` offline. These checks establish control
 and integrity behavior, not the quality of generated memory.
 
 ## Maintain one parameter definition
 
-[defaults.yaml](defaults.yaml) owns this method's H text and numeric defaults.
-Typed constructors and Catalog descriptors read that document. Ordinary default
-references follow it on fresh assembly; complete frozen candidates keep their
-selected values. Improvement edits `parameters.yaml` through the same grants and
-owner validation for prompts and numbers. Model roles, integrity checks and
-state/reset/recovery rules retain their existing protected owners.
+Use [defaults.yaml](defaults.yaml) for this method. See the
+[shared optimization rules](../../README.md#optimize-policy) for grants,
+frozen values and protected fields.
 
 ## Satisfy the final request budget
 

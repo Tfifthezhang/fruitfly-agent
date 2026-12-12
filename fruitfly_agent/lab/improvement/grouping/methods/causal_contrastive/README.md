@@ -1,11 +1,19 @@
-# Causal Contrastive Grouping
+# Group failures across domains
 
-[Up: Grouping](../../README.md)
+[Up: Grouping](../../README.md) · [Example](../../../../../../examples/experiments/grouping/grouping.example.yaml)
 
-`method: causal_contrastive` is the default domain-agnostic contrastive batching
-algorithm. It stratifies executions across continuous and binary rewards,
-clusters failures by Harness mechanism signals (without Coding-specific priors),
-minimizes surface task similarity (`Sim_Z`), and pairs each cluster with a
-passing or high-score Near-Miss anchor.
+`causal_contrastive` is the default. The [installed settings](defaults.yaml)
+use offline profiling. [Features](features.py) combine execution diagnostics
+with eligible observations. The reward threshold distinguishes near misses
+from lower-scoring failures. The [profiler](profiler.py) can also classify one
+execution at a time through the grouping model, with possible network costs.
 
-Offline checks: `tests.lab.test_causal_contrastive_grouping`.
+[Selection](algorithm.py) groups failures with related signals while penalizing
+similar task descriptions. It prefers passing anchors. When passes are scarce,
+a higher-scoring near miss can serve as a reference. Its outcome remains a
+failure. The [shared controls](../../README.md#stage-execution-and-context-handoff)
+apply to both kinds of reference.
+
+Grant `parameters.settings.similarity_weight` to vary the similarity penalty.
+Run `tests.lab.test_causal_contrastive_grouping` and `tests.lab.test_grouping_integrity`
+offline.

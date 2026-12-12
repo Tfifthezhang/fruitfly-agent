@@ -30,10 +30,14 @@ UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, uni
 def package_bytes(package, resource):
     validate_default_resource((package, resource))
     with files(package).joinpath(resource).open('rb') as stream:
-        data = stream.read(2_000_001)
-    if len(data) > 2_000_000:
-        raise ValueError('configuration document exceeds 2 MB')
-    return data
+        # Avoid allocating the entire document limit for a small settings file.
+        data = bytearray()
+        while len(data) <= 2_000_000:
+            chunk = stream.read(min(8192, 2_000_001 - len(data)))
+            if not chunk:
+                return bytes(data)
+            data.extend(chunk)
+    raise ValueError('configuration document exceeds 2 MB')
 
 
 def validate_default_resource(value):

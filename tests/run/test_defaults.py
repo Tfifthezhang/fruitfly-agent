@@ -43,7 +43,7 @@ class DefaultConfigurationTests(unittest.TestCase):
 
     def test_standalone_configuration_has_restore_before_back_and_no_home(self):
         factory = self.factory()
-        frontend, _ = self.frontend(factory.configuration, "@Restore default configuration", "@Back", "@Save and start")
+        frontend, _ = self.frontend(factory.configuration, "@Restore default configuration", "@Done", "@Save and start")
         frames = []
         render = frontend.renderer.render
         def capture(**frame):
@@ -55,7 +55,7 @@ class DefaultConfigurationTests(unittest.TestCase):
         self.assertTrue(result.saved)
         self.assertFalse(any(f["title"] == "FruitFlyAgent" for f in frames))
         for frame in (f for f in frames if f["title"] == "Configuration"):
-            self.assertEqual([r.label for r in frame["rows"]][-2:], ["Restore default configuration", "Back"])
+            self.assertEqual([r.label for r in frame["rows"]][-2:], ["Restore default configuration", "Done"])
             self.assertFalse(any(r.label == "Permissions" for r in frame["rows"]))
         saved = load_harness_config(self.root / ".fruitfly/config.yaml").select()
         baseline = load_harness_config(self.root / ".fruitfly/default-config.yaml").select()
@@ -97,7 +97,7 @@ class DefaultConfigurationTests(unittest.TestCase):
                 factory = self.factory()
                 original = factory.configuration.profile()
                 before_default = (self.root / ".fruitfly/default-config.yaml").read_bytes()
-                frontend, _ = self.frontend(factory.configuration, "@Restore default configuration", "@Back", decision)
+                frontend, _ = self.frontend(factory.configuration, "@Restore default configuration", "@Done", decision)
                 result = frontend.run_for_active_session()
                 self.assertEqual(result.start, apply)
                 self.assertFalse(result.saved)

@@ -4,8 +4,13 @@ from fruitfly_agent.interactive.terminal.io.controls import InputInterrupted
 from typing import Any, Callable, Mapping, TextIO
 from fruitfly_agent.interactive.terminal.io.input import LineEditor
 from fruitfly_agent.interactive.terminal.io.menu import MenuInput, TerminalMenuRenderer, MenuRow, MenuHelp, MenuAction, navigate_menu
+from fruitfly_agent.interactive.terminal.io.theme import progress_bar
 
 CANCELLED = object()
+
+
+def step_progress(step: int, total: int) -> str:
+    return f'Step {step} of {total}  ' + progress_bar(step / max(1, total))
 
 @dataclass(frozen=True)
 class FormIO:
@@ -45,6 +50,8 @@ def choose_value(menu_input: MenuInput, renderer: TerminalMenuRenderer, *, title
             event = menu_input.read_event()
         except (InputInterrupted, KeyboardInterrupt):
             return False, CANCELLED
+        if details and renderer.scroll_details(event):
+            continue
         selected, handled = navigate_menu(event, selected, len(rows))
         if handled:
             continue

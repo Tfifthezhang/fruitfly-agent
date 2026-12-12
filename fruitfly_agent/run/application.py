@@ -11,7 +11,6 @@ from fruitfly_agent.interactive import ResumableSession
 from fruitfly_agent.interactive.application import RuntimeHandle
 from fruitfly_agent.improvement.contracts.versions import STATE_SNAPSHOTS_COMPONENT, EXPERIMENT_BLOCKERS_COMPONENT
 from fruitfly_agent.lab.catalog import LabCatalog, builtin_catalog, PermissionPolicy
-from fruitfly_agent.lab.base_prompt import DEFAULT_PROMPT_ID
 from fruitfly_agent.lab.improvement.api import SearchActivitySource
 from fruitfly_agent.lab.improvement.tasks import TASK_PACK_COMPONENT, TaskSnapshotStore
 from fruitfly_agent.providers.registry import ProviderRegistry
@@ -34,6 +33,8 @@ from .adapters.subagents import SubagentMonitorAdapter
 from .runtime.recovery import (check_session_manifest, discover_resumable_sessions,
     new_session_path, record_session_manifest, resolve_session_path)
 from .improvement.candidates import RunCandidates
+from .improvement.materialization import prepare_materialization
+from .improvement.verification import check_version, check_runtime
 from .improvement.startup_versions import RunStartupVersions
 from .improvement.versions import RunVersions
 from .improvement.execution_host import RunExecutionHost
@@ -109,7 +110,7 @@ class RunApplicationFactory:
         self.environment = dict(environment)
         self._requested_config_path = config_path
         self._requested_profile_id = profile_id
-        self.catalog = extensions.catalog(catalog or builtin_catalog()) if extensions is not None else (catalog or builtin_catalog())
+        self.catalog = extensions.catalog(self._base_catalog) if extensions is not None else self._base_catalog
         self.catalog.require_optimization()
         self.provider_registry = provider_registry
         self.data_artifact_bindings = dict(data_artifact_bindings or {})
@@ -132,17 +133,7 @@ class RunApplicationFactory:
         self._active_profile: HarnessProfile | None = None
         self._current_targets: dict[str, TextProjection] = {}
         self._selection = self._resolve()
-        self._bind_personal_sources(self._selection.profile)
-        self._configuration = RunConfigurationController(
-            self._selection,
-            self.catalog,
-            self.artifact_store,
-            read_only=self.read_only_configuration,
-            secret_resolver=self.environment.get if self.read_only_configuration else None,
-            default_config_path=(self.daily_paths.personal_root / "default-config.yaml" if self.daily_paths is not None else self.cwd / ".fruitfly/default-config.yaml"),
-        )
-        if not self.read_only_configuration:
-            self._configure_setup()
+        self._configure_selection()
 
         from hashlib import sha256
         retained_scope = sha256((str(self.selection.config_path) + ':' + self.selection.profile.profile_id).encode()).hexdigest()[:24]
@@ -153,7 +144,6 @@ class RunApplicationFactory:
         from .storage.retained_scopes import RetainedScopes
         from fruitfly_agent.lab.catalog import configuration_surfaces
         surfaces = configuration_surfaces(self.catalog)
-        self._bind_personal_sources(self.selection.profile)
 
         dedicated = {name: RetainedStateStore(
             daily_paths.workspace_state / 'state' /
@@ -202,8 +192,26 @@ class RunApplicationFactory:
             plan.arguments, plan.working_directory, plan.environment_names))
 
     @property
+    def _default_config_path(self) -> Path:
+        root = self.daily_paths.personal_root if self.daily_paths is not None else self.cwd / '.fruitfly'
+        return root / 'default-config.yaml'
+
+    def _configure_selection(self) -> None:
+        self._bind_personal_sources(self._selection.profile)
+        self._configuration = RunConfigurationController(
+            self._selection,
+            self.catalog,
+            self.artifact_store,
+            read_only=self.read_only_configuration,
+            secret_resolver=self.environment.get if self.read_only_configuration else None,
+            default_config_path=self._default_config_path,
+        )
+        if not self.read_only_configuration:
+            self._configure_setup()
+
+    @property
     def read_only_configuration(self) -> bool:
-        baseline = (self.daily_paths.personal_root / "default-config.yaml" if self.daily_paths is not None else self.cwd / ".fruitfly/default-config.yaml")
+        baseline = self._default_config_path
         return self._selection.config_path.resolve() == baseline.resolve()
 
     def _bind_personal_sources(self, profile):
@@ -309,17 +317,7 @@ class RunApplicationFactory:
             self._requested_config_path, self._requested_profile_id = previous
             raise
         self._selection = selection
-        self._bind_personal_sources(self._selection.profile)
-        self._configuration = RunConfigurationController(
-            self._selection,
-            self.catalog,
-            self.artifact_store,
-            read_only=self.read_only_configuration,
-            secret_resolver=self.environment.get if self.read_only_configuration else None,
-            default_config_path=(self.daily_paths.personal_root / "default-config.yaml" if self.daily_paths is not None else self.cwd / ".fruitfly/default-config.yaml"),
-        )
-        if not self.read_only_configuration:
-            self._configure_setup()
+        self._configure_selection()
 
     def replacement_extensions(self):
         """Build a new host without changing the active host or its resources."""
@@ -418,17 +416,6 @@ class RunApplicationFactory:
         improver = self._improvement_service.running_improver or self._execution_host.running_improver
         return improver.cancel() if improver is not None else False
 
-    def _target(self, active_manifest, *, target_id=None):
-        target_id = target_id or self.improvement_target_id()
-        try:
-            target = self._current_targets[target_id]
-            snapshot = target.snapshot()
-            if snapshot.target_id != target_id:
-                raise ValueError("target identity or text schema mismatch")
-            return target
-        except KeyError as exc:
-            raise ValueError(f"improvement target {target_id!r} is not enabled") from exc
-
     def improvement_target_id(self):
         targets = [identity for identity, target in self._current_targets.items()
                    if target.snapshot().binding.kind == 'prompt']
@@ -502,12 +489,10 @@ class RunApplicationFactory:
         from fruitfly_agent.lab.catalog import bind_component_changes
         from fruitfly_agent.improvement.contracts.components import ComponentBinding
         from fruitfly_agent.improvement.contracts.versions import canonical_json
-        import json
         row = self.retained_store.read()['pending'].get(identity)
         if row is None or row['status'] != 'pending':
             raise ValueError('retained update is not pending')
         target = self._current_targets.get(row['key'])
-        from fruitfly_agent.improvement.contracts.optimization import RetainedDocuments
         if not isinstance(target, RetainedDocuments):
             raise ValueError('retained update has no enabled document owner')
         text = self.retained_store.artifacts.read_text(row['artifact'])
@@ -551,7 +536,6 @@ class RunApplicationFactory:
         handle = await self.open(resume=False, session_path=self.new_session_path(), profile_override=profile,
                                  frozen_project_instructions=frozen)
         if self.retained_state_enabled:
-            from fruitfly_agent.improvement.contracts.optimization import RetainedDocuments
             active_personal = self._current_components.get('personal-documents', {})
             try:
                 documents = {value.library_id: project_documents(value.retained_documents, active_personal.get(value.library_id))
@@ -586,9 +570,10 @@ class RunApplicationFactory:
             raise ValueError('persistent publication requires independent verification')
         target = self._current_targets['component-bundle']
         text = bundle_text(target, outcome.harness)
-        if text == target.snapshot().text:
+        snapshot = target.snapshot()
+        if text == snapshot.text:
             return ()
-        candidate = self._versions.text_candidate(outcome.plan.parent, target.snapshot(), text)
+        candidate = self._versions.text_candidate(outcome.plan.parent, snapshot, text)
         record = self.candidate_store.create(text=text, algorithm=outcome.plan.generator_id,
             parent_manifest=self.system_manifest(), cases_digest=outcome.task.material_id,
             direction=outcome.plan.direction, seed_score=None, validation_score=None, metric_calls=len(outcome.records),
@@ -596,7 +581,7 @@ class RunApplicationFactory:
                       ('Changed axes', ', '.join(sorted({c.role for c in candidate.changes}))),
                       ('Component job', '.fruitfly/improvement/jobs/' + outcome.plan.job_id),
                       *((('Verification receipt', outcome.verification),) if outcome.verification else ())),
-            snapshot=target.snapshot(), config_path=self.candidate_scope()[0], profile_id=self.candidate_scope()[1],
+            snapshot=snapshot, config_path=self.candidate_scope()[0], profile_id=self.candidate_scope()[1],
             task_pack_id=outcome.task.origin.partition(':')[2],
             task_pack_name=outcome.task.origin, task_pack_hash=outcome.task.material_id)
         from .storage.results import save_task_result
@@ -605,33 +590,11 @@ class RunApplicationFactory:
         return (record,)
 
     def prepare_candidate_materialization(self, directory):
-        from copy import deepcopy
-        import json
-        from dataclasses import asdict
-        from fruitfly_agent.lab.catalog import bind_component_changes, materialize_system
-        from fruitfly_agent.run.configuration.resolution import model_catalog_path
-        profile = deepcopy(self._active_profile or self.selection.profile)
-        model_path = model_catalog_path(profile, self.selection.config_path)
-        from fruitfly_agent.providers.registry import model_catalog_companions
-        companions = model_catalog_companions(*profile.model_sources(self.selection.config_path))
-        frozen_models = directory / 'baseline-models.yaml'
-        frozen_state = self._versions.snapshots.read(self.system_version().state)
-        with frozen_models.open('xb') as stream:
-            stream.write(model_path.read_bytes())
-        def materialize(candidate, registry, destination):
-            bound = bind_component_changes(profile, registry.export(candidate.harness, changed_only=False), catalog=self.catalog)
-            path = materialize_system(bound, destination / 'config.yaml', catalog=self.catalog,
-                artifact_reader=self.artifact_store.read_text, model_source=frozen_models, model_companions=companions,
-                resources=frozen_state.files)
-            (destination / 'changes.json').write_text(json.dumps({
-                'parent': asdict(candidate.parent), 'candidate_id': candidate.candidate_id,
-                'changed_components': candidate.changed_ids,
-                'changes': [{'component_id': name, 'before': asdict(candidate.base.component(name)),
-                    'after': asdict(candidate.harness.component(name))} for name in candidate.changed_ids],
-                'reasons': [asdict(r) for r in candidate.reasons]},
-                ensure_ascii=False, indent=2), encoding='utf-8')
-            return path
-        return materialize
+        return prepare_materialization(
+            directory, profile=self._active_profile or self.selection.profile, config_path=self.selection.config_path,
+            catalog=self.catalog, read_artifact=self.artifact_store.read_text,
+            state_files=lambda: self._versions.snapshots.read(self.system_version().state).files,
+        )
 
     def candidate_scope(self):
         return str(self.selection.config_path.resolve()), self.selection.profile.profile_id
@@ -648,37 +611,11 @@ class RunApplicationFactory:
         return self._versions.freeze()
 
     def check_candidate_version(self, record):
-        reference = dict(record.evidence).get("Version candidate")
-        if reference is None:
-            return
-        candidate = self._versions.versions.read_candidate(reference)
-        if candidate.parent != self.system_version():
-            self.candidate_store.update(record.candidate_id, status="stale")
-            raise ValueError("candidate parent H/I/S changed; create a new experiment")
-        target = self._current_targets.get(record.target)
-        if target is None or target.snapshot().role != record.role:
-            raise ValueError('candidate target is unavailable')
-        target.validate(self.artifact_store.read_text(record.artifact_id))
-        expected = self._versions.text_candidate(candidate.parent, target.snapshot(),
-                                                  self.artifact_store.read_text(record.artifact_id))
-        if candidate != expected:
-            raise ValueError("candidate artifact differs from its declared version change")
+        check_version(record, versions=self._versions, system_version=self.system_version,
+                      targets=self._current_targets, store=self.candidate_store, read_artifact=self.artifact_store.read_text)
 
     def check_candidate_runtime(self, record, manifest):
-        reference = dict(record.evidence).get("Version candidate")
-        if reference and dict(record.evidence).get('Experiment'):
-            import json
-            path = self.cwd / dict(record.evidence)["Experiment"]
-            if (not path.resolve().is_relative_to(self.cwd)
-                    or any(p.is_symlink() for p in (path, *path.parents))):
-                raise ValueError("candidate experiment must remain in its owned workspace")
-            experiment = json.loads(path.read_text(encoding="utf-8"))
-            if manifest["models"] != experiment["models"] or manifest.get("permissions") != experiment["permissions"]:
-                raise ValueError("prepared runtime model or permission conditions changed from the experiment")
-        if reference:
-            candidate = self._versions.versions.read_candidate(reference)
-            if self._versions.freeze(manifest=manifest) != candidate.version:
-                raise ValueError("prepared runtime differs from the verified candidate H/I/S")
+        check_runtime(record, manifest, cwd=self.cwd, versions=self._versions)
 
     def startup_versions(self):
         from fruitfly_agent.lab.catalog import reset_artifact_binding
@@ -696,8 +633,6 @@ class RunApplicationFactory:
             pinned_bindings=self.data_artifact_bindings,
             prepare_runtime=self._prepare_profile, reload_configuration=self.reload_configuration,
         )
-
-
 
     def compact_candidates(self):
         return self._candidate_service.compact_candidates()
@@ -718,9 +653,6 @@ class RunApplicationFactory:
         self, active_manifest: Mapping[str, object], candidate_id: str, action: str
     ) -> CandidateRecord:
         return self._candidate_service.candidate_action(active_manifest, candidate_id, action)
-
-    def _check_candidate_scope(self, record):
-        return self._candidate_service.check_scope(record)
 
     def candidate_profile(self, active_manifest, candidate_id):
         return self._candidate_service.candidate_profile(active_manifest, candidate_id)

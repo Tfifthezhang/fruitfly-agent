@@ -3,10 +3,40 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import io
 from collections.abc import Iterator
 from typing import TextIO
 
 from fruitfly_agent.interactive.terminal.io.text import is_tty, supports_ansi
+from fruitfly_agent.interactive.terminal.io.theme import SYNC_BEGIN, SYNC_END
+
+
+class FrameBuffer(io.StringIO):
+    """Retain stream capabilities while collecting one indivisible update."""
+
+    def __init__(self, source: TextIO) -> None:
+        super().__init__()
+        self.source = source
+
+    def fileno(self) -> int:
+        return self.source.fileno()
+
+    def isatty(self) -> bool:
+        return is_tty(self.source)
+
+
+def write_frame(output: TextIO, text: str) -> None:
+    """Batch erase, paint and cursor restoration; color is independent."""
+    if text:
+        if supports_ansi(output):
+            # End the frame before returning ownership to the shell screen.
+            trailer = '\x1b[0m\x1b[?1049l'
+            if text.endswith(trailer):
+                text = SYNC_BEGIN + text[:-len(trailer)] + SYNC_END + trailer
+            else:
+                text = SYNC_BEGIN + text + SYNC_END
+        output.write(text)
+        output.flush()
 
 
 class TerminalScreen:

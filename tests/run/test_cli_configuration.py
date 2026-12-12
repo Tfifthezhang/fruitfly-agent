@@ -14,6 +14,7 @@ from fruitfly_agent.run import cli
 from tests.support.faux_provider import FauxProvider
 from tests.support.run import _write_catalog, _args
 from tests.support.configuration import MockConfiguration
+from tests.support.terminal import TtyStringIO
 from fruitfly_agent.interactive.contracts.startup import ConfigurationEditResult
 
 
@@ -22,6 +23,46 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.home = home
         self.enterContext(patch.object(Path, 'home', return_value=home))
+
+    async def test_tty_attempts_start_once_and_requires_explicit_action_after_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_catalog(self.home / '.fruitfly/models.yaml', {'only': 'offline-model'})
+            _write_catalog(Path(tmp) / '.fruitfly/models.yaml', {'only': 'offline-model'})
+            factory = RunApplicationFactory(cwd=Path(tmp), environment={'TEST_API_KEY': 'offline-fixture'},
+                allow_incomplete=True)
+            panel = Mock()
+            panel.run.return_value = 'exit'
+            async def wait(task, **kwargs):
+                await task
+                return True
+            panel.wait_for_start.side_effect = wait
+            from unittest.mock import AsyncMock
+            start = AsyncMock(side_effect=OSError('fixture connection unavailable'))
+            with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'RunApplicationFactory', return_value=factory), patch.object(
+                    cli, 'TerminalStartupFrontend', return_value=panel), patch.object(cli.AgentApplication, 'start', start), patch(
+                    'sys.stdin', TtyStringIO()), contextlib.redirect_stdout(TtyStringIO()):
+                self.assertEqual(await cli.run_cli(_args(cwd=tmp)), 0)
+            start.assert_awaited_once()
+            panel.run.assert_called_once()
+            self.assertIn('fixture connection unavailable', panel.run.call_args.kwargs['notice'])
+
+    async def test_configure_flag_suppresses_tty_automatic_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_catalog(self.home / '.fruitfly/models.yaml', {'only': 'offline-model'})
+            _write_catalog(Path(tmp) / '.fruitfly/models.yaml', {'only': 'offline-model'})
+            factory = RunApplicationFactory(cwd=Path(tmp), environment={'TEST_API_KEY': 'offline-fixture'},
+                allow_incomplete=True)
+            panel = Mock()
+            panel.run.return_value = 'exit'
+            editor = Mock()
+            editor.run_for_startup.return_value = ConfigurationEditResult()
+            with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'RunApplicationFactory', return_value=factory), patch.object(
+                    cli, 'TerminalStartupFrontend', return_value=panel), patch.object(cli, 'TerminalConfigurationFrontend', return_value=editor), patch.object(
+                    cli, 'AgentApplication') as application, patch('sys.stdin', TtyStringIO()), contextlib.redirect_stdout(TtyStringIO()):
+                self.assertEqual(await cli.run_cli(_args(cwd=tmp, configure=True)), 0)
+            editor.run_for_startup.assert_called_once()
+            application.assert_not_called()
+            panel.run.assert_called_once()
 
     async def test_cwd_selects_env_file_and_process_values_take_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

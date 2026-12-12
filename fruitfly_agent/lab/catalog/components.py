@@ -112,7 +112,7 @@ def resolve_harness(profile, catalog, *, tool_providers=None):
             raise ValueError('active algorithm exposes no optimization component: ' + name)
     mechanisms = tuple({'id': item.definition.descriptor.mechanism_id, 'parameters': dict(item.parameters),
         'implementation_id': item.definition.implementation_id} for item in resolved)
-    from .configuration import configuration_surfaces
+    from .surfaces import configuration_surfaces
     return ResolvedHarness(profile.profile_id, mechanisms, tuple(sorted(tools)), resolve_execution_conditions(profile, catalog),
         tuple(components[key] for key in sorted(components)), tuple(sorted(owners.items())), tuple(sorted(controlled.items())),
         dict(profile.component_settings), catalog.extension_identities)

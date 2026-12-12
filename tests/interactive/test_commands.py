@@ -40,6 +40,24 @@ class _Context:
 
 
 class CommandRouterTest(unittest.TestCase):
+    def test_permission_inspection_and_help_do_not_revoke_grants(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        clear = Mock()
+        host = SimpleNamespace(status=replace(self.context.status, permission_grants=2,
+            permission_read_roots=('/workspace',), local_execution_approved=True), clear_authorizations=clear)
+        result = self.router.execute(InteractiveCommand('permissions'), host)
+        self.assertIn(('Temporary approvals', '2'), result.panel.sections[0].rows)
+        self.assertIn(('Configured read roots', '/workspace'), result.panel.sections[0].rows)
+        clear.assert_not_called()
+        self.assertNotIn('/permissions', self.router.execute(InteractiveCommand('help'), host).text)
+        self.assertIn('/permissions', self.router.execute(InteractiveCommand('help', ('all',)), host).text)
+        self.assertIn('usage:', self.router.execute(InteractiveCommand('permissions', ('bad',)), host).text)
+        clear.assert_not_called()
+        self.assertIn('cleared', self.router.execute(InteractiveCommand('permissions', ('clear',)), host).text)
+        clear.assert_called_once()
+
     def setUp(self) -> None:
         self.context = _Context()
         self.router = CommandRouter()
@@ -78,24 +96,24 @@ class CommandRouterTest(unittest.TestCase):
             InteractiveCommand(name="status"),
             self.context,
         )
-        lab = self.router.execute(InteractiveCommand(name="lab"), self.context)
+        lab = self.router.execute(InteractiveCommand(name="context"), self.context)
         trace = self.router.execute(
             InteractiveCommand(name="trace", arguments=("1",)),
             self.context,
         )
 
-        self.assertIn("model: offline-model", status.text)
-        self.assertIn("Lab · Active session", lab.text)
+        self.assertIn("Model: offline-model", status.text)
+        self.assertEqual(lab.panel.title, "Context")
         self.assertIn("Context", lab.text)
         self.assertIn("Reduction: Compaction", lab.text)
         self.assertIn("Augmentation: File memory", lab.text)
-        self.assertIn("Tools\n  read: Enabled\n  bash: Enabled", lab.text)
+        self.assertIn(("read", "Enabled"), next(section.rows for section in status.panel.sections if section.category == "tools"))
         self.assertNotIn("Model-facing tools", lab.text)
         self.assertNotIn("  - read", lab.text)
         self.assertEqual(trace.text, "  1 run_started run=abcdefgh\n")
         self.assertFalse(status.should_exit)
 
-    def test_lab_exposes_all_context_manager_phases(self) -> None:
+    def test_context_exposes_all_context_manager_phases(self) -> None:
         class ContextManagerContext(_Context):
             status = InteractiveStatus(
                 model="offline-model",
@@ -127,7 +145,7 @@ class CommandRouterTest(unittest.TestCase):
             )
 
         result = self.router.execute(
-            InteractiveCommand(name="lab"), ContextManagerContext()
+            InteractiveCommand(name="context"), ContextManagerContext()
         )
 
         self.assertIn("Context", result.text)

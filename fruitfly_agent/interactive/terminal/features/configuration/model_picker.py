@@ -7,6 +7,7 @@ from fruitfly_agent.interactive.terminal.io.controls import cancellable_form
 from .forms import CANCELLED
 from fruitfly_agent.interactive.terminal.io.input import read_field_line
 from fruitfly_agent.interactive.terminal.io.layout import columns_frame, terminal_size
+from fruitfly_agent.interactive.terminal.io.screen import write_frame
 
 
 @cancellable_form
@@ -159,10 +160,10 @@ def _live_choice(form: Any, service: Any, integration: str, account: str, query:
                 footer = tuple(('› ' if i == selected else '  ') + row.section + ' · ' + row.label
                                for i, row in enumerate(menu_rows) if i >= len(visible))
                 footer += ('↑↓ move · Enter select · PgUp/PgDn scroll details · Esc back',)
-                form.output.write('\x1b[2J\x1b[H' + columns_frame(size.columns, size.lines,
+                frame = columns_frame(size.columns, size.lines,
                     title=title, subtitle=subtitle, left=items, detail=details.get(values[selected], ''),
-                    footer=footer, detail_offset=detail_offset))
-                form.output.flush()
+                    footer=footer, detail_offset=detail_offset)
+                write_frame(form.output, '\x1b[H' + '\r\n'.join(line + '\x1b[K' for line in frame.splitlines()) + '\x1b[J')
             else:
                 form.renderer.render(title=title, subtitle=subtitle, rows=menu_rows,
                     selected=selected, help_panel=True, instructions='↑↓ move · Enter select · Esc back')

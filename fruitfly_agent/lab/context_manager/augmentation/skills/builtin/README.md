@@ -8,7 +8,7 @@ subagents. They use the existing task contract and available capabilities.
 
 - [code-review](code-review/SKILL.md)
 - [regression-testing](regression-testing/SKILL.md)
-- [skill-creator](skill-creator/SKILL.md) (explicit `/skill-creator` invocation only)
+- [skill-creator](skill-creator/SKILL.md) (explicit `/skills create` invocation only)
 - [systematic-debugging](systematic-debugging/SKILL.md)
 - [verification-before-completion](verification-before-completion/SKILL.md)
 

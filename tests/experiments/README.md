@@ -7,6 +7,8 @@ without network, real models, downloads or Docker.
 
 | File | Coverage |
 |---|---|
+| `test_research_arguments.py` | Document authority, explicit bundle arguments and interrupted checkpoint reporting |
+| `test_stage_cli.py` | Offline stage execution, grouped inputs and candidate publication |
 | `test_scaffolding.py` | System-only initialization and explicit backend checks, optional benchmark templates, collision and partial-write handling, private-file preservation and public template consistency |
 | `test_harness_validation.py` | Provider-free component scope checks, state availability and execution field options |
 | `test_component_configuration.py` | Shared H/S/I assembly, explicit grants, transitive source guards, offline inspection and explicit export |

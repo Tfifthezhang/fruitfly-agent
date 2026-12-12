@@ -46,7 +46,7 @@ class LineEditorUnitTest(unittest.TestCase):
                 if no_color:
                     self.assertNotIn("\x1b[1;36m", selected)
                 else:
-                    self.assertIn("\x1b[1;36m❯ 2.", selected)
+                    self.assertIn("\x1b[1;38;5;179m❯ 2.", selected)
                 self.assertEqual(display._pending_output, "")
                 display.write("permission: session\n")
                 start = len(output.getvalue())
@@ -88,7 +88,7 @@ class LineEditorUnitTest(unittest.TestCase):
         self.assertIn("\x1b[?2004h", rendered)
         self.assertIn("\x1b[?2004l", rendered)
         self.assertIn(
-            "assistant> streamed\r\n\x1b[2K\r\n\x1b[2K❯ ",
+            "assistant> streamed\r\n\x1b[2K" + "─" * 39 + "\r\n\x1b[2K❯ ",
             rendered,
         )
         self.assertIn("\r\x1b[6C", rendered)
@@ -106,7 +106,7 @@ class LineEditorUnitTest(unittest.TestCase):
 
         rendered = output.getvalue()
         self.assertIn("\x1b[2K❯ Ｉｎ    Ｏｕ\r\n", rendered)
-        self.assertIn("\x1b[2K│ ＩＤ    Ｑｔ\r\n\x1b[2K\x1b[1A\r\x1b[14C", rendered)
+        self.assertIn("\x1b[2K│ ＩＤ    Ｑｔ\r\n\x1b[2K" + "─" * 39 + "\x1b[1A\r\x1b[14C", rendered)
         self.assertIn("\r\x1b[14C", rendered)
 
     def test_inline_cursor_column_has_no_extra_gap(self) -> None:
@@ -247,3 +247,80 @@ class LineEditorUnitTest(unittest.TestCase):
         self.assertEqual(output.getvalue().count("committed-once"), 1)
         self.assertNotIn("╭", output.getvalue())
         self.assertNotIn("\x1b[2J", output.getvalue())
+
+
+class LiveFrameRegressionTests(unittest.TestCase):
+    def test_sync_frame_includes_erase_output_and_cursor_and_skips_unchanged_state(self):
+        for no_color in (False, True):
+            with self.subTest(no_color=no_color), patch.dict(os.environ,
+                    {'TERM': 'xterm-256color', **({'NO_COLOR': '1'} if no_color else {})}, clear=True):
+                output = TtyStringIO()
+                display = InlineTerminalDisplay(output, rows=10, columns=40)
+                display.activate()
+                start = len(output.getvalue())
+                display.set_activity('Waiting')
+                frame = output.getvalue()[start:]
+                self.assertTrue(frame.startswith('\x1b[?2026h'))
+                self.assertTrue(frame.endswith('\x1b[?2026l'))
+                self.assertEqual(frame.count('\x1b[?2026h'), 1)
+                self.assertIn('\x1b[2K', frame)
+                self.assertIn('Waiting', frame)
+                before = output.getvalue()
+                display.set_activity('Waiting')
+                display.refresh()
+                self.assertEqual(before, output.getvalue())
+                display.suspend()
+
+    def test_zero_color_channels_and_palette_zero_survive_visual_wrapping(self):
+        for color in ('38;2;255;0;0', '38;5;0', '48;2;0;20;0'):
+            with self.subTest(color=color):
+                output = io.StringIO()
+                display = InlineTerminalDisplay(output, rows=10, columns=8)
+                display.activate()
+                display.write('\x1b[' + color + 'mABCDEFGHIJKLMN\x1b[0m\n')
+                self.assertIn('\x1b[' + color + 'mHIJKLMN', output.getvalue())
+                self.assertEqual(display._pending_output, '')
+                display.suspend()
+
+    def test_long_choice_details_are_reachable_and_survive_selection_and_resize(self):
+        from fruitfly_agent.interactive.terminal.io.text import strip_sgr, cell_width
+        for rows, columns in ((6, 20), (12, 44), (24, 80)):
+            with self.subTest(rows=rows, columns=columns), patch.dict(os.environ, {'TERM': 'xterm-256color'}, clear=True):
+                output = TtyStringIO()
+                display = InlineTerminalDisplay(output, rows=rows, columns=columns)
+                display.activate()
+                labels = ('1. Allow once', '2. Allow session', '3. Deny')
+                details = tuple('/outside/' + str(index) + '/' + 'long-path/' * 5 for index in range(10))
+                display.set_choices(labels, title='Permission', header=details, footer='PgUp/PgDn review')
+                offsets = set()
+                seen = set()
+                while display._choice_offset not in offsets:
+                    offsets.add(display._choice_offset)
+                    for row in display._rendered_rows:
+                        plain = strip_sgr(row)
+                        self.assertLessEqual(cell_width(plain), columns - 1)
+                        if plain.startswith('│ '):
+                            seen.add(plain[2:])
+                    self.assertLessEqual(display._live_rows, rows)
+                    display.set_choices(labels, selected=2)
+                    self.assertEqual(display._choice_header, details)
+                    display.scroll_choices(1)
+                from fruitfly_agent.interactive.terminal.io.text import wrap_cells
+                self.assertEqual(seen, {part for line in details for part in wrap_cells(line, columns - 3)})
+                self.assertEqual(display._pending_output, '')
+                display._fixed_columns = max(8, columns - 4)
+                display.refresh()
+                self.assertEqual(display._choice_header, details)
+                display.set_choices()
+                self.assertEqual(display._choice_header, ())
+                display.suspend()
+
+    def test_choice_details_expand_tabs_without_exceeding_the_frame(self):
+        from fruitfly_agent.interactive.terminal.io.text import cell_width, strip_sgr
+        output = io.StringIO()
+        display = InlineTerminalDisplay(output, rows=10, columns=20)
+        display.activate()
+        display.set_choices(('Allow', 'Deny'), header=('execute\talpha\tbeta\tgamma',))
+        self.assertTrue(all(cell_width(strip_sgr(row)) <= 19 for row in display._rendered_rows))
+        self.assertFalse(any('\t' in row for row in display._rendered_rows))
+        display.suspend()

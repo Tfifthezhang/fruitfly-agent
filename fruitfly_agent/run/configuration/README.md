@@ -4,7 +4,7 @@
 
 Store runtime selections independently of model specifications and mechanism definitions. Manage configuration drafts and resolve model choices without constructing Providers or running algorithms. Candidate-backed menus are supplied through presentation callbacks.
 
-Daily `.fruitfly/config.yaml` and experiment `.fruitfly/default-config.yaml` use
+Daily `~/.fruitfly/config.yaml` and experiment `.fruitfly/default-config.yaml` use
 one component format. Write model roles and H/S/I references using the
 [component guide](../../runtime_spec/COMPONENTS.md). Unknown fields and version
 markers are rejected. The public profile types are shared;
@@ -24,9 +24,9 @@ the component grammar linked above; it has no flat `prompt`, `execution`,
 | `artifact_bindings` | Named slots declared by enabled consumers |
 | `load_harness_config(path)` | Parse and validate configuration. |
 | `save_harness_config(path, config)` | Atomically replace the file. |
-| Default location | `.fruitfly/config.yaml` |
+| Default location | `~/.fruitfly/config.yaml` |
 
-The example uses `.fruitfly/models.yaml`, resolved relative to `.fruitfly/config.yaml`. Explicit catalog paths keep precedence over workspace discovery. See the [file selection rules](../../../CONFIGURATION.md#files-and-precedence).
+Use [model setup](MODELS.md) for account and catalog fields. Relative catalog paths resolve from the declaring file. See the [file selection rules](../../../CONFIGURATION.md#files-and-precedence).
 
 The daily CLI discovers `~/.fruitfly/config.yaml`. Project configuration, model
 catalogs and secrets do not bootstrap or override personal settings. Explicit
@@ -36,9 +36,10 @@ Daily sessions and immutable artifacts live under
 `~/.fruitfly/projects/<project-id>/`. SSH workspaces have independent verified
 identities. Project memory Markdown stays in the project directory.
 
-Daily and baseline configs share this model catalog and select aliases separately
-through `models.roles`. Installed initialization creates the catalog only when
-absent and preserves an existing regular catalog unchanged.
+The personal baseline and daily profile can share a catalog. A study created
+with `fruitfly-agent-lab init` has its own workspace catalog. Initialization
+preserves existing regular catalogs and secrets. Each system profile selects
+aliases through `models.roles`.
 
 Unknown fields raise `ValueError`. Catalog validates mechanism IDs and parameters. Store key variable names in model specifications and key values in the environment; keep secret values outside YAML. Short prompt text is supported in component block scalars.
 
@@ -53,6 +54,16 @@ reports the error and returns to configuration without writing the damaged file.
 Repair that file, then reopen the menu to read it again.
 
 ## Files and ownership
+
+| Operation | Owner |
+|---|---|
+| Route an edit and retain the draft | [Controller](controller.py) and [draft](draft.py) |
+| Resolve conflicts and dependencies before staging a selection | [Selection](selection.py) |
+| Resolve model access and report readiness | [Snapshot](snapshot.py) and [validation](validation.py) |
+| Discover route targets and display services | [Network](network.py) |
+| Prepare a commit and guard concurrent writes | [Planning](planning.py) and [persistence](persistence.py) |
+| Record newly published source identities | [Publication](publication.py) |
+
 
 **Restore default configuration** stages default harness settings in the current
 daily profile while retaining its model selection and pending credentials. Save
@@ -152,9 +163,9 @@ The public `RunConfigurationController` in [Run](../README.md) composes this con
 ```bash
 .venv/bin/python -m fruitfly_agent.run.configuration.inspection --config .fruitfly/default-config.yaml
 # Preview only; replace paths with your own source and an absent output directory.
-.venv/bin/python -m fruitfly_agent.run.configuration.export --config .fruitfly/config.yaml --output /tmp/fruitfly-config-export
+.venv/bin/python -m fruitfly_agent.run.configuration.export --config ~/.fruitfly/config.yaml --output /tmp/fruitfly-config-export
 # Write the reviewed selected profile and frozen model/component content.
-.venv/bin/python -m fruitfly_agent.run.configuration.export --config .fruitfly/config.yaml --output /tmp/fruitfly-config-export --apply
+.venv/bin/python -m fruitfly_agent.run.configuration.export --config ~/.fruitfly/config.yaml --output /tmp/fruitfly-config-export --apply
 ```
 
 These operations create no Providers or Sessions and make no requests. Inspection

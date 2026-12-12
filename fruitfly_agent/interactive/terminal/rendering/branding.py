@@ -1,38 +1,16 @@
-"""Static terminal-native FruitFlyAgent branding assets."""
-
+"""Static semantic character assets inspired by the project logo."""
 from __future__ import annotations
 
-
-WORDMARK_FONT: dict[str, tuple[str, ...]] = {
-    "F": ("████", "█   ", "█   ", "███ ", "█   ", "█   ", "█   "),
-    "R": ("███ ", "█  █", "█  █", "███ ", "█ █ ", "█  █", "█  █"),
-    "U": ("█  █", "█  █", "█  █", "█  █", "█  █", "█  █", "████"),
-    "I": ("████", " ██ ", " ██ ", " ██ ", " ██ ", " ██ ", "████"),
-    "T": ("████", " ██ ", " ██ ", " ██ ", " ██ ", " ██ ", " ██ "),
-    "L": ("█   ", "█   ", "█   ", "█   ", "█   ", "█   ", "████"),
-    "Y": ("█  █", "█  █", " █ █", " ██ ", " ██ ", " ██ ", " ██ "),
-}
-
-FRUIT_FLY_MARK = (
-    "             ⢶⡀  ⢀⡶",
-    "      ⠶⣄⡀   ⣀⣈⣷⡴⢦⣾⣁⣀   ⢀⣠⠶",
-    "       ⠈⣿ ⣰⠟⠉⠉⢹⡇⢸⡏⠉⠉⠻⣆ ⣿⠁",
-    "        ⣿ ⣀   ⢸⡇⢸⡇   ⣿ ⣿",
-    "        ⣿⡀⠙⢦⣄⣠⠾⠷⠾⠷⣄⣠⡴⠋⢀⣿",
-    "        ⠈⠙⠓⣶⣿⣅⣀  ⣀⣨⣿⣶⠚⠋⠁",
-    "         ⢠⡾⢻⡇⠈⠉⠉⠉⠉⠁⢸⡟⢷⡄",
-    "       ⢀⡴⠋ ⠈⢿⡶⢤⣤⣤⡤⢶⡿⠁ ⠙⢦⡀",
-    "     ⢀⣴⠋⢀⣴⠆  ⢻⡄  ⢠⡟  ⠰⣦⡀⠙⣦⡀",
-    "   ⢀⡀⠛⠁⣠⠞⠁⢀⡶ ⢸⡟⠓⠚⢻⡇ ⢶⡀⠈⠳⣄⠈⠻⣦⡀",
-    "  ⣠⠟⠁⣠⣾⣁ ⣠⠟⠁ ⣾⠶⠶⠶⠶⣷ ⠈⠻⣄ ⣈⣷⣄⠈⠻⣄",
-    "⣠⠞⠁⢀⡴⠋ ⠉⣿⠋  ⢠⣯⣀⣀⣀⣀⣽⡄  ⠙⣿⠉ ⠙⢦⡀⠈⠳⣄",
-    "⢿⣀⣴⠟  ⢀⡾⠁ ⢀⣴⠏⠻⣌⠉⠉⣡⠟⠹⠦  ⠈⢷⡀  ⠹⣦⣀⡿",
-    " ⠉⠙⠛⠓⠲⠿⠶⠶⠛⠋   ⠈⠛⠛⠁    ⠛⠶⠶⠿⠖⠚⠛⠋⠉",
+FRUIT_FLY_PARTS = (
+    (('limb', '        ╲   ╱        '),),
+    (('limb', '       '), ('eye', '◉'), ('gold', ' ▄▄▄ '), ('eye', '◉'), ('limb', '       ')),
+    (('wing', '    ╭───'), ('body', '╲███╱'), ('wing', '───╮    ')),
+    (('wing', '   ╱  ·  '), ('body', '███'), ('wing', '  ·  ╲   ')),
+    (('wing', '   ╲  ╱ '), ('gold', '╱═══╲'), ('wing', ' ╲  ╱   ')),
+    (('wing', '    ╰── '), ('gold', '▕═══▏'), ('wing', ' ──╯    ')),
+    (('limb', '       ╱ '), ('body', '╲▄╱'), ('limb', ' ╲       ')),
 )
-
-FRUIT_FLY_ICON = "🪰"
-
-FRUIT_FLY_SMALL_MARK = ('  \\  /', ' (o)(o)', ' /|==|\\', '/ |==| \\', '  /  \\')
-FRUIT_FLY_TINY_MARK = ('\\|/', '(o)', '/|\\')
-
-__all__ = ["FRUIT_FLY_ICON", "FRUIT_FLY_MARK", "FRUIT_FLY_SMALL_MARK", "FRUIT_FLY_TINY_MARK", "WORDMARK_FONT"]
+FRUIT_FLY_EMBLEM = tuple(''.join(text for _, text in row) for row in FRUIT_FLY_PARTS)
+FRUIT_FLY_MINI_EMBLEM = ('  ╲ ╱  ', ' ◉═█═◉ ', '  ╱ ╲  ')
+FRUIT_FLY_TINY_EMBLEM = ('╲ ╱', '◉█◉', '╱ ╲')
+FRUIT_FLY_ICON = '🪰'

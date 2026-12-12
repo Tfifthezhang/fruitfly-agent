@@ -194,7 +194,7 @@ class TerminalRendererTests(unittest.IsolatedAsyncioTestCase):
                 offline_session().status
             )
 
-        self.assertIn("⣀⣈⣷⡴⢦⣾⣁⣀", output.getvalue())
+        self.assertIn("◉═█═◉", output.getvalue())
         self.assertNotIn("\x1b", output.getvalue())
 
     async def test_renderer_uses_fruit_fly_mark_and_semantic_activity_colors(
@@ -243,11 +243,11 @@ class TerminalRendererTests(unittest.IsolatedAsyncioTestCase):
             )
 
         rendered = output.getvalue()
-        self.assertIn("\x1b[1;32m🪰 \x1b[0manswer", rendered)
-        self.assertIn("\x1b[36m◐ read\n\x1b[0m", rendered)
-        self.assertIn("\x1b[35m◐ note_lookup\n\x1b[0m", rendered)
-        self.assertIn("\x1b[34m◐ skill_lookup\n\x1b[0m", rendered)
-        self.assertIn("\x1b[33m[compaction example-reducer", rendered)
+        self.assertIn("\x1b[1;38;5;179m✦ FruitFly\x1b[0m\nanswer", rendered)
+        self.assertIn("\x1b[38;5;73m◐ read\x1b[0m", rendered)
+        self.assertIn("\x1b[38;5;73m◐ note_lookup\x1b[0m", rendered)
+        self.assertIn("\x1b[38;5;73m◐ skill_lookup\x1b[0m", rendered)
+        self.assertIn("\x1b[38;5;179m[compaction example-reducer", rendered)
 
     async def test_renderer_presents_markdown_only_on_ansi_terminal(self) -> None:
         rendered = await self.render_events(
@@ -255,8 +255,8 @@ class TerminalRendererTests(unittest.IsolatedAsyncioTestCase):
             run_finished(),
             tty=True,
         )
-        self.assertIn("\x1b[1mRoot cause\x1b[0m", rendered)
-        self.assertIn("\x1b[36mbad.css\x1b[0m", rendered)
+        self.assertIn("\x1b[1;39mRoot cause\x1b[0m", rendered)
+        self.assertIn("\x1b[38;5;74mbad.css\x1b[0m", rendered)
         self.assertNotIn("**Root cause**", rendered)
         self.assertNotIn("`bad.css`", rendered)
 

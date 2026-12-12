@@ -198,7 +198,7 @@ async def _dispatch(args, workspace, outputs, reporting):
     config = load_configuration(workspace, args.config, material_only=True, stage=args.command)
     from fruitfly_agent.run.improvement.roles import ResearchRoles
     from fruitfly_agent.improvement.contracts.plans import RunPlan
-    from fruitfly_agent.improvement.contracts.versions import SystemVersion, content_hash
+    from fruitfly_agent.improvement.contracts.versions import SystemVersion
     roles = ResearchRoles(workspace, config.resolve(config.runtime['config']), profile=config.runtime.get('profile'), overrides=config.models)
     from fruitfly_agent.run.improvement.configuration.snapshot import snapshot
     revision = snapshot(config, roles, action=args.command, inputs=args.inputs)
@@ -220,10 +220,10 @@ async def _dispatch(args, workspace, outputs, reporting):
     _capture_configuration(outputs, reporting)
     if args.command == 'group':
         try:
-            from fruitfly_agent.lab.improvement.grouping.registration import RESEARCH_METHODS
+            from fruitfly_agent.lab.improvement.grouping.factory import needs_model_profiling
             grouping = roles.profile.component_settings['grouping']
             settings = grouping['settings']
-            if settings['method'] in RESEARCH_METHODS and settings['profile_mode'] == 'model':
+            if needs_model_profiling(settings, (service.read(item) for item in named.context)):
                 from functools import partial
                 from fruitfly_agent.lab.improvement.grouping.factory import create_profiler
                 from fruitfly_agent.run.improvement.research_runtime import completion_session
@@ -231,7 +231,7 @@ async def _dispatch(args, workspace, outputs, reporting):
                                    'roles' / 'grouping', outputs.artifacts)
                 service.group_profiler = create_profiler(roles.configuration('grouping', tools=False), artifacts,
                     instruction=grouping['instructions']['profile'], settings=settings, identity=roles.identity('grouping'),
-                    sessions=sessions)
+                    sessions=sessions, on_interrupt=lambda reference: reporting.update(checkpoint=reference))
                 service.role_identity['group'] = {'model': roles.identity('grouping'),
                                                 'instructions': grouping['instructions'], 'settings': settings}
             return await service.perform_named('group', named, parameters={
@@ -320,7 +320,6 @@ async def _dispatch(args, workspace, outputs, reporting):
             from fruitfly_agent.lab.catalog.research import configuration_targets
             from fruitfly_agent.lab.improvement.components import component_registry
             from fruitfly_agent.lab.improvement.editor.factory import create_editor
-            from fruitfly_agent.lab.improvement.editor.generators import GeneratorRegistry, AgentGenerator
             from fruitfly_agent.lab.improvement.editor.proposal import ProposalStage
             from fruitfly_agent.run.runtime.assembly import resolve_base_prompt
             from fruitfly_agent.improvement.stages.services import StageServices
@@ -430,6 +429,8 @@ async def dispatch(args, workspace):
         return {**asdict(result), 'run_id': run_id, 'bundle': str(path),
             'report': str(outputs.root / prefix / 'report.json')}
     except BaseException as exc:
+        if 'checkpoint' in reporting:
+            run['checkpoint'] = reporting['checkpoint']
         causes: list[dict[str, str]] = []
         current = exc.__cause__
         seen = {id(exc)}

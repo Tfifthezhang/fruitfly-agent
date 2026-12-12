@@ -2,6 +2,8 @@
 
 [Up: Lab](../README.md)
 
+[Register](#register-a-mechanism) · [Assemble](#assembly-contract) · [Credentials](#declare-credential-requirements) · [Model roles](#declare-auxiliary-model-dependencies) · [Targets](#configuration-and-targets) · [Source files](#files)
+
 Register mechanisms, validate selections, and assemble a runtime deterministically. Run supplies workspace, Session, and Provider bindings; Catalog owns registration and assembly contracts. Object modules own target adapters; Improvement owns per-job stage contracts.
 
 Start with [Register configurable components](CONFIGURATION.md) to expose a new
@@ -82,6 +84,19 @@ views keep transport logic out of Run and Interactive. See [MCP](../mcp/README.m
 for the implemented stdio provider and its limits.
 
 ## Configuration and targets
+
+Use [configuration.py](configuration.py) as the public import path. The
+implementation follows the direction of the data.
+
+| Step | Owner |
+|---|---|
+| Declare a component | [Surfaces](surfaces.py) |
+| Resolve owner defaults and validate a profile | [Normalization](normalization.py) |
+| Inspect components and permitted edits | [Inventory](inventory.py) |
+| Bind candidate values or reset a reference | [Bindings](bindings.py) |
+| Prepare retained content and workspace resources | [Content inputs](content_inputs.py) |
+| Freeze a profile with its declared resources | [Materialization](materialization.py) |
+
 
 `MechanismDefinition.prepare_targets(state, context)` optionally exposes object-owned
 adapters independently of mechanism or search enablement. It runs after assembly and must be idempotent. It may

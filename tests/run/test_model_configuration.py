@@ -104,7 +104,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
                     output = io.StringIO()
                     frontend = TerminalConfigurationFrontend(self.workspace.controller,
                         input_stream=io.StringIO(), output_stream=output,
-                        line_editor=MenuScriptedLines(output, '@model', 'back'))
+                        line_editor=MenuScriptedLines(output, '@Model', 'back'))
                     result = frontend.run_for_startup() if startup else frontend.run_for_active_session()
                     self.assertFalse(result.saved)
                     self.assertIn('Could not configure models', output.getvalue())
@@ -115,7 +115,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
         output = io.StringIO()
         frontend = TerminalConfigurationFrontend(self.workspace.controller,
             input_stream=io.StringIO(), output_stream=output,
-            line_editor=MenuScriptedLines(output, '@model', 'back', 'back'))
+            line_editor=MenuScriptedLines(output, '@Model', 'back', 'back'))
         self.assertFalse(frontend.run_for_startup().saved)
         self.assertIn('local', output.getvalue())
         self.assertNotIn('Could not configure models', output.getvalue())

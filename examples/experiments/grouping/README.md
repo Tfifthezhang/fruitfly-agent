@@ -1,56 +1,51 @@
 # Compare feedback composition
 
-[Up: Experiments](../README.md)
+[Up: Experiments](../README.md) · [Grouping policies](../../../fruitfly_agent/lab/improvement/grouping/README.md)
 
-Copy [runtime.example.yaml](runtime.example.yaml),
-[grouping.example.yaml](grouping.example.yaml) and
-[research.example.yaml](research.example.yaml) into your workspace. Replace the
-model catalog, executor alias and completed-Eval path at their placeholders.
-Keep the proposal baseline equal to the intended parent; historical evidence
-does not reconstruct missing source or initial state.
-
-## Run the progressive evidence funnel
-
-1. Select `next.stage: import` and run `improvement step`. Import builds
-   per-execution 5-dimension `evidence/digest.json` summaries and a pool-level
-   `import_health` summary deterministically with zero model calls.
-2. Select `next.stage: group`. The four supported grouping methods are:
-   - `fixed`: single-trace or manually authored group baseline (`batch_size: 1`..N).
-   - `random`: seeded random batching baseline (`batch_size`, `seed`).
-   - `text`: task-description TF-IDF/Jaccard baseline (`batch_size`, `seed`).
-   - `stage_contrastive`: 4-stage causal version-space contrastive batching
-     (see [stage-contrastive.example.yaml](stage-contrastive.example.yaml)).
-3. Select `next.stage: organize`. Use [organizer-contrastive.example.yaml](organizer-contrastive.example.yaml)
-   for single-shot Contrastive Fork Card synthesis, producing unified
-   `organization/reflection-packet.json` and `organization/contrastive-dossier.json`.
-4. Select `next.stage: propose`. Both `workspace` (multi-component, tool-enabled)
-   and `gepa-reflection` (single-shot reflection on `base_prompt.parameters.instructions.system`)
-   consume the unified `reflection-packet.json` seamlessly.
-5. For multi-generation closed-loop optimization across groups, configure
-   `I.improvement-scheduling` with either
-   [scheduling-sequential.example.yaml](scheduling-sequential.example.yaml)
-   (Strategy A: UCB stratum rotation) or
-   [scheduling-tournament.example.yaml](scheduling-tournament.example.yaml)
-   (Strategy B: parallel tournament).
+## Inspect the study offline
 
 ```bash
-# Offline inspection; substitute your workspace copy of the research file.
 .venv/bin/python -m fruitfly_agent.experiments improvement show --config examples/experiments/grouping/research.example.yaml
-# Executes only next.stage; model/task stages may incur charges.
-.venv/bin/python -m fruitfly_agent.experiments improvement step --config examples/experiments/grouping/research.example.yaml
 ```
 
-For size-controlled ablations on `stage_contrastive`, freeze `stage-profiles.json`
-once (`profile_mode: model`) and replay it (`profile_mode: supplied`) across:
-- **Anchor-Contrastive (Full)**: `sizing_mode: fixed` (or `adaptive`) with `max_anchors: 1` or `2`
-- **Failure-Only ablation**: `max_anchors: 0`
-- **Cross-Domain ablation**: `similarity_weight: 0` vs `similarity_weight: 2..6`
+The example selects `import` and contains a placeholder archive path. For a real
+study, copy [research.example.yaml](research.example.yaml), [runtime.example.yaml](runtime.example.yaml)
+and [grouping.example.yaml](grouping.example.yaml) together. Update the archive
+path, model catalog path and executor alias. Relative paths resolve from the
+declaring file. Use the intended parent configuration as the baseline.
 
-See [Grouping](../../../fruitfly_agent/lab/improvement/grouping/README.md),
-[Causal-Contrastive Grouping](../../../fruitfly_agent/lab/improvement/grouping/methods/causal_contrastive/README.md),
-[Coding Causal-Contrastive Grouping](../../../fruitfly_agent/lab/improvement/grouping/methods/coding_causal_contrastive/README.md),
-[Contrastive Organizer](../../../fruitfly_agent/lab/improvement/organizer/methods/contrastive/README.md)
-and [Scheduling](../../../fruitfly_agent/lab/improvement/scheduling/README.md).
-Offline checks: `tests.lab.test_research_grouping`,
-`tests.lab.test_stage_contrastive_grouping`, `tests.lab.test_contrastive_organizer`,
-`tests.lab.test_gepa_reflection`, and `tests.lab.test_group_scheduling`.
+## Run one stage at a time
+
+Set `next.stage` deliberately before each invocation. Run the command below
+from the study directory with an installed CLI. Model and task stages can
+contact external services and incur charges.
+
+```bash
+fruitfly-agent-lab improvement step --config research.example.yaml
+```
+
+| Stage | Action | Check |
+|---|---|---|
+| `import` | Read the completed archive offline. | Review `import_health` and per-run `evidence/digest.json`. |
+| `group` | Choose the pool and group position. | Inspect `batch.json`, `grouping.json` and the contrastive plan. |
+| `organize` | For contrastive analysis, reference [the organizer](organizer-contrastive.example.yaml) from the runtime profile. | Review citations, gaps and the reflection packet. |
+| `propose` | Supply the selected group, organization output and explicit field grants. | Review the decision and proposed changes before separate verification. |
+
+## Compare settings fairly
+
+The default example uses `causal_contrastive`. For coding tasks, point
+`I.improvement-grouping.file` at [coding-contrastive.example.yaml](coding-contrastive.example.yaml).
+Both examples explicitly choose offline profiling.
+
+Freeze `stage-profiles.json` for one method and pool. Reference its artifact
+hash in `stages.group.context` and select `profile_mode: supplied`.
+Change one control at a time. Use zero anchors to study failures alone, fixed
+sizing for at most one reference, or adaptive sizing for multiple references.
+Compare `similarity_weight` values with the same seed and profile table.
+
+Where a host uses [Scheduling](../../../fruitfly_agent/lab/improvement/scheduling/README.md),
+choose [sequential selection](scheduling-sequential.example.yaml) or
+[a parallel tournament](scheduling-tournament.example.yaml). Selecting a policy
+does not chain CLI stages.
+
+Check the component files offline with `tests.architecture.test_example_configuration`.

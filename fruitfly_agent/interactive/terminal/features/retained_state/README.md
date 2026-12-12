@@ -14,5 +14,5 @@ for recovery. An unknown call is archived; future evidence can be processed
 independently. A failed refresh leaves the currently loaded notes available.
 
 `/skills` lists installed Skills. Use `/skills read ID` to read a procedure.
-Create or install Skills explicitly with `/skill-creator <instruction or URL/path>`.
+Create or install Skills explicitly with `/skills create <instruction or URL/path>`.
 Use `/skills prepare ID` to stage verified files in the active execution environment.

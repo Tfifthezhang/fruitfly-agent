@@ -11,6 +11,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.name == 'posix', 'PTY regression requires a POSIX terminal')
 class TerminalInputPtyRegressionTest(unittest.TestCase):
+    def test_permission_review_paging_keeps_request_identity_and_choice_controls(self):
+        code = (
+            "import sys; from fruitfly_agent.interactive.terminal.io.live import InlineTerminalDisplay, IsolatedLineEditor; "
+            "display=InlineTerminalDisplay(sys.stdout,rows=6,columns=32); editor=IsolatedLineEditor(sys.stdin,display); "
+            "labels=('Once','Session','Deny'); editor.set_choices(labels,'review-request'); "
+            "display.set_choices(labels,title='Permission',header=tuple('Target-'+str(i) for i in range(20))); "
+            "display.activate(); value=editor.read_line(); display.suspend(); editor.stop(); print('RESULT='+repr(value),flush=True)"
+        )
+        output = run_terminal(code, b'\x1b[6~\x1b[B\r', prompt='❯ Once')
+        self.assertIn('Target-1', output)
+        self.assertIn('❯ Session', output)
+        self.assertIn("RESULT='\\x00authorize:review-request:2'", output)
+
     def test_configuration_field_echoes_before_submission_and_restores_menu_input(self):
         import fcntl
         import struct

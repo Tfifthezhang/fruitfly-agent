@@ -14,6 +14,7 @@ from fruitfly_agent.interactive.contracts.commands import (
     InteractiveCommand,
     CommandResult,
     CommandPanel,
+    CommandMeter,
     CommandSection,
     CommandContext,
     CommandHandler,
@@ -105,46 +106,30 @@ def _status(
     if command.arguments:
         return CommandResult(text="usage: /status\n")
     status = context.status
-    prompt_line = (
-        f"base prompt: {status.prompt_label} · {status.prompt_hash[:15]}… (active)\n"
-        if status.prompt_label else ""
-    )
-    list_candidates = getattr(context, "candidates", None)
-    pending_candidates: int | str = 0
-    if callable(list_candidates):
-        try:
-            pending_candidates = sum(
-                item.status in {"proposed", "reviewed", "deferred"}
-                for item in list_candidates()
-            )
-        except (OSError, TypeError, ValueError):
-            pending_candidates = "unavailable"
-    return CommandResult(
-        text=(
-            f"model: {status.model}\n"
-            f"{_connection_status(status)}"
-            f"{prompt_line}"
-            f"{_environment_status(status)}"
-            f"session: {status.session_path}\n"
-            f"messages: {status.message_count}\n"
-            f"state: {status.application_state}\n"
-            f"queued: {status.pending_count}\n"
-            f"pending candidates: {pending_candidates}\n"
-            f"{_context_status(status)}"
-        )
-    )
+    runtime_rows = [('Model', status.model), ('Session', status.session_path),
+                    ('Messages', str(status.message_count)), ('State', status.application_state),
+                    ('Queued', str(status.pending_count)), ('Temporary approvals', str(status.permission_grants)),
+                    ]
+    if status.prompt_label:
+        runtime_rows.append(('Base prompt', status.prompt_label + ' · ' + status.prompt_hash[:15]))
+    if status.model_connection:
+        runtime_rows.extend((('Connection', status.model_connection), ('Account', status.model_account),
+            ('Output reserve', str(status.output_reserve) if status.output_reserve is not None else 'unknown'),
+            ('Output limit', 'Server enforced' if status.output_limit_enforced else 'Conservative reservation'),
+            ('Billing source', str((status.service_usage or {}).get('billing_source', 'unknown')))))
+    context_rows = tuple((line.split(': ', 1)[0], line.split(': ', 1)[1])
+                         for line in _context_status(status).splitlines())
+    sections = (CommandSection('runtime', 'Runtime', tuple(runtime_rows)),
+                CommandSection('context', 'Context summary', context_rows),
+                *(section for section in _harness_sections(status) if section.category != 'context'))
+    panel = CommandPanel('Status · Active session', sections,
+        '/context for capacity and pipeline · /model to switch · /config for settings')
+    return CommandResult(text=_panel_text(panel), panel=panel)
 
 
-def _connection_status(status: InteractiveStatus) -> str:
-    if not status.model_connection:
-        return ''
-    usage = status.service_usage or {}
-    enforcement = 'server enforced' if status.output_limit_enforced else 'conservative reservation; server output limit unavailable'
-    return (f'connection: {status.model_connection} · {status.model_account}\n'
-            f'output reserve: {status.output_reserve} ({enforcement})\n'
-            f'plan allowance remaining: unknown\n'
-            f'last request allowance: {usage.get("allowance_usd", "unknown")}\n'
-            f'last billing source: {usage.get("billing_source", "unknown")}\n')
+def _panel_text(panel: CommandPanel) -> str:
+    return '\n'.join((panel.title, *(section.title + '\n' + '\n'.join(
+        f'  {label}: {value}' for label, value in section.rows) for section in panel.sections), panel.footer)) + '\n'
 
 
 def _environment_rows(status: InteractiveStatus) -> tuple[tuple[str, str], ...]:
@@ -160,10 +145,6 @@ def _environment_rows(status: InteractiveStatus) -> tuple[tuple[str, str], ...]:
     if status.execution_environment_observation:
         rows += (("Last environment check", status.execution_environment_observation),)
     return rows
-
-
-def _environment_status(status: InteractiveStatus) -> str:
-    return "".join(f"{label.lower()}: {value}\n" for label, value in _environment_rows(status))
 
 
 def _context_status(status: InteractiveStatus) -> str:
@@ -188,13 +169,8 @@ def _context_status(status: InteractiveStatus) -> str:
     )
 
 
-def _lab(
-    command: InteractiveCommand,
-    context: CommandContext,
-) -> CommandResult:
-    if command.arguments:
-        return CommandResult(text="usage: /lab\n")
-    status = context.status
+def _harness_sections(status: InteractiveStatus) -> tuple[CommandSection, ...]:
+    """Preserve host-declared categories, including extension capabilities."""
     grouped: dict[str, list[InteractiveMechanism]] = {}
     for mechanism in status.mechanism_details:
         grouped.setdefault(mechanism.category, []).append(mechanism)
@@ -216,6 +192,7 @@ def _lab(
     if status.improvement_available:
         grouped.setdefault("improvement", [])
     grouped.setdefault("environment", [])
+    grouped.setdefault("context", [])
     order = {name: index for index, name in enumerate((
         "context", "environment", "tools", "workflow", "improvement",
     ))}
@@ -256,14 +233,41 @@ def _lab(
                 ('Runs on', service.location), ('Working directory', service.working_directory),
                 ('Selected remote tools', ', '.join(service.tools))))
         sections.append(CommandSection('tool-services', 'Tool services', tuple(rows)))
-    panel = CommandPanel("Lab · Active session", tuple(sections), "Next-session settings: /config")
-    text = [panel.title, ""]
-    for section in panel.sections:
-        text.append(section.title)
-        text.extend(f"  {label}: {value}" for label, value in section.rows)
-        text.append("")
-    text.append(panel.footer)
-    return CommandResult(text="\n".join(text) + "\n", panel=panel)
+    return tuple(sections)
+
+
+def _context(command: InteractiveCommand, context: CommandContext) -> CommandResult:
+    if command.arguments:
+        return CommandResult(text="usage: /context\n")
+    status = context.status
+    value, source, estimated = None, 'unknown; no matching request measurement', False
+    if status.estimated_input_tokens is not None and status.estimate_model == status.model:
+        value, source, estimated = status.estimated_input_tokens, 'estimated; last request', True
+    elif status.last_input_tokens is not None and status.receipt_model == status.model:
+        value, source = status.last_input_tokens, 'reported; last request'
+    window = status.context_window if status.context_window and status.context_window > 0 else None
+    reserve = status.output_reserve if status.output_reserve is not None else status.max_output_tokens
+    known = lambda number: 'unknown' if number is None else f'{number:,}'
+    remaining = max(0, window - value - reserve) if window is not None and value is not None and reserve is not None else None
+    sections = (
+        CommandSection('capacity', 'Context window', (
+            ('Model', status.model), ('Input', ('~' if estimated else '') + known(value)),
+            ('Window', known(window)), ('Output reserve', known(reserve)),
+            ('Available after reserve', ('~' if estimated and remaining is not None else '') + known(remaining)),
+            ('Measure', source),
+            ('Input / window', f'{value / window:.1%}' if value is not None and window else 'unknown'),
+            ('Input / input capacity', f'{value / (window - reserve):.1%}'
+                if value is not None and window is not None and reserve is not None and window > reserve else 'unknown'))),
+        CommandSection('session', 'Session', (('Messages', str(status.message_count)),
+            ('Compactions', str(status.compaction_count)), ('State', status.application_state),
+            ('Queue', str(status.pending_count)))),
+        *(section for section in _harness_sections(status) if section.category == 'context'),
+    )
+    footer = 'Last-request snapshot; excludes unsent input. /model switch · /config tune · /new fresh session'
+    panel = CommandPanel('Context', sections, footer, CommandMeter(value, window, reserve, estimated))
+    text = _context_status(status) + '\n'.join(section.title + '\n' + '\n'.join(
+        f'  {label}: {value}' for label, value in section.rows) for section in sections) + '\n' + footer + '\n'
+    return CommandResult(text=text, panel=panel)
 
 
 def _category_label(category: str) -> str:
@@ -314,8 +318,17 @@ def _resume_unavailable(
 
 
 def _permissions(command: InteractiveCommand, context: CommandContext) -> CommandResult:
+    if not command.arguments:
+        status = context.status
+        rows = (('Temporary approvals', str(status.permission_grants)),
+                ('Local execution', 'Approved' if status.local_execution_approved else 'Not approved'),
+                ('Configured read roots', ', '.join(status.permission_read_roots) or 'None'),
+                ('Configured write roots', ', '.join(status.permission_write_roots) or 'None'))
+        return CommandResult(text='\n'.join(f'{label}: {value}' for label, value in rows) + '\n',
+            panel=CommandPanel('Permissions', (CommandSection('permissions', 'This runtime', rows),),
+                '/permissions clear revokes temporary approvals'))
     if command.arguments != ('clear',):
-        return CommandResult(text='usage: /permissions clear\n')
+        return CommandResult(text='usage: /permissions [clear]\n')
     clear = getattr(context, 'clear_authorizations', None)
     if clear is None:
         return CommandResult(text='authorization service unavailable\n')
@@ -324,10 +337,10 @@ def _permissions(command: InteractiveCommand, context: CommandContext) -> Comman
 
 _BUILTIN_ENTRIES: tuple[tuple[CommandDescription, CommandHandler | None], ...] = (
     (CommandDescription('help', 'show this help'), None),
-    (CommandDescription('status', 'show model, workspace, session, and context state'), _status),
-    (CommandDescription('lab', 'inspect active context, tools, environment, and capabilities'), _lab),
+    (CommandDescription('status', 'show model, workspace, tools and services', help_group='inspect-knowledge'), _status),
+    (CommandDescription('context', 'inspect recorded context capacity and active pipeline', help_group='session-model'), _context),
     (CommandDescription('trace', 'show the latest N frontend events (default: 12)', '/trace [N]', help_group='diagnostics'), _trace),
-    (CommandDescription('permissions', 'revoke temporary approvals', '/permissions clear'), _permissions),
+    (CommandDescription('permissions', 'inspect or revoke temporary approvals', '/permissions [clear]', help_group='diagnostics'), _permissions),
     (CommandDescription('exit', 'leave the interactive session'), _exit),
     (CommandDescription('config', 'requires a configuration frontend', '/config', False), _configuration_unavailable),
     (CommandDescription('resume', 'requires a session picker', '/resume [PATH]', False), _resume_unavailable),

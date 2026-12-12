@@ -32,7 +32,7 @@ Checks: `tests.providers.test_connections`, `tests.providers.test_subscription_r
 ## Use a workspace secret variable
 
 For a shell-only host, put the subscription key in your private
-`.fruitfly/secrets.env` as `OPENCODE_GO_KEY`. Use the variable name in
+`~/.fruitfly/secrets.env` as `OPENCODE_GO_KEY`. Use the variable name in
 `subscriptions.yaml` wherever the named connection would otherwise reference
 an account:
 

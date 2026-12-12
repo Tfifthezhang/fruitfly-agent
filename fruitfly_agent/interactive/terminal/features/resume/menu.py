@@ -125,7 +125,10 @@ class TerminalResumeFrontend:
             detail += ' · ' + session.path
         if not session.available:
             detail = f"Unavailable: {session.reason} · {session.path}"
-        return MenuRow(label, detail)
+        age = max(0, time.time() - session.modified_at)
+        relative = (f'{int(age // 60)}m ago' if age < 3600 else f'{int(age // 3600)}h ago' if age < 86400
+                    else f'{int(age // 86400)}d ago' if age < 604800 else f'{timestamp:%Y-%m-%d}')
+        return MenuRow(label, detail, value=relative, state='' if session.available else 'unavailable')
 
 
 __all__ = ["TerminalResumeFrontend"]

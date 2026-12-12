@@ -12,10 +12,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import asdict, replace
 import json
-from typing import TYPE_CHECKING, Any, AsyncIterator, NotRequired, TypedDict, cast
-
-if TYPE_CHECKING:
-    from anthropic.types import MessageParam, ToolParam
+from typing import Any, AsyncIterator
 
 from fruitfly_agent.core.data_model import (
     AssistantMessage,
@@ -59,13 +56,6 @@ _STOP_REASON_MAP = {
     "refusal": "stop",
 }
 
-
-class _MessageRequest(TypedDict):
-    model: str
-    system: str
-    messages: list[MessageParam]
-    max_tokens: int
-    tools: NotRequired[list[ToolParam]]
 
 def classify_error(exc: Exception, *, status_code: int | None = None) -> TaggedError:
     """Classify a provider failure. Overflow is NEVER retried — it goes to the ladder."""
@@ -190,7 +180,6 @@ class AnthropicProvider(MediaInput):
         request: dict[str, Any] = {
             "model": view.model or self.model,
             "system": view.system_prompt,
-            # The codec owns serialization; this cast describes its SDK wire shape.
             "messages": prefix,
             "max_tokens": min(self.max_tokens, view.max_tokens) if view.max_tokens > 0 else self.max_tokens,
             **self.request_options,
@@ -199,7 +188,7 @@ class AnthropicProvider(MediaInput):
         if budget is not None and (type(budget) is not int or not 0 < budget < request['max_tokens']):
             raise FatalError('thinking.budget_tokens must fit inside the request output allowance')
         if tools:
-            request["tools"] = cast("list[ToolParam]", tools)
+            request["tools"] = tools
 
         manager = self._client.messages.stream(**request)
         entered = False

@@ -9,7 +9,7 @@ import textwrap
 from fruitfly_agent.interactive.terminal.io.input import LineEditor
 
 from fruitfly_agent.interactive.terminal.io.controls import cancellable_form
-from .forms import FormIO, CANCELLED, select_field
+from .forms import FormIO, CANCELLED, select_field, step_progress
 from fruitfly_agent.interactive.terminal.io.secret import read_secret
 from fruitfly_agent.interactive.contracts.model_setup import ModelSetupOption, ModelSetupService
 from fruitfly_agent.interactive.contracts.configuration import ConfigurationActionResult
@@ -224,7 +224,7 @@ def _capabilities(form, service_label, fields, step, total):
     while True:
         rows = tuple(MenuRow(field.label, help=MenuHelp(field.label, field.description + (" · required" if len(field.choices) == 1 else "")),
                              marker="✓" if values[field.name] else " ") for field in fields)
-        form.renderer.render(title=f"Add model · Step {step} of {total} · capabilities",
+        form.renderer.render(title=f"Add model · {step_progress(step, total)} · capabilities",
             subtitle=f"Service: {service_label}\nChecked = true; unchecked = false. Choose capabilities your service supports.",
             rows=rows + (MenuRow("Continue", help=MenuHelp("Continue", "Keep these capabilities")),), selected=selected, notice=notice, help_panel=True,
             instructions=("↑↓ move · Space / Enter toggle · Continue to confirm · Esc / q cancel"
@@ -251,7 +251,7 @@ def _capabilities(form, service_label, fields, step, total):
 def _render_field(form, service_label, step, total, label, description, default_hint,
                   *, title="Add model", context="Service"):
     form.renderer.render(
-        title=f"{title} · Step {step} of {total}",
+        title=f"{title} · {step_progress(step, total)}",
         subtitle=f"{context}: {service_label}\n\n{label}\n{description}"
                  + (f"\n{default_hint}" if default_hint else ""),
         rows=(), selected=0,

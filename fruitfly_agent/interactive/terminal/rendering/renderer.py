@@ -6,6 +6,7 @@ import asyncio
 import sys
 import time
 from .formatting import format_tokens, format_duration
+from fruitfly_agent.interactive.terminal.io.theme import input_styles, detect_theme
 from collections.abc import Callable
 from typing import TextIO
 
@@ -34,7 +35,6 @@ from fruitfly_agent.interactive.terminal.rendering.markdown import MarkdownStrea
 from fruitfly_agent.interactive.terminal.io.text import (
     safe_terminal_text,
     colors_enabled,
-    input_styles,
     supports_ansi,
     content_columns,
     truncate_cells,
@@ -44,13 +44,13 @@ from fruitfly_agent.interactive.terminal.rendering.tools import summarize_argume
 from fruitfly_agent.interactive.terminal.rendering.panels import render_command_panel
 
 
-_BLUE = "\033[34m"
-_CYAN = "\033[36m"
-_DIM = "\033[2m"
-_GREEN_BOLD = "\033[1;32m"
-_MAGENTA = "\033[35m"
-_RED = "\033[31m"
-_YELLOW = "\033[33m"
+_BLUE = 'brand_alt'
+_CYAN = 'info'
+_DIM = 'muted'
+_GREEN_BOLD = 'success'
+_MAGENTA = 'brand_alt'
+_RED = 'error'
+_YELLOW = 'warning'
 _TOOL_UPDATE_CHARS = 800
 _ACTIVITY_INTERVAL_SECONDS = 0.12
 _SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
@@ -94,16 +94,20 @@ class TerminalRenderer:
     def __init__(
         self, output: TextIO | None = None, *,
         tool_output_limit: int | None = _TOOL_UPDATE_CHARS,
+        inline_authorization: bool = False,
     ) -> None:
         self._tool_output_limit = tool_output_limit
         self.output = output or sys.stdout
+        self._inline_authorization = inline_authorization
+        self.theme = detect_theme(self.output)
         self._line_open = False
+        self._answer_elapsed: float | None = None
         self._terminal_ui = supports_ansi(self.output)
         self._color = colors_enabled(self.output)
         self._markdown = (
             MarkdownStreamPresenter(
                 columns=content_columns(self.output),
-                color=self._color,
+                color=self._color, theme=self.theme,
             )
             if self._terminal_ui
             else None
@@ -138,7 +142,7 @@ class TerminalRenderer:
         self.finish_line()
         if self._formatted is not None:
             self._formatted('', lambda source, columns: render_welcome(
-                status, columns=columns, terminal_ui=True, color=self._color,
+                status, columns=columns, terminal_ui=True, color=self._color, theme=self.theme,
             ), complete=True)
             return
         self.output.write(
@@ -146,7 +150,7 @@ class TerminalRenderer:
                 status,
                 columns=content_columns(self.output),
                 terminal_ui=self._terminal_ui,
-                color=self._color,
+                color=self._color, theme=self.theme,
             )
         )
         self.output.flush()
@@ -162,11 +166,11 @@ class TerminalRenderer:
             if self._formatted is not None:
                 self.finish_line()
                 self._formatted('', lambda source, columns: render_command_panel(
-                    result.panel, columns=columns, color=self._color,
+                    result.panel, columns=columns, color=self._color, theme=self.theme,
                 ), complete=True)
                 return
             self.write_system(render_command_panel(
-                result.panel, columns=content_columns(self.output), color=self._color,
+                result.panel, columns=content_columns(self.output), color=self._color, theme=self.theme,
             ))
         elif result.text:
             self.write_system(result.text)
@@ -187,7 +191,7 @@ class TerminalRenderer:
             else:
                 self.output.write(render_history_message(
                     message, columns=content_columns(self.output),
-                    terminal_ui=self._terminal_ui, color=self._color,
+                    terminal_ui=self._terminal_ui, color=self._color, theme=self.theme,
                 ))
             self.output.flush()
             await asyncio.sleep(0)
@@ -218,6 +222,8 @@ class TerminalRenderer:
 
     async def render(self, event: InteractiveEvent) -> None:
         if isinstance(event, AuthorizationRequested):
+            if self._inline_authorization:
+                return
             self.write_system("\nPermission required: " + safe_terminal_text(event.tool_name) + " / " + event.operation + "\n")
             for target in event.targets:
                 self.write_system("target: " + safe_terminal_text(target) + "\n")
@@ -228,10 +234,13 @@ class TerminalRenderer:
                 self.write_system("1. Allow once (Enter)\n2. " + safe_terminal_text(event.session_label) + "\n3. Deny (Esc)\n")
             return
         if isinstance(event, AuthorizationResolved):
-            self.write_system("permission: " + event.choice + "\n")
+            labels = {'once': '✓ Allowed once', 'session': '✓ Allowed for session', 'deny': '✗ Denied'}
+            self.write_system(self.theme.paint(labels.get(event.choice, 'Permission: ' + event.choice),
+                'error' if event.choice == 'deny' else 'success') + '\n')
             return
         if isinstance(event, RunStarted):
             self._flush_markdown()
+            self._answer_elapsed = None
             self._tool_update_chars = 0
             self._tool_update_truncated = False
             self._set_activity("Preparing")
@@ -242,7 +251,8 @@ class TerminalRenderer:
         if isinstance(event, AssistantMessageStarted):
             self._flush_markdown()
             self._newline()
-            if event.elapsed_seconds is not None:
+            self._answer_elapsed = event.elapsed_seconds
+            if event.elapsed_seconds is not None and not self._terminal_ui:
                 self._write(f'[elapsed {format_duration(event.elapsed_seconds)}]\n', _DIM)
             return
         if isinstance(event, AssistantThinkingDelta):
@@ -317,6 +327,10 @@ class TerminalRenderer:
             if event.presentation and event.presentation.get('target'):
                 args = truncate_cells(safe_terminal_text(event.presentation['target']), 240)
             description = _tool_description(event.description, event.tool_name, content_columns(self.output))
+            if self._terminal_ui:
+                self._write(f'◐ {description}', 'info')
+                self._write(f'  {args}\n', 'muted')
+                return
             self._write(
                 f"◐ {description}\n",
                 _category_color(event.category),
@@ -362,6 +376,16 @@ class TerminalRenderer:
                 marker, status, color = '◐', 'Running', _category_color(event.category)
             description = _tool_description(event.description, event.tool_name,
                 content_columns(self.output) - len(status) - len(suffix) - 3)
+            if self._terminal_ui:
+                self._write(f'{marker} {description} · {status}{suffix}', color)
+                elapsed = ' · ' + format_duration(event.elapsed_seconds) if event.elapsed_seconds is not None else ''
+                if event.status == 'succeeded' or execution_state == 'running':
+                    self._write(f'  {preview}{elapsed}\n', 'muted')
+                else:
+                    self._write(elapsed + '\n', 'muted')
+                    if preview:
+                        self._write('  │ ' + preview + '\n', color)
+                return
             self._write(
                 f"{marker} {description} · {status}{suffix}\n", color,
             )
@@ -446,14 +470,12 @@ class TerminalRenderer:
 
     def _format_answer(self, source: str, columns: int) -> str:
         return self._assistant_prefix() + '\n' + TerminalMarkdownRenderer(
-            columns=columns, color=self._color,
+            columns=columns, color=self._color, theme=self.theme,
         ).render(source)
 
     def _assistant_prefix(self) -> str:
-        text = f"{FRUIT_FLY_ICON} "
-        if self._color:
-            return f"{_GREEN_BOLD}{text}\033[0m"
-        return text
+        elapsed = (' · ' + format_duration(self._answer_elapsed)) if self._answer_elapsed is not None else ''
+        return self.theme.paint('✦ FruitFly', 'brand', bold=True) + self.theme.paint(elapsed, 'muted') + '\n'
 
     def _newline(self) -> None:
         if self._line_open:
@@ -463,7 +485,7 @@ class TerminalRenderer:
 
     def _write(self, text: str, color: str = "") -> None:
         if self._color and color:
-            self.output.write(f"{color}{text}\033[0m")
+            self.output.write(self.theme.paint(text, color))
         else:
             self.output.write(text)
         self.output.flush()

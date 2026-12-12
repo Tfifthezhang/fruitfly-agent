@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
 import unicodedata
 from typing import TextIO
+
+SGR = re.compile(r'\x1b\[[0-9;:]*m')
+
+
+def strip_sgr(text: str) -> str:
+    return SGR.sub('', text)
 
 
 def is_tty(stream: TextIO) -> bool:
@@ -23,25 +30,6 @@ def colors_enabled(stream: TextIO) -> bool:
     return supports_ansi(stream) and "NO_COLOR" not in os.environ
 
 
-def input_styles(stream: TextIO) -> tuple[str, str]:
-    """Return a neutral input surface, retaining the terminal foreground."""
-    if not colors_enabled(stream):
-        return "", ""
-    # COLORFGBG is a palette hint, not an exact background measurement.
-    # Use the last field: some terminals include an intermediate default field.
-    background = os.environ.get("COLORFGBG", "").split(";")[-1]
-    light = background in {"7", "15"}
-    term = os.environ.get("TERM", "").lower()
-    if os.environ.get("COLORTERM", "").lower() in {"truecolor", "24bit"}:
-        gray = 242 if light else 48
-        fill = f"\x1b[48;2;{gray};{gray};{gray};39m"
-    elif "256color" in term:
-        fill = f"\x1b[48;5;{255 if light else 236};39m"
-    else:
-        fill = f"\x1b[{47 if light else 100};39m"
-    return fill, "\x1b[1m"
-
-
 def terminal_columns(stream: TextIO, *, fallback: int = 80) -> int:
     try:
         columns = os.get_terminal_size(stream.fileno()).columns
@@ -52,8 +40,10 @@ def terminal_columns(stream: TextIO, *, fallback: int = 80) -> int:
 
 def cell_width(text: str) -> int:
     """Approximate terminal cells using only Unicode standard-library data."""
+    if text.isascii() and text.isprintable():
+        return len(text)
     width = 0
-    for char in text:
+    for char in strip_sgr(text):
         if char in {"\u200d", "\ufe0e", "\ufe0f"}:
             continue
         if unicodedata.combining(char) or unicodedata.category(char).startswith("C"):
@@ -79,13 +69,14 @@ def truncate_cells(text: str, limit: int, *, ellipsis: str = "…") -> str:
     budget = limit - ellipsis_width
     result: list[str] = []
     used = 0
-    for char in text:
+    for match in re.finditer(r'\x1b\[[0-9;:]*m|[^\x1b]', text):
+        char = match.group()
         char_width = cell_width(char)
         if used + char_width > budget:
             break
         result.append(char)
         used += char_width
-    return "".join(result).rstrip() + ellipsis
+    return "".join(result).rstrip() + ellipsis + ('\x1b[0m' if SGR.search(text) else '')
 
 
 def pad_cells(text: str, width: int) -> str:
@@ -115,11 +106,11 @@ def wrap_cells(text: str, width: int) -> list[str]:
 
 __all__ = [
     "safe_terminal_text",
+    "strip_sgr",
     "cell_width",
     "content_columns",
     "colors_enabled",
     "is_tty",
-    "input_styles",
     "pad_cells",
     "supports_ansi",
     "terminal_columns",

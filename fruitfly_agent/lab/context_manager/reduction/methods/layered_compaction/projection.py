@@ -1,5 +1,4 @@
 """Pure projection transforms. Original messages and tool effects stay intact."""
-from copy import deepcopy
 from dataclasses import replace
 from fruitfly_agent.core.data_model import AssistantMessage, ToolResultMessage, UserMessage, TextBlock, ImageBlock
 from ....resources import public_message
@@ -28,7 +27,7 @@ def references(items, prefix):
 
 
 def shrink_results(messages, items, prefix, config, *, force=False):
-    result = deepcopy(tuple(messages))
+    result = tuple(messages)
     complete = groups(result)
     protected = {call.id for group in complete[-config.keep_recent_groups:] for message in group
                  if isinstance(message, AssistantMessage) for call in message.tool_calls}
@@ -76,11 +75,11 @@ def anchors(items, tail):
         key = digest(message.to_dict())
         if key not in present:
             present.add(key)
-            result.append(deepcopy(message))
+            result.append(message)
     return tuple(result)
 
 
-def summary_material(earlier, items, prefix, estimate, build, limit):
+def summary_material(earlier, items, prefix, meter, build, limit):
     refs = references(items, prefix)
     tool_refs = {item.message.tool_call_id: prefix + 'messages/' + item.id for item in items
                  if isinstance(item.message, ToolResultMessage)}
@@ -92,10 +91,14 @@ def summary_material(earlier, items, prefix, estimate, build, limit):
         entries.append(public_message(message))
         kind = 'preview' if isinstance(message, ToolResultMessage) and '[Archived tool result;' in message.text else 'supplied'
         representations.append({'reference': reference or prefix + 'index', 'kind': kind})
+    # The template inserts material exactly once. Round only the entire prompt.
+    weights = [meter.text_units(text) for text in entries]
+    total = meter.text_units(build('')) + sum(weights) + max(0, len(entries) - 1) * 2
     for index in sorted(range(len(entries)), key=lambda i: len(entries[i]), reverse=True):
-        if estimate(build('\n\n'.join(entries))) <= limit:
+        if meter.tokens_from_units(total) <= limit:
             break
         entries[index] = '[Archived source: ' + representations[index]['reference'] + ']'
+        total += meter.text_units(entries[index]) - weights[index]
         representations[index]['kind'] = 'reference'
     material = '\n\n'.join(entries)
-    return material, representations, estimate(build(material)) <= limit
+    return material, representations, meter.text_tokens(build(material)) <= limit

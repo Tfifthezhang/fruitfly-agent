@@ -1,6 +1,6 @@
-"""Register the streamlined 4-method group composition policy."""
+"""Register the feedback group composition policy."""
 from fruitfly_agent.lab.catalog.configuration import ConfigurationSurface
-from fruitfly_agent.runtime_spec.documents import mapping, parameter_default
+from fruitfly_agent.runtime_spec.documents import mapping, package_document
 
 from .improvement import GroupingTarget, MAX_BATCH_SIZE
 from .methods.fixed.algorithm import select as fixed
@@ -11,7 +11,6 @@ _FIXED_RESOURCE = (__package__ + '.methods.fixed', 'defaults.yaml')
 METHODS = {'fixed': fixed, 'random': random}
 TEXT_METHODS = frozenset({'text'})
 RESEARCH_METHODS = frozenset({'causal_contrastive', 'coding_causal_contrastive'})
-PARTITION_METHODS = RESEARCH_METHODS
 CONTRASTIVE_KEYS = (
     'sizing_mode', 'failures_per_group', 'max_failures', 'max_anchors',
     'min_marginal_gain', 'allow_anchor_reuse', 'similarity_weight', 'anchor_weight',
@@ -24,7 +23,11 @@ def normalize(parameters):
     supplied = mapping(parameters.get('settings', {}), (*keys, *CONTRASTIVE_KEYS,
                        'near_miss_threshold', 'profile_mode', 'profile_max_requests', 'profile_max_characters'),
                        'grouping settings')
-    method = supplied.get('method', parameter_default(*_RESOURCE, 'settings.method'))
+    method = supplied.get('method')
+    defaults = None
+    if 'method' not in supplied:
+        defaults = package_document(*_RESOURCE)[0]['parameters']
+        method = defaults['settings']['method']
     if not isinstance(method, str) or method not in {*METHODS, *TEXT_METHODS, *RESEARCH_METHODS}:
         raise ValueError('unknown improvement grouping method')
     if method in RESEARCH_METHODS:
@@ -33,17 +36,15 @@ def normalize(parameters):
         if method == 'coding_causal_contrastive' and 'near_miss_threshold' in supplied:
             raise ValueError('coding_causal_contrastive does not accept near_miss_threshold')
         resource = (__package__ + f'.methods.{method}', 'defaults.yaml')
-        settings = {
-            'method': method,
-            'seed': supplied.get('seed', parameter_default(*resource, 'settings.seed')),
-        }
+        defaults = defaults or package_document(*resource)[0]['parameters']
+        fields: tuple[str, ...] = ('method', 'seed', *CONTRASTIVE_KEYS, 'profile_mode',
+                  'profile_max_requests', 'profile_max_characters')
+        if method == 'causal_contrastive':
+            fields += ('near_miss_threshold',)
+        settings = {key: supplied[key] if key in supplied else defaults['settings'][key]
+                    for key in fields}
         if type(settings['seed']) is not int:
             raise ValueError('grouping requires an integer seed')
-        extra_keys: tuple[str, ...] = (*CONTRASTIVE_KEYS, 'profile_mode', 'profile_max_requests', 'profile_max_characters')
-        if method == 'causal_contrastive':
-            extra_keys = (*extra_keys, 'near_miss_threshold')
-        for key in extra_keys:
-            settings[key] = supplied.get(key, parameter_default(*resource, 'settings.' + key))
         if settings['sizing_mode'] not in {'fixed', 'adaptive'}:
             raise ValueError('sizing_mode must be fixed or adaptive')
         if type(settings['failures_per_group']) is not int or not 2 <= settings['failures_per_group'] <= 6:
@@ -69,7 +70,7 @@ def normalize(parameters):
             if type(settings[key]) is not int or not 1 <= settings[key] <= 1_000_000:
                 raise ValueError('invalid bounded profiling setting: ' + key)
         instructions = mapping(parameters.get('instructions', {}), {'profile'}, 'grouping instructions')
-        prompt = instructions.get('profile', parameter_default(*resource, 'instructions.profile'))
+        prompt = instructions.get('profile', defaults['instructions']['profile'])
         if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 16000:
             raise ValueError('grouping profile instruction must be bounded nonempty text')
         return {'settings': settings, 'instructions': {'profile': prompt}}
@@ -78,7 +79,7 @@ def normalize(parameters):
         raise ValueError('profiling/stage settings require a contrastive grouping method')
     if parameters.get('instructions'):
         raise ValueError('profile instructions require a contrastive grouping method')
-    settings = {key: supplied.get(key, parameter_default(*_FIXED_RESOURCE, 'settings.' + key)) for key in keys}
+    settings = {**package_document(*_FIXED_RESOURCE)[0]['parameters']['settings'], **supplied}
     settings['method'] = method
     size, seed = settings['batch_size'], settings['seed']
     if type(size) is not int or not 1 <= size <= MAX_BATCH_SIZE or type(seed) is not int:

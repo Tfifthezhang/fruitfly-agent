@@ -14,6 +14,35 @@ from tests.support.terminal import ScriptedLines, TtyStringIO
 
 
 class MenuInputTest(unittest.TestCase):
+    def test_responsive_details_are_pageable_complete_and_keep_focus_on_resize(self):
+        from fruitfly_agent.interactive.terminal.io.text import cell_width, strip_sgr
+        rows = tuple(MenuRow(f'Choice {i}', section='Options', help=MenuHelp(f'Choice {i}',
+            '\n'.join(f'Explanation paragraph {number}.' for number in range(30)), status='Ready',
+            facts=(('Limit', '42'),), note='Final detail remains accessible.')) for i in range(20))
+        with patch.dict(os.environ, {'TERM': 'xterm-256color', 'NO_COLOR': '1'}, clear=True):
+            output = TtyStringIO()
+            renderer = TerminalMenuRenderer(output)
+            for columns, height in ((100, 24), (100, 12), (60, 24), (38, 18), (24, 10), (160, 24)):
+                with self.subTest(columns=columns, height=height), patch('os.get_terminal_size',
+                        return_value=os.terminal_size((columns, height))):
+                    frames = []
+                    for page in range(80):
+                        offset = len(output.getvalue())
+                        renderer.render(title='Choices', subtitle='Browse', rows=rows, selected=15,
+                            help_panel=True, breadcrumb=('Settings', 'Choices'), status_badge='Unsaved draft')
+                        frame = strip_sgr(re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output.getvalue()[offset:]))
+                        frames.append(frame)
+                        self.assertIn('❯ Choice 15', frame)
+                        self.assertLessEqual(len(frame.splitlines()), height)
+                        self.assertTrue(all(cell_width(line) < columns for line in frame.splitlines()))
+                        self.assertNotIn('\x1b[2J', output.getvalue()[offset:])
+                        if renderer.detail_page == renderer.detail_pages - 1:
+                            break
+                        renderer.scroll_details(MenuEvent(MenuAction.PAGE_DOWN))
+                    self.assertIn('Final detail remains', ''.join(frames))
+                    self.assertIn('Limit: 42', ''.join(frames))
+                    renderer.detail_page = 0
+
     def test_help_follows_focus_and_reserves_a_stable_footer_on_empty_rows(self):
         with patch.dict(os.environ, {'TERM': 'xterm-256color', 'NO_COLOR': '1'}, clear=True), patch(
                 'os.get_terminal_size', return_value=os.terminal_size((60, 24))):
@@ -33,7 +62,7 @@ class MenuInputTest(unittest.TestCase):
             self.assertNotIn('First explanation.', frames[1])
             self.assertIn('● First', frames[1])  # Browsing does not change selection.
             self.assertEqual([len(f.splitlines()) for f in frames], [24, 24, 24])
-            self.assertEqual(len({next(i for i, line in enumerate(f.splitlines()) if line.startswith('─'))
+            self.assertEqual(len({next(i for i, line in enumerate(f.splitlines()) if line.startswith('│ ' + '─'))
                                   for f in frames}), 1)
 
     def test_help_is_opt_in_and_numbered_fallback_keeps_complete_explanations(self):
@@ -66,15 +95,15 @@ class MenuInputTest(unittest.TestCase):
                     offset = len(output.getvalue())
                     renderer.begin_input('Field 25\nCurrent: 2\nType: integer\nRange: 1–20')
                     frame = output.getvalue()[offset:]
-                    plain = re.sub(r'\x1b\[[0-9;]*[mHJK]', '', frame)
+                    plain = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', frame)
                     self.assertIn('❯ Field 25', plain)
-                    self.assertIn('Field 25', plain.split('─' * (columns - 1))[1])
+                    self.assertIn('Field 25', plain.split('─' * (columns - 5 if columns >= 55 else columns - 1))[1])
                     self.assertLessEqual(len(plain.splitlines()), height)
                     self.assertTrue(all(cell_width(line) <= columns - 1 for line in plain.splitlines()))
                     if no_color:
                         self.assertNotRegex(frame, r'\x1b\[[0-9;]*m')
                     else:
-                        self.assertIn('\x1b[2m', frame)
+                        self.assertIn('\x1b[38;5;245m', frame)
 
     def test_labels_stand_out_from_descriptions_references_and_navigation(self):
         with patch.dict(os.environ, {'TERM': 'xterm-256color'}, clear=True):
@@ -84,10 +113,10 @@ class MenuInputTest(unittest.TestCase):
                     references=(('Guide', 'README.md'),))),
                 selected=0, instructions='Esc back')
         text = output.getvalue()
-        self.assertIn('\x1b[1m    Algorithm\x1b[0m', text)
+        self.assertIn('\x1b[1;39m    Algorithm\x1b[0m', text)
         for value in ('Page explanation', '       Algorithm explanation',
                       '       Guide: README.md', 'Esc back'):
-            self.assertIn(f'\x1b[2m{value}\x1b[0m', text)
+            self.assertIn(f'\x1b[38;5;245m{value}\x1b[0m', text)
 
     def test_expanded_references_page_within_a_small_terminal(self):
         with patch.dict(os.environ, {'TERM': 'xterm-256color', 'NO_COLOR': '1'}, clear=True), patch(
@@ -121,7 +150,7 @@ class MenuInputTest(unittest.TestCase):
                 renderer.render(title='Algorithms', subtitle='', selected=0, rows=(
                     MenuRow('Memory', 'Learn from verified practice.', marker='●', depth=1,
                         references=(('Implementation',path),)), MenuRow('Back')))
-                plain = re.sub(r'\x1b\[[0-9;]*[mHJK]', '', output.getvalue())
+                plain = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output.getvalue())
                 self.assertIn(path, ''.join(plain.split()))
                 self.assertIn('❯   ● Memory', plain)
                 self.assertNotIn('…', plain.split('  Back')[0])
@@ -149,9 +178,9 @@ class MenuInputTest(unittest.TestCase):
                     if no_color:
                         self.assertNotRegex(text, r'\x1b\[[0-9;]*m')
                     else:
-                        self.assertIn('\x1b[32m[✓]', text)
-                        self.assertIn('\x1b[1;36m', text)
-                        self.assertIn('\x1b[33m · Modified', text)
+                        self.assertIn('\x1b[38;5;' + ('29' if background == '0;15' else '78') + 'm[✓]', text)
+                        self.assertIn('\x1b[1;38;5;' + ('130' if background == '0;15' else '179') + 'm', text)
+                        self.assertIn('\x1b[38;5;' + ('136' if background == '0;15' else '179') + 'm · Modified', text)
 
     def test_small_terminal_keeps_focused_row_and_section_visible_during_inline_input(self):
         output = TtyStringIO()

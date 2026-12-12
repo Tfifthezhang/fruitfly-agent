@@ -2,6 +2,8 @@
 
 [Up: Runtime Architecture](../README.md)
 
+[Start](#start-from-the-cli) · [Configure](#configure-models-interactively) · [Recover](#recovery) · [Permissions](#bind-host-permission-policy) · [Candidates](#candidate-jobs) · [Modules](#modules-and-ownership)
+
 Assemble the default runtime from configuration, Providers, Lab, and Interactive. Run is the composition root; other runtime layers do not depend on it.
 
 ## Start from the CLI
@@ -16,14 +18,18 @@ Assemble the default runtime from configuration, Providers, Lab, and Interactive
 
 Real tasks call the configured model service and may incur charges. See [Getting started](../../GETTING_STARTED.md) for installation and [Terminal](../interactive/terminal/README.md) for interaction.
 
-Interactive launches open an [offline startup panel](../interactive/terminal/features/startup/README.md)
-with Start session, Configure and Exit. The panel describes selected configuration,
-not connection health. It constructs no Providers, starts no external tool services
-and makes no SSH requests. Incomplete configuration focuses Configure. The shared
-`/config` editor offers **Save and return**, Continue or Discard before startup;
-saving does not start resources. Browsing or exiting the panel creates no Session
-and does not save synthesized defaults. Explicit Start saves a complete synthesized
-baseline when needed, then asks Application to prepare, start and activate resources.
+Interactive launches with complete configuration start one connection attempt
+when both stdin and stdout are terminals, unless `--configure` is supplied.
+Startup may connect SSH and request external-service startup approval, but sends
+no inference request. Failure or cancellation disables automatic startup for
+that invocation. Incomplete configuration and redirected streams open the
+[offline startup panel](../interactive/terminal/features/startup/README.md).
+The panel describes selected configuration, not connection health. Browsing it
+constructs no Providers, starts no external services, makes no SSH requests and
+creates no Session. The shared `/config` editor offers **Save and return**,
+Continue or Discard; saving does not start resources. An automatic or explicit
+start saves a complete synthesized baseline when needed, then asks Application
+to prepare, start and activate resources.
 
 Startup failures and Ctrl+C cancellation return to the panel after cleanup;
 cleanup failure exits with an error. Each retry creates a fresh Application.
@@ -155,8 +161,8 @@ Assembly occurs at `RunApplicationFactory.open()` or `Application.start()`. See 
 
 | Concern | Rule |
 |---|---|
-| RuntimeManifest | Schema 6 records assembled model/transport, mechanisms, prompt, artifacts, execution limits and current permissions. |
-| History validation | Validate each saved manifest against its own digest and validate messages/projections. Known schema 3/4/5/6 contents remain readable; missing newer fields are not fabricated. |
+| RuntimeManifest | Check the [recorded schema and service declarations](runtime/README.md#validate-a-runtime-manifest). |
+| History validation | Check every manifest digest, canonical message and committed projection. |
 | Configuration changes | Model/profile names, transport, prompts, permissions, and mechanism changes do not by themselves block continuation. Use the selected current configuration. |
 | Environment recording | Append a complete snapshot after startup succeeds when the environment changes. Runs belong to the most recent preceding snapshot; original records remain intact. |
 | Context changes | Rebuild the projection from canonical messages when mechanisms change; record it atomically with the environment snapshot. This does not count as a compaction. |
@@ -170,28 +176,22 @@ Canonical data and record semantics belong to [Session](../core/session/README.m
 
 ## Candidate jobs
 
-[improvement/execution_host.py](improvement/execution_host.py) owns preview receipts and uses public stage factories, components, task, storage and active-version queries. The Factory retains active bindings and exposes the public host methods.
+The [execution host](improvement/execution_host.py) prepares material for one
+registered backend. The [research service](improvement/service.py) dispatches
+each selected stage through the public controller.
 
-| Step | Run's responsibility |
+| Task | What Run checks |
 |---|---|
-| Preview | Bind one-use token to target, direction, task material, and parent manifest. |
-| Start | Recheck source identity before model work, then freeze the job. |
-| Execute | Run the injected `WorkflowController` through public stage contracts. |
-| Save | Persist the preferred complete proposal, artifacts, task identity, and evidence. |
-| Review | Map results to Interactive sections without parsing strategy-specific logs. |
-| Activate | Prepare a separate handle; commit host references only after successful startup. |
-| Retain | Protect configuration, Session, candidate-parent, and RSI references. |
+| Prepare execution | Resolve the component grant, material, implementation and parent identity. Consume the preview once. |
+| Execute a batch | Check source identity and candidate scope before calling the registered backend. |
+| Inspect results | Read the scoped history, stored evidence and [research reports](improvement/README.md). |
+| Publish a candidate | Require independent verification before creating a persistent record. |
+| Activate | Recheck the version and resources. Commit references only after successful startup. |
 
-The terminal retains a small explicit-material entry and scoped run history.
-The independent [experiment CLI](../experiments/README.md) owns file-based experiment
-assembly. Submitted jobs receive summaries even when cancelled before execution
-or completed without a candidate; reports retain usage, stopping reasons and
-verified journal references. History protects referenced candidates without
-relaxing activation checks.
-
-Component and generator views declare capability availability. Typed workflow requests select materials, component scope, generator and independent phase times. Adding an implementation does not add algorithm branches to Run or the terminal.
-
-Task selection does not change runtime configuration. Lab owns pack parsing and training edits. Readable `latest.txt` exports are not runtime inputs. Failed replacement retains the active runtime; external writes and effects do not automatically roll back. See [Improvement results](../lab/improvement/README.md#select-editable-surfaces).
+Use the [experiment CLI](../experiments/README.md) for file-based studies.
+Selecting an exported proposal for another trial leaves the active runtime
+unchanged. A failed replacement retains the active runtime. External effects can
+survive a failed attempt. See [Improvement grants](../lab/improvement/README.md#select-editable-surfaces).
 
 ## Explicit text evolution
 
@@ -203,47 +203,37 @@ do not authorize adoption. See [RSI](../rsi/README.md) for its generic contracts
 
 ## Bind host permission policy
 
-[runtime/permissions.py](runtime/permissions.py) constructs the standard file policy and minimal process environment. `build_runtime(..., permission_policy=None)` and `RunApplicationFactory(..., permission_policy=None)` accept an optional host-owned `PermissionPolicy`, exported by Lab Catalog. Its workspace must match the runtime workspace. Defaults allow ordinary workspace reads/writes, protect known credentials, and require confirmation for external paths and local execution.
+[Runtime permissions](runtime/permissions.py) bind the host policy to the
+assembled environment. Its workspace must match the runtime. The default
+protects known credentials and the active Session, allows ordinary workspace
+file operations and requests approval for external paths and execution.
 
-After Lab installation, Run applies the policy to the final config and environment. It creates a fresh Interactive authorization service, binds it to Session frontend events, and protects the active Session file from tool writes. The normalized effective policy enters `RuntimeManifest.permissions` as a record of the active environment. Recovery uses current policy even when the historical policy differs or is absent. The current Session path is an additional per-handle protection, not part of reusable policy identity.
+| Mode | Effect |
+|---|---|
+| Default | Bind a fresh authorization service and a minimal process environment. |
+| `--approve-tools` | Answer ordinary confirmations automatically while keeping protected checks. |
+| `--unrestricted` | Preserve the task environment and allow tools without application credential or Session safeguards. Use only in an externally isolated environment. |
 
-The optional [SSH environment](../lab/environment/methods/remote/README.md) supplies remote
-path authorization and records `ssh-permissions-v1` instead of local file roots.
-Remote execution prompts identify the server and port. Local extra roots and
-Session protections do not become remote path rules; SSH account/password values
-use the same host secret resolver as API keys and never enter runtime identity.
+The two flags are mutually exclusive and require a fresh headless task.
+The [SSH environment](../lab/environment/methods/remote/README.md) supplies
+remote path rules and names the remote endpoint in prompts. Local extra roots
+and Session protections do not apply to remote paths.
 
-Host constructor parameters select additional roots and protection paths; there
-is no user permission-settings file or menu. Model-edited profiles cannot expand
-scope. The standard strategy supplies a minimal child-process environment.
-
-`PermissionPolicy.unrestricted(workspace)` constructs the alternative strategy.
-Assembly calls `prepare_environment` and `bind` on the injected policy. This
-strategy keeps the backend unwrapped, explicitly allows tool authorization and
-preserves the task environment. It does not apply application credential/Session
-protections or invoke backend permission adapters. Its identity is recorded in
-`RuntimeManifest.permissions`; the ordinary guarded strategy remains the default.
-Selection occurs once at launch, with no benchmark branches in tools or Core.
-See [host execution](../../CONFIGURATION.md#host-execution-policies).
-
-Authorization audit entries contain call/tool identity, operation, outcome, and reason; they omit command/code contents, key values, and approval caches. Host policy must name additional credential files it uses. RuntimeManifest identities describe policy settings, not OS isolation or plugin source verification.
+Embedded hosts pass `permission_policy` to `RunApplicationFactory` or
+`build_runtime`. They must declare additional protected credential files.
+The manifest records the effective policy. Audit entries omit command contents,
+credentials and approval caches. Recovery uses current permissions. See
+[host execution](../../CONFIGURATION.md#host-execution-policies).
 
 ## Start component improvement
 
-Use explicit task materials with an injected backend. Improvement and RSI
-use the independent [experiment CLI](../experiments/README.md), which also composes
-optional [Eval](../../fruitfly_eval/README.md) through public services. Run itself does not
-import Eval. See [Improvement](../lab/improvement/README.md).
-
-`--approve-tools` answers ordinary confirmations for a fresh headless task while
-keeping protected checks. `--unrestricted` selects the unrestricted strategy for
-a fresh headless task in an externally isolated environment. Both reject
-interactive/resumed launches and cannot be combined. Eval uses `--unrestricted`
-inside Harbor containers. Neither flag is an Agent configuration field.
-
-[Extension hosting](extensions/README.md) loads explicit developer sources and prepares idle replacements.
-
-Registered default parameter documents remain in Lab. [Configuration](configuration/README.md) preserves H/S/I references on ordinary saves and freezes complete text/numeric values for trials. Runtime manifests retain stable component-source kinds/content hashes and tool-contract hashes; filesystem origin paths stay in offline inspection so saving and restarting does not change an otherwise identical runtime identity.
+Use [explicit study inputs](../experiments/README.md) with a registered task
+backend. The outer CLI also composes optional [Eval](../../fruitfly_eval/README.md).
+[Extension hosting](extensions/README.md) prepares replacements while idle.
+[Configuration](configuration/README.md) preserves H/S/I references on ordinary
+saves and freezes effective values for trials. Runtime identity includes source
+kinds, content hashes and tool contracts. Local origin paths remain available
+through offline inspection.
 
 ## Host retained state
 
@@ -254,11 +244,11 @@ boundaries when enabled. `/memory run` offers the same owner-validated operation
 below thresholds; `/memory run OPERATION` resumes one authorized batch by identity.
 `/memory retry OPERATION` authorizes and immediately resumes an uncertain batch, with
 model activity delivered through the normal interactive stream. Unresolved batches
-block automatic upkeep. New foreground submissions can run alongside maintenance. Memory
-uses the current workspace root `.fruitfly` by default; `RunApplicationFactory(user_root=...)` injects
-a shared root for multiple workspaces, embedded hosts and tests. All workspaces
-using that root share memory independently of configuration/profile identity. Other retained collections keep
-their owner-declared workspace scope. Validated maintenance publishes content and
+block automatic upkeep. New foreground submissions can run alongside maintenance. The daily CLI
+keeps project memory Markdown under `.fruitfly/memory/` and host state in the
+[project-specific store](storage/README.md). Embedded hosts can supply a shared
+`RunApplicationFactory(user_root=...)` for user-scoped memory. Other retained
+collections follow the scope declared by their owner. Validated maintenance publishes content and
 progress atomically, then sessions refresh before a later task. Human
 batch adoption prepares a new runtime against the same Session and commits only
 on successful activation. Independently verified S candidates use ordinary

@@ -1,11 +1,14 @@
 """No model work or implementation dispatch in retained document commands."""
 from fruitfly_agent.interactive.contracts.commands import CommandResult
-from .views import markdown_memory_result, memory_result, render_state
+from .views import markdown_memory_result, memory_result, skills_result
 
 
 def retained_handler(*, kind, describe, read, review, run=None):
     async def execute(command):
         args = command.arguments
+        if kind == 'skill' and args and args[0] == 'create':
+            raw = (command.raw_arguments or ' '.join(args)).split(maxsplit=1)
+            return await _create_skill(review, raw[1] if len(raw) > 1 else '')
         try:
             state = describe(kind) if kind == 'memory' else None
             if state and state.get('markdown_path'):
@@ -23,7 +26,7 @@ def retained_handler(*, kind, describe, read, review, run=None):
                     state = {**state, 'last_result': selected}
                 return memory_result(state, detailed=bool(args))
             if not args:
-                return CommandResult(text=render_state(describe(kind), kind=kind))
+                return skills_result(describe(kind))
             if kind == 'memory' and len(args) in {1, 2} and args[0] == 'run' and run is not None:
                 status = await run(kind, args[1] if len(args) == 2 else None)
                 if status == 'completed':
@@ -50,21 +53,20 @@ def retained_handler(*, kind, describe, read, review, run=None):
     return execute
 
 
-def skill_creator_handler(review):
-    async def execute(command):
-        instruction = (command.raw_arguments or ' '.join(command.arguments)).strip()
-        if not instruction:
-            return CommandResult(text='usage: /skill-creator <instruction or URL/path>\n')
-        try:
-            procedure = await review('skill-creator', 'invoke-skill')
-        except (ValueError, RuntimeError, StopIteration, OSError) as exc:
-            return CommandResult(text='Skill creator: ' + str(exc) + '\n')
-        prompt = (
-            'Follow the skill-creator procedure below to handle this explicit /skill-creator request.\n\n'
-            '<skill name="skill-creator">\n'
-            f'{procedure}\n'
-            '</skill>\n\n'
-            f'User request:\n{instruction}'
-        )
-        return CommandResult(submit_prompt=prompt)
-    return execute
+async def _create_skill(review, instruction):
+    if not instruction.strip():
+        return CommandResult(text='usage: /skills create <instruction or URL/path>\n')
+    if review is None:
+        return CommandResult(text='Skill creation is unavailable.\n')
+    try:
+        procedure = await review('skill-creator', 'invoke-skill')
+    except (ValueError, RuntimeError, StopIteration, OSError) as exc:
+        return CommandResult(text='Skill creator: ' + str(exc) + '\n')
+    prompt = (
+        'Follow the skill-creator procedure below to handle this explicit /skills create request.\n\n'
+        '<skill name="skill-creator">\n'
+        f'{procedure}\n'
+        '</skill>\n\n'
+        f'User request:\n{instruction}'
+    )
+    return CommandResult(submit_prompt=prompt)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import asdict, replace
 import json
 import re
@@ -68,8 +69,10 @@ class LayeredCompactionReducer:
         triggered = force or before + margin >= capacity * snapshot.context_budget.trigger_ratio
         projected = shrink_results(snapshot.messages, items, self.history.resource_prefix, self.config)
         # A single oversized new result must also be externalized when the request cannot fit.
-        if size(projected) > allowance:
+        projected_size = raw_before * scale if projected == snapshot.messages else size(projected)
+        if projected_size > allowance:
             projected = shrink_results(projected, items, self.history.resource_prefix, self.config, force=True)
+            projected_size = size(projected)
         shortened = sum(before != after for before, after in zip(snapshot.messages, projected))
         actions = [f'Shortened {shortened} tool result(s)'] if shortened else []
         changed = projected != snapshot.messages
@@ -77,7 +80,8 @@ class LayeredCompactionReducer:
         summary_text = ''
         summary_reference = ''
         representations = []
-        if triggered and size(projected) > target:
+        source_digest = None
+        if triggered and projected_size > target:
             earlier, tail = split_history(projected, self.config,
                 lambda message: self.meter.text_tokens(public_message(message)) + 8, target)
             if earlier:
@@ -86,7 +90,7 @@ class LayeredCompactionReducer:
                 if self.config.mode == 'hybrid':
                     build = lambda text: summary_prompt(self.config.summary_instructions, text, self.config.summary_target_tokens)
                     material, representations, fits = summary_material(earlier, items,
-                        self.history.resource_prefix, self.meter.text_tokens, build,
+                        self.history.resource_prefix, self.meter, build,
                         max(0, self.config.summary_input_max_tokens - 64))
                     fingerprint = digest({'policy': self.policy, 'material': material})
                     if fits and may_summarize(previous, self.policy, fingerprint, len(items)):
@@ -101,8 +105,9 @@ class LayeredCompactionReducer:
                     else:
                         await self._report(snapshot, 'summarizing_history', outcome='skipped',
                             reason='retry_suppressed' if fits else 'input_capacity')
+                source_digest = source_hash(items)
                 ledger = self.history.put(json.dumps({'source_ids': [item.id for item in items],
-                    'source_hash': source_hash(items), 'summary_input': representations,
+                    'source_hash': source_digest, 'summary_input': representations,
                     'summary_artifact': summary_reference or None}, ensure_ascii=False, sort_keys=True))
                 note = ('Earlier evidence is archived, not discarded.\n'
                     'Archive manifest: ' + self.history.resource_prefix + 'artifacts/' + ledger[7:]
@@ -112,30 +117,35 @@ class LayeredCompactionReducer:
                     note += '\nSummary of supplied evidence:\n' + summary_text + '\n[Context artifact ' + summary_reference + ']'
                 retained = anchors(items, tail)
                 candidate = (*retained, CustomMessage(CUSTOM_KIND_COMPACTION, note), *tail)
-                if size(candidate) < size(projected):
+                candidate_size = size(candidate)
+                if candidate_size < projected_size:
+                    projected_size = candidate_size
                     projected, changed = tuple(candidate), True
                     actions.append('Archived earlier history')
                     if summary_reference:
                         actions.append('Included a history summary')
         if snapshot.signal is not None and snapshot.signal.is_set():
             raise asyncio.CancelledError
-        if not changed or size(projected) >= before or size(projected) > allowance:
+        if not changed or projected_size >= before or projected_size > allowance:
             if attempt != (previous['attempt'] if previous else None):
-                state = self._state(items, snapshot.messages, attempt)
+                state = self._state(items, snapshot.messages, attempt, source_digest)
                 return ContextDecision(state=state, mechanism_id=self.mechanism_id, base_revision=snapshot.revision)
             return None
         if not valid_tool_links(projected):
             return None
+        # Isolate mutable nested tool inputs only when a projection leaves this reducer.
+        messages = deepcopy(tuple(projected))
+        state = self._state(items, messages, attempt, source_digest)
         await self._report(snapshot, 'reducing_context', outcome='succeeded')
-        return ContextDecision(messages=tuple(projected), state=self._state(items, projected, attempt),
+        return ContextDecision(messages=messages, state=state,
             retry=force, mechanism_id=self.mechanism_id, base_revision=snapshot.revision,
             estimated_tokens_before=before, metadata={'mode': self.config.mode, 'source_count': len(items),
-                'estimated_tokens_after': int(size(projected)), 'actions': actions})
+                'estimated_tokens_after': int(projected_size), 'actions': actions})
 
-    def _state(self, items, messages, attempt):
+    def _state(self, items, messages, attempt, source_digest):
         references = sorted({reference for message in messages if isinstance(message, CustomMessage)
             for reference in re.findall(r'\[Context artifact (sha256:[a-f0-9]{64})\]', message.text)})
-        return {'policy': self.policy, 'source_count': len(items), 'source_hash': source_hash(items),
+        return {'policy': self.policy, 'source_count': len(items), 'source_hash': source_digest or source_hash(items),
             'artifacts': references, 'attempt': attempt}
 
     def execution_artifacts(self):

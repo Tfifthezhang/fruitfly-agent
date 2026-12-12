@@ -93,7 +93,7 @@ directory in the active local or SSH execution environment. Preparation does
 not execute a script or install its dependencies. Use the ordinary execution
 permission flow to run a prepared script. In a daily interactive runtime,
 `skills` also mounts `install_skill` automatically (without a separate `/config`
-mechanism switch) so explicit `/skill-creator <instruction>` runs can ask for
+mechanism switch) so explicit `/skills create <instruction>` runs can ask for
 one-time permission to inspect the selected source and separate permission to
 publish the verified package. Isolated executors never receive this live
 installation capability. The host owns approval and activation; package text

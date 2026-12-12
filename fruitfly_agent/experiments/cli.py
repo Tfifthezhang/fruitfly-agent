@@ -67,7 +67,8 @@ def parser():
                 elif name in {'group', 'organize', 'assess', 'propose', 'execute', 'compare'}:
                     action.add_argument('inputs', nargs='*', help='explicit input artifact IDs or bundle paths')
                 if name == 'group':
-                    action.add_argument('--position', type=int, default=0)
+                    action.add_argument('--position', type=int, default=argparse.SUPPRESS,
+                        help='explicit bundles only. For research documents set stages.group.position')
                 if name == 'compare':
                     action.add_argument('--measured-policy', help='frozen task-attempt manifest JSON for measured comparison')
             elif name in {'report', 'stop', 'resume'}:

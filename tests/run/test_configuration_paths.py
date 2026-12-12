@@ -150,10 +150,10 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0, result)
         rendered = output.getvalue()
         self.assertIn('Working directory set to', rendered)
-        entries = rendered.split('Retained entries\n')
+        entries = rendered.split('Retained entries')
         self.assertEqual(3, len(entries))
-        self.assertTrue(entries[1].lstrip().startswith('second-workspace '))
-        self.assertTrue(entries[2].lstrip().startswith('first-workspace '))
+        self.assertRegex(entries[1], r'(?m)^│ second-workspace +')
+        self.assertRegex(entries[2], r'(?m)^│ first-workspace +')
         self.assertEqual([], provider.calls)
 
     async def test_switching_workspaces_loads_new_guidance_and_keeps_old_session(self):

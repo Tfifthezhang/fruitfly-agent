@@ -4,30 +4,28 @@ from __future__ import annotations
 from dataclasses import asdict, replace
 import json
 from pathlib import Path
-import asyncio
 from fruitfly_agent.improvement.contracts.candidates import CandidateBundle
 from typing import Callable, Any
 from uuid import uuid4
 
 from fruitfly_agent.improvement.contracts.plans import RunPlan
-from fruitfly_agent.lab.catalog import registry_optimization_table, render_optimization_table, select_default_components
-from fruitfly_agent.lab.improvement.api import GeneratorRegistry, AgentGenerator, AgentEditor, AgentSelector, AgentReflector, component_registry, experience_id, SearchActivity, SearchCompletion, model_completion, ExecutionContext, builtin_executions, bundle_target, bundle_text, ReadOnlyInspector, policy_spec, CompletedAssessmentService, extension_spec, evaluator_instructions, organize_evidence
+from fruitfly_agent.lab.catalog import select_default_components
+from fruitfly_agent.lab.improvement.api import (
+    AgentEditor, AgentGenerator, CompletedAssessmentService, ExecutionContext, GeneratorRegistry,
+    SearchActivity, builtin_executions, bundle_target, bundle_text, component_registry,
+    experience_id, extension_spec, organize_evidence,
+)
 from fruitfly_agent.improvement.stages.services import StageServices
-from fruitfly_agent.improvement.evidence.reporting import SearchReport
-from fruitfly_agent.improvement.contracts.editing import EvidenceInspector
 from fruitfly_agent.improvement.contracts.experiments import ExecutionRequest
 from fruitfly_agent.improvement.contracts.components import HarnessSnapshot
-from fruitfly_agent.improvement.contracts.validation import relative_path
 from fruitfly_agent.improvement.contracts.versions import SystemVersion, content_hash, canonical_json
 from fruitfly_agent.rsi.contracts import VerificationEvidence
 from fruitfly_agent.interactive.contracts.improvement import (WorkflowConfiguration,
     WorkflowChoice, WorkflowComponentView, ImprovementParameterView, ImprovementPreview, WorkflowExecutionView)
 from fruitfly_agent.run.storage.verification import VerificationUseStore
 from fruitfly_agent.interactive.contracts.experience import PendingExperienceView
-from .results import material_details, result_view
-
-
 from fruitfly_agent.run.storage.research_bundles import ArtifactPort
+from .results import material_details
 
 
 class RunExecutionHost:
@@ -51,7 +49,7 @@ class RunExecutionHost:
             self.generators.register(AgentGenerator.generator_id, AgentGenerator)
         self.runner_factory = runner
         self.verifier, self.measurements = verifier, measurements
-        
+
         self.editor_factory = editor or AgentEditor
         self.component_factory = components or component_registry
         self.editor_instructions = lambda: None
@@ -190,7 +188,8 @@ class RunExecutionHost:
         token = uuid4().hex
         if len(self.previews) >= 16:
             self.previews.pop(next(iter(self.previews)))
-        self.previews[token] = (plan, prepared, context.components.snapshot(), context.components, experience,
+        baseline = context.components.snapshot()
+        self.previews[token] = (plan, prepared, baseline, context.components, experience,
                                self.manifest()['digest'], definition, execution_request)
         return ImprovementPreview(plan.generator_id, 'Component improvement', definition.notice,
             (*material_details(prepared.task),
@@ -202,7 +201,7 @@ class RunExecutionHost:
              ('Experience snapshot', experience_id(experience)),
              ('Feedback assurance', 'Development signals do not grant independent verification.'),
              *prepared.details), target='component-bundle', preview_token=token,
-             role=context.components.snapshot().component(plan.component_ids[0]).role)
+             role=baseline.component(plan.component_ids[0]).role)
 
     def research_service(self, research_id, request, *, artifacts=None):
         """Compose independent research stages from a registered execution definition."""

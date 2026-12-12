@@ -224,6 +224,12 @@ class RunModelSetup:
         spec = self.models(self.current_profile())[model_profile]
         return 'account' if spec.access else 'api_key'
 
+    def describe_model(self, model_profile: str) -> tuple[tuple[str, str], ...]:
+        """Project configured limits and connection identity without credential values."""
+        spec = self.models(self.current_profile())[model_profile]
+        return (('Model', spec.model), ('Connection', spec.connection_id or spec.provider.protocol),
+                ('Context window', str(spec.context_window)), ('Maximum output', str(spec.max_output_tokens)))
+
     def credential_status(self, model_profile: str) -> str:
         profile = self.current_profile()
         spec = self.models(profile)[model_profile]

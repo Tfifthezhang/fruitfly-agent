@@ -101,9 +101,6 @@ the active projection. There is no semantic retrieval or background memory job.
 
 ## Maintain one parameter definition
 
-[defaults.yaml](defaults.yaml) owns this method's H text and numeric defaults.
-Typed constructors and Catalog descriptors read that document. Ordinary default
-references follow it on fresh assembly; complete frozen candidates keep their
-selected values. Improvement edits `parameters.yaml` through the same grants and
-owner validation for prompts and numbers. Model roles, integrity checks and
-state/reset/recovery rules retain their existing protected owners.
+Use [defaults.yaml](defaults.yaml) for this method. See the
+[shared optimization rules](../../README.md#optimize-policy) for grants,
+frozen values and protected fields.

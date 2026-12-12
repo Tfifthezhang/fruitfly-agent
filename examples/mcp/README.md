@@ -7,18 +7,16 @@ This downloads dependencies; it does not install or launch any server.
 Ordinary installations need no MCP SDK. Keep external server installations separate.
 
 Copy and edit [the template](../configuration/mcp.example.yaml) as
-`.fruitfly/mcp.yaml` only when absent. Enable `mcp-tools` in the selected profile:
+`.fruitfly/mcp.yaml` inside your local workspace. Keep an existing service file.
+In `~/.fruitfly/config.yaml`, add this entry under the selected profile's `H`
+mapping. It uses the [installed service path](../../fruitfly_agent/lab/mcp/defaults.yaml).
 
 ```yaml
-# Merge under profiles.<your-profile>.mechanisms in .fruitfly/config.yaml.
-- id: mcp-tools
-  enabled: true
-  parameters:
-    config: .fruitfly/mcp.yaml
+mcp-tools: {default: true}
 ```
 
 The terminal configuration menu can enable the same mechanism under Tools.
-Start or apply, authorize process startup, and inspect `/lab`. Each external
+Start or apply, authorize process startup, and inspect `/status`. Each external
 tool call requires its own approval; per-tool session grants are available.
 Stdio runs locally even when the selected execution backend is SSH.
 

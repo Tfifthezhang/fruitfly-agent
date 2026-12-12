@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from fruitfly_agent.interactive import AgentApplication
 from fruitfly_agent.run.application import RunApplicationFactory
 from fruitfly_agent.interactive.terminal.bindings import TerminalBindings
-from fruitfly_agent.interactive.terminal.features.subagent import subagent_handler
+from fruitfly_agent.interactive.terminal.features.tasks import tasks_handler
 from fruitfly_agent.interactive.interaction.commands import parse_command
 from tests.support.faux_provider import FauxProvider
 from tests.support.materials import _write_models
@@ -43,13 +43,13 @@ class SubagentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 monitor = app.subagents
                 self.assertEqual('completed', monitor.snapshot().executions[0].state)
                 bindings = TerminalBindings.from_session(app)
-                command = subagent_handler(bindings.subagents)
-                self.assertIn('completed', command(parse_command('/subagent')).text)
+                command = tasks_handler(bindings.subagents)
+                self.assertIn('completed', (await command(parse_command('/tasks'))).text)
                 factory.configuration.set_mechanism('subagent', enabled=False)
                 await app.apply_configuration()
                 self.assertIsNone(app.subagents)
                 self.assertNotIn('subagent_spawn', app.status.tool_names)
-                self.assertIn('disabled', command(parse_command('/subagent')).text)
+                self.assertIn('disabled', (await command(parse_command('/tasks'))).text)
                 factory.configuration.set_mechanism('subagent', enabled=True)
                 await app.apply_configuration()
                 self.assertEqual('completed', app.subagents.snapshot().executions[0].state)
@@ -95,7 +95,7 @@ class SubagentWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(entered.wait(), 2)
                 self.assertTrue(app.running)
                 frontend = TerminalFrontend(app, input_stream=io.StringIO(), output_stream=io.StringIO())
-                status = await frontend.commands.execute(parse_command('/subagent'))
+                status = await frontend.commands.execute(parse_command('/tasks'))
                 self.assertIn('running', status.text)
                 self.assertEqual(1, app.subagents.snapshot().executions[0].model_requests)
                 self.assertTrue(app.cancel())

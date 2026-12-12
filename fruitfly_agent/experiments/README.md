@@ -9,15 +9,16 @@ operation. No Improvement command runs an automatic search or a multi-stage loop
 ## Start a staged study
 
 Copy the [research example](../../examples/experiments/research-stage.example.yaml)
-and replace placeholder paths. System H/S/I and models retain their ordinary
+to `.fruitfly/improvement.yaml` in the study workspace and update all relative
+references and placeholders. System H/S/I and models retain their ordinary
 configuration formats. Importing old records requires no prepared benchmark or
 model credential.
 
 ```bash
-fruitfly-agent-lab improvement show --config experiment.yaml
-fruitfly-agent-lab improvement check --config experiment.yaml
+fruitfly-agent-lab improvement show --config .fruitfly/improvement.yaml
+fruitfly-agent-lab improvement check --config .fruitfly/improvement.yaml
 # Executes only next.stage. Model/task phases may incur charges.
-fruitfly-agent-lab improvement step --config experiment.yaml
+fruitfly-agent-lab improvement step --config .fruitfly/improvement.yaml
 ```
 
 Set `next.stage` to `import`, `group`, `organize`, `assess`, `propose`, `execute`, `compare`
@@ -63,10 +64,14 @@ artifacts. Complete candidate exports use the normal Catalog materializer.
 `references.json` resolves names inside the explicitly selected branch.
 Output `configuration/observed.json` shows recent activity but never controls execution.
 
-Advanced explicit input commands accept `--study`, `--output-root` and bundle paths.
-The main research file supplies these values for normal use. `improvement inspect`
-and `resume` inspect durable activity state; they do not replay external work.
-Different configuration is reported, not used as a continuation gate.
+Use one input source for each invocation. With a research document, put
+[stage options](CONFIGURATION.md#configure-stage-settings) and bundle references
+in the file. Passing explicit bundle options alongside it fails before execution.
+Advanced invocations without a research document can pass `--study`,
+`--output-root` and bundle paths directly.
+
+`improvement inspect` and `resume` show durable activity state. To continue,
+review the previous result and explicitly select the next stage.
 
 ## Files and offline checks
 
@@ -102,9 +107,9 @@ Supply one imported or executed batch to `stages.group.inputs.batches`. The
 from the frozen pool. Give the group a `publish_as` alias and supply that alias
 in the Organizer or Proposer batch slot. Each invocation performs one stage.
 See the [composition recipe](../../examples/experiments/grouping/README.md) for
-random and similarity controls, explicit Flash profiling, profile reuse and
-weak-group coverage and disjoint research plan positions. Group settings belong to the grouping I component; the
-evidence selector preserves the selected members.
+task baselines, contrastive sizing and profile reuse. The evidence selector
+preserves selected members. [Grouping recovery](../lab/improvement/grouping/README.md#stage-execution-and-context-handoff)
+explains which checkpoints can be reused and how request limits apply.
 
 ### Compare planned attempts offline
 
@@ -120,9 +125,3 @@ The run report includes elapsed wall time. When role receipts are available,
 it reports observed calls, completed responses and reported token subtotals.
 Totals cover the receipts collected for that invocation. Billed cost remains
 unknown.
-
-Group analysis publishes separate coverage, missing-material and checkpoint
-receipts. Reusing a checkpoint does not repeat pending requests without explicit
-retry. A completed invocation may still have unavailable content (CLI exit 3).
-See [Grouping recovery](../lab/improvement/grouping/README.md#stage-execution-and-context-handoff)
-for exact artifact grants and limits.

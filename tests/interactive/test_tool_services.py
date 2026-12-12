@@ -49,7 +49,7 @@ class ToolServiceViewTests(unittest.IsolatedAsyncioTestCase):
         status = InteractiveStatus('offline', '/local/workspace', 'session', 0, (), (),
             execution_environment=InteractiveExecutionEnvironment('SSH', '/remote/workspace', 'remote.example'),
             tool_services=(ToolServiceStatus('fixture', 'stdio', '/local/service', 'ready', ('echo',)),))
-        result = CommandRouter().execute(InteractiveCommand('lab'), SimpleNamespace(status=status))
+        result = CommandRouter().execute(InteractiveCommand('status'), SimpleNamespace(status=status))
         self.assertIn('Local workspace: /local/workspace', result.text)
         self.assertIn('Local host', result.text)
         self.assertIn('/local/service', result.text)

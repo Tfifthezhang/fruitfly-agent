@@ -113,6 +113,7 @@ class InteractiveStatus:
     output_reserve: int | None = None
     output_limit_enforced: bool | None = None
     service_usage: dict[str, Any] | None = None
+    model_profile: str = ''
 
 
 __all__ = ["ConversationBlock", "ConversationMessage", "InteractiveMechanism", "InteractiveExecutionEnvironment", "InteractiveStatus", "ResumableSession", "ToolServiceStatus"]

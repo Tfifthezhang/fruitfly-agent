@@ -1,5 +1,7 @@
 """Evaluate configuration readiness for profiles outside the current operation."""
 
+from dataclasses import replace
+
 from fruitfly_agent.interactive.contracts.configuration import ConfigurationProblem
 
 
@@ -45,3 +47,29 @@ def inactive_profile_problems(config, selected, path, catalog, models_for, crede
                     f"{definition.descriptor.label}: missing {', '.join(missing)}", runtime,
                     selection.mechanism_id, document.source if document else str(path)))
     return tuple(problems)
+
+
+def validate_for_save(config, selected, *, catalog, models_for, path, artifact_store):
+    from fruitfly_agent.run.storage.prompts import resolve_base_prompt
+    if config.profile_errors:
+        raise ValueError("Repair and reload unavailable profiles before saving: "
+                         + ", ".join(sorted(config.profile_errors)))
+    candidate = replace(config, default_profile=selected)
+    for profile in candidate.profiles.values():
+        for source in profile.source_files:
+            source.check()
+        catalog.resolve(profile.mechanisms)
+        bindings = {value for role, value in profile.model_roles.items()
+                    if role != "executor" and isinstance(value, str)}
+        if profile.model_profile is not None:
+            bindings.add(profile.model_profile)
+        if bindings or any(path.exists() for path in profile.model_sources(path)):
+            models = models_for(profile)
+            missing = bindings - models.keys()
+            if missing:
+                raise ValueError(
+                    f"Select a valid model before saving (profile {profile.profile_id!r}): "
+                    + ", ".join(sorted(missing))
+                )
+        resolve_base_prompt(profile.prompt, artifact_store, contents=profile.artifact_contents)
+    return candidate

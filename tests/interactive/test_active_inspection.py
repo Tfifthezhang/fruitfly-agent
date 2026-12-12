@@ -26,7 +26,12 @@ def status(**changes):
 
 
 def lab(value):
-    return CommandRouter().execute(InteractiveCommand('lab'), SimpleNamespace(status=value))
+    router = CommandRouter()
+    runtime = router.execute(InteractiveCommand('status'), SimpleNamespace(status=value))
+    pipeline = router.execute(InteractiveCommand('context'), SimpleNamespace(status=value))
+    return CommandResult(text=runtime.text + pipeline.text, panel=replace(runtime.panel, sections=(
+        *tuple(section for section in pipeline.panel.sections if section.category == 'context'),
+        *tuple(section for section in runtime.panel.sections if section.category not in {'context', 'runtime'}))))
 
 
 class LabCommandTests(unittest.TestCase):
@@ -53,13 +58,15 @@ class LabCommandTests(unittest.TestCase):
                 raise AssertionError('inspection queried a service: ' + name)
 
         host = Host()
-        result = CommandRouter().execute(InteractiveCommand('lab'), host)
+        result = CommandRouter().execute(InteractiveCommand('status'), host)
         self.assertEqual(1, host.reads)
         self.assertIsNotNone(result.panel)
-        self.assertEqual(['context', 'environment', 'tools', 'workflow'],
+        self.assertEqual(['runtime', 'context', 'environment', 'tools', 'workflow'],
                          [section.category for section in result.panel.sections])
-        self.assertIn('Augmentation: Fixture context', result.text)
-        self.assertIn('Externalization: Not enabled', result.text)
+        context = CommandRouter().execute(InteractiveCommand('context'), host)
+        self.assertEqual(2, host.reads)
+        self.assertIn('Augmentation: Fixture context', context.text)
+        self.assertIn('Externalization: Not enabled', context.text)
         self.assertIn('Fixture execution backend: Enabled', result.text)
         self.assertIn('inspect_file: Inspect a file', result.text)
         self.assertIn('extra_tool: Enabled', result.text)
@@ -88,8 +95,8 @@ class LabCommandTests(unittest.TestCase):
         self.assertIn('Local workspace: /workspace', result.text)
         self.assertIn('Execution environment: Unavailable', result.text)
         self.assertNotIn('Available · /improvement', result.text)
-        self.assertEqual('usage: /lab\n', CommandRouter().execute(
-            InteractiveCommand('lab', ('unexpected',)), SimpleNamespace(),
+        self.assertEqual('usage: /status\n', CommandRouter().execute(
+            InteractiveCommand('status', ('unexpected',)), SimpleNamespace(),
         ).text)
 
 
@@ -110,12 +117,13 @@ class LabPresentationTests(unittest.IsolatedAsyncioTestCase):
         output = TtyStringIO()
         with patch.dict('os.environ', {'TERM': 'xterm-256color'}, clear=True):
             frontend = TerminalFrontend(session, input_stream=io.StringIO(), output_stream=output,
-                                        line_editor=ScriptedLines('/lab', '/exit'))
+                                        line_editor=ScriptedLines('/status', '/exit'))
             self.assertEqual(0, await frontend.run())
         rendered = output.getvalue()
-        self.assertIn('\x1b[1;37;44m Context \x1b[0m', rendered)
-        self.assertIn('Fixture context', rendered)
-        self.assertEqual(1, rendered.count('Lab · Active session'))
+        self.assertIn('─ Context ', rendered)
+        self.assertNotIn('\x1b[1;37;44m', rendered)
+        self.assertIn('Context summary', rendered)
+        self.assertEqual(1, rendered.count('Status · Active session'))
         self.assertEqual([], session.messages)
         self.assertEqual([], session.trace())
 
@@ -128,9 +136,10 @@ class LabPresentationTests(unittest.IsolatedAsyncioTestCase):
                 renderer = TerminalRenderer(output)
                 renderer.write_command_result(CommandResult(panel=self.panel()))
                 text = output.getvalue()
-                self.assertIn('\x1b[1;37;44m Context ', text)
-                self.assertIn('\x1b[1;30;46m Environment ', text)
-                self.assertIn('\x1b[1;37;45m Tools ', text)
+                self.assertIn('─ Context ', text)
+                self.assertIn('─ Environment ', text)
+                self.assertIn('─ Tools ', text)
+                self.assertNotRegex(text, r'\x1b\[(?:[0-9]+;)*(?:4[0-7]|10[0-7])m')
 
     def test_no_color_dumb_and_redirected_output_keep_plain_sections(self):
         for output, environment in (
@@ -141,7 +150,7 @@ class LabPresentationTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(environment=environment), patch.dict('os.environ', environment, clear=True):
                 renderer = TerminalRenderer(output)
                 renderer.write_command_result(CommandResult(panel=self.panel()))
-                self.assertIn('Context\n', output.getvalue())
+                self.assertIn('─ Context ', output.getvalue())
                 self.assertIn('Not enabled', output.getvalue())
                 self.assertNotIn('\x1b', output.getvalue())
 
@@ -154,7 +163,7 @@ class LabPresentationTests(unittest.IsolatedAsyncioTestCase):
                 text = render_command_panel(panel, columns=columns)
                 width = max(4, columns - 1)
                 self.assertTrue(all(cell_width(line) <= width for line in text.splitlines()))
-                compact = ''.join(text.split())
+                compact = ''.join(text.replace('│', '').split())
                 self.assertIn(label, compact)
                 self.assertIn(value, compact)
 
@@ -165,7 +174,7 @@ class LabPresentationTests(unittest.IsolatedAsyncioTestCase):
         rendered = render_command_panel(panel, color=True)
         self.assertNotIn('\x1b[2J', rendered)
         self.assertIn('\\x1b[2J', rendered)
-        self.assertIn('\x1b[1;37;44m', rendered)
+        self.assertIn('\x1b[2m', rendered)
         plain = re.sub(r'\x1b\[[0-9;]*m', '', rendered)
         self.assertNotIn('\x1b', plain)
 

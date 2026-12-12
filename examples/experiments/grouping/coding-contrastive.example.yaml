@@ -3,7 +3,7 @@ role: I
 implementation: improvement-grouping
 parameters:
   settings:
-    method: stage_contrastive
+    method: coding_causal_contrastive
     seed: 0
     sizing_mode: fixed
     failures_per_group: 2

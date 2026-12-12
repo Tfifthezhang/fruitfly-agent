@@ -3,12 +3,15 @@ from __future__ import annotations
 import os
 import re
 import threading
+from contextlib import contextmanager
+from collections.abc import Iterator
 from typing import Callable, Sequence, TextIO
+from .theme import input_styles, detect_theme, Theme
 from .transcript import DisplayTranscript, Formatter
 from .controls import ViewAction, view_action
-from .screen import TerminalScreen
+from .screen import TerminalScreen, FrameBuffer, write_frame
 from .completion import CompletionView
-from .text import cell_width, colors_enabled, input_styles, safe_terminal_text, terminal_columns, truncate_cells
+from .text import cell_width, colors_enabled, safe_terminal_text, terminal_columns, truncate_cells, pad_cells
 
 _ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[78])")
 _SGR_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
@@ -62,11 +65,36 @@ class InlineTerminalDisplay:
         self._choices: tuple[str, ...] = ()
         self._completion_view = CompletionView()
         self._selected_choice = 0
+        self._choice_title = ''
+        self._choice_header: tuple[str, ...] = ()
+        self._choice_footer = ''
+        self._choice_offset = 0
+        self._status_bar: tuple[str, str] = ('', '')
         self._live_rows = 0
         self._cursor_live_row = 0
         self._rendered_rows: tuple[str, ...] = ()
         self._cursor_column = 0
         self._lock = threading.RLock()
+        self._frame_depth = 0
+
+    @contextmanager
+    def _frame(self) -> Iterator[None]:
+        with self._lock:
+            if self._frame_depth:
+                yield
+                return
+            original = self.output
+            frame = FrameBuffer(original)
+            self.output = frame
+            self.screen.output = frame
+            self._frame_depth += 1
+            try:
+                yield
+            finally:
+                self.output = original
+                self.screen.output = original
+                self._frame_depth -= 1
+                write_frame(original, frame.getvalue())
 
     @property
     def active(self) -> bool:
@@ -88,7 +116,7 @@ class InlineTerminalDisplay:
         return self.output.fileno()
 
     def write(self, text: str) -> int:
-        with self._lock:
+        with self._frame():
             if self.fullscreen:
                 self.transcript.append(_sanitize_output(text))
                 if self._active:
@@ -110,7 +138,7 @@ class InlineTerminalDisplay:
 
     def update_formatted(self, source: str, formatter: Formatter, *, complete: bool = False) -> None:
         """Update a source-backed display record using caller-owned formatting."""
-        with self._lock:
+        with self._frame():
             self.transcript.update(source, formatter, complete=complete)
             if self._active:
                 self._measure_locked()
@@ -125,7 +153,7 @@ class InlineTerminalDisplay:
         return InlineTerminalDisplay(self.output)
 
     def resume_live(self) -> None:
-        with self._lock:
+        with self._frame():
             if not self.copying:
                 return
             self._copy_lines = None
@@ -143,7 +171,7 @@ class InlineTerminalDisplay:
     def handle_action(self, action: ViewAction) -> bool:
         if not self.fullscreen or not self._active:
             return False
-        with self._lock:
+        with self._frame():
             self._measure_locked()
             if action == ViewAction.EXIT_COPY:
                 if not self.copying:
@@ -198,13 +226,13 @@ class InlineTerminalDisplay:
         self._rendered_rows = tuple(rows)
 
     def flush(self) -> None:
-        with self._lock:
+        with self._frame():
             self.output.flush()
 
     def update_assistant(self, committed: str, preview: str) -> None:
         """Atomically append stable answer blocks and replace the live tail."""
 
-        with self._lock:
+        with self._frame():
             committed = _sanitize_output(committed)
             preview = _sanitize_output(preview)
             if not self._active and self._buffer_suspended_output:
@@ -226,7 +254,7 @@ class InlineTerminalDisplay:
 
     def set_history_view(self, enabled: bool) -> None:
         """Switch viewport ownership while keeping the active input buffer."""
-        with self._lock:
+        with self._frame():
             if self.fullscreen == enabled:
                 return
             active = self._active
@@ -242,7 +270,7 @@ class InlineTerminalDisplay:
                 self.activate()
 
     def activate(self) -> None:
-        with self._lock:
+        with self._frame():
             if self._active:
                 return
             self._measure_locked()
@@ -260,7 +288,7 @@ class InlineTerminalDisplay:
     def suspend(self, *, preserve_output: bool = False) -> None:
         """Remove the editable frame and leave a normal terminal viewport."""
 
-        with self._lock:
+        with self._frame():
             if preserve_output:
                 self._buffer_suspended_output = True
             if not self._active:
@@ -288,7 +316,7 @@ class InlineTerminalDisplay:
             self._active = False
 
     def set_input(self, text: str, cursor: int) -> None:
-        with self._lock:
+        with self._frame():
             cursor = min(max(cursor, 0), len(text))
             if (text, cursor) == (self._input, self._cursor):
                 return
@@ -304,8 +332,10 @@ class InlineTerminalDisplay:
     def set_activity(self, text: str) -> None:
         """Replace the transient run status without committing it to history."""
 
-        with self._lock:
+        with self._frame():
             sanitized = _sanitize_output(text).replace("\r", " ").replace("\n", " ")
+            if self._activity == sanitized.strip():
+                return
             self._activity = sanitized.strip()
             if self._active:
                 self._measure_locked()
@@ -315,7 +345,7 @@ class InlineTerminalDisplay:
                 self.output.flush()
 
     def set_environment_status(self, text: str) -> None:
-        with self._lock:
+        with self._frame():
             self._environment_status = _sanitize_output(text).replace("\n", " ").replace("\r", " ")
             if self._active:
                 self._measure_locked()
@@ -324,9 +354,42 @@ class InlineTerminalDisplay:
                 self._render_live_locked()
                 self.output.flush()
 
-    def set_choices(self, labels: Sequence[str] = (), selected: int = 0) -> None:
+    def set_status_bar(self, left: str, right: str = '') -> None:
+        with self._frame():
+            status = tuple(_sanitize_output(part).replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+                           for part in (left, right))
+            if status == self._status_bar:
+                return
+            self._status_bar = (status[0], status[1])
+            if self._active:
+                self._measure_locked()
+                self._erase_live_locked()
+                self._render_live_locked()
+
+    def scroll_choices(self, amount: int) -> None:
+        with self._frame():
+            if self._choices:
+                page = max(1, self._rows - min(len(self._choices), max(1, self._rows - 4)) - 3)
+                self._choice_offset = max(0, self._choice_offset + amount * page)
+                self._measure_locked()
+                self._erase_live_locked()
+                self._render_live_locked()
+
+    def set_choices(self, labels: Sequence[str] = (), selected: int = 0, *,
+                    title: str | None = None, header: tuple[str, ...] | None = None,
+                    footer: str | None = None) -> None:
         """Replace the input frame with transient, keyboard-selectable choices."""
-        with self._lock:
+        with self._frame():
+            if tuple(labels) != self._choices or not labels:
+                self._choice_title, self._choice_header, self._choice_footer = '', (), ''
+                self._choice_offset = 0
+            if title is not None:
+                self._choice_title = safe_terminal_text(title)
+            if header is not None:
+                self._choice_header = tuple(safe_terminal_text(line) for line in header)
+                self._choice_offset = 0
+            if footer is not None:
+                self._choice_footer = footer
             self._completion_view = CompletionView()
             if labels:
                 self.resume_live()
@@ -344,7 +407,7 @@ class InlineTerminalDisplay:
 
     def set_completions(self, view: CompletionView) -> None:
         """Render a read-only candidate view without replacing the editable draft."""
-        with self._lock:
+        with self._frame():
             if self._choices or self.copying:
                 view = CompletionView()
             if view == self._completion_view:
@@ -358,7 +421,7 @@ class InlineTerminalDisplay:
 
     def refresh(self) -> None:
         """Redraw on a size change without changing the input buffer or transcript."""
-        with self._lock:
+        with self._frame():
             if not self._active:
                 return
             previous = self._rows, self._columns
@@ -434,6 +497,9 @@ class InlineTerminalDisplay:
     def _render_live_locked(self) -> None:
         if self.copying:
             return
+        if self._choices and self._choice_header:
+            self._render_choices_locked()
+            return
         input_width = max(1, self._columns - cell_width("❯ ") - 2)
         all_input_lines, cursor_line, cursor_cells = _input_visual_lines(
             self._input,
@@ -444,7 +510,8 @@ class InlineTerminalDisplay:
             all_input_lines = [truncate_cells(label, input_width) for label in self._choices]
             cursor_line, cursor_cells = self._selected_choice, 0
         choice_footer = int(bool(self._choices))
-        view_footer = int(not self._choices and (self.fullscreen or bool(self._completion_view.items)))
+        status_footer = int(bool(any(self._status_bar)) and not self._choices)
+        view_footer = int(not self._choices and (self.fullscreen or bool(self._completion_view.items))) + status_footer
         input_padding = 0 if self._choices or (self._completion_view.items and self._rows < 12) else 2
         pending_lines = (
             _visual_lines(self._pending_output, max(4, self._columns - 1))
@@ -467,7 +534,7 @@ class InlineTerminalDisplay:
         )
         completion_limit = min(5, max(1, self._rows - len(activity_lines) - input_padding - view_footer - 2))
         completion_lines = _completion_lines(self._completion_view, self._columns - 1, completion_limit,
-                                             colors_enabled(self.output))
+                                             colors_enabled(self.output), detect_theme(self.output))
         preview_budget = max(
             0,
             self._rows - len(pending_lines) - len(activity_lines) - len(completion_lines) - 2 - choice_footer - input_padding - view_footer,
@@ -511,23 +578,28 @@ class InlineTerminalDisplay:
             return f"{fill}{accent}{prefix}\x1b[22m{fill}{text}{padding}{_RESET_STYLE}"
 
         if input_padding:
-            rows.append(input_row_text("", ""))
+            rows.append(detect_theme(self.output).rule(self._columns - 1))
         for index, input_text in enumerate(input_lines, start=input_start):
             if self._choices:
                 selected = index == self._selected_choice
                 row = f"{'❯' if selected else ' '} {input_text}"
                 if selected and colors_enabled(self.output):
-                    row = f"\x1b[1;36m{row}{_RESET_STYLE}"
+                    row = detect_theme(self.output).paint(row, 'brand', bold=True)
                 rows.append(row)
             else:
                 prefix = "❯ " if index == 0 else "│ "
                 rows.append(input_row_text(prefix, input_text))
         if input_padding:
-            rows.append(input_row_text("", ""))
+            rows.append(detect_theme(self.output).rule(self._columns - 1))
         if self._choices:
             rows.append(truncate_cells("↑↓ move · Enter select · Esc deny · 1/2/3 select", self._columns - 1))
         if not self.fullscreen and completion_lines:
             rows.append(truncate_cells('↑↓ select · Tab complete · Esc hide · Enter submit', self._columns - 1))
+        if status_footer:
+            left, right = self._status_bar
+            left = truncate_cells(left, self._columns - 1)
+            gap = max(1, self._columns - 1 - cell_width(left + right))
+            rows.append(truncate_cells(left + ' ' * gap + right, self._columns - 1))
         if self.fullscreen:
             if view_footer:
                 if completion_lines:
@@ -563,19 +635,52 @@ class InlineTerminalDisplay:
         self._cursor_column = cursor_column
         self._rendered_rows = tuple(rows)
 
+    def _render_choices_locked(self) -> None:
+        theme = detect_theme(self.output)
+        width = max(1, self._columns - 3)
+        header = [part for line in self._choice_header for part in _visual_lines(line, width)]
+        # Keep controls visible. A short screen gives the details at least one row.
+        choice_rows = min(len(self._choices), max(1, self._rows - 4))
+        detail_rows = max(1, self._rows - choice_rows - 3)
+        last = max(0, len(header) - detail_rows)
+        self._choice_offset = min(self._choice_offset, last)
+        details = header[self._choice_offset:self._choice_offset + detail_rows]
+        title = truncate_cells('╭─ ' + self._choice_title + ' ', self._columns - 1)
+        rows = [theme.paint(title, 'warning')]
+        rows.extend(theme.paint('│ ', 'subtle') + line for line in details)
+        start = max(0, self._selected_choice - choice_rows + 1)
+        for index in range(start, min(len(self._choices), start + choice_rows)):
+            text = truncate_cells(('❯ ' if index == self._selected_choice else '  ') + self._choices[index], self._columns - 1)
+            rows.append(theme.bg_row(text, self._columns - 1) if index == self._selected_choice else text)
+        footer = (f'╰─ PgUp/PgDn {self._choice_offset + 1}/{len(header)}' if self._columns < 60
+                  else f'╰─ Review {self._choice_offset + 1}–{min(len(header), self._choice_offset + detail_rows)}/{len(header)} · ' + self._choice_footer)
+        rows.append(theme.paint(truncate_cells(footer, self._columns - 1), 'muted'))
+        if self.fullscreen:
+            self.output.write('\x1b[H')
+        self.output.write('\r\n'.join(_CLEAR_LINE + row for row in rows))
+        self.output.write('\r')
+        self._rendered_rows = tuple(rows)
+        self._live_rows = len(rows)
+        self._cursor_live_row = len(rows) - 1
+        self._cursor_column = 0
 
-def _completion_lines(view: CompletionView, width: int, limit: int, color: bool) -> list[str]:
+
+def _completion_lines(view: CompletionView, width: int, limit: int, color: bool, theme: Theme | None = None) -> list[str]:
     if not view.items:
         return []
     selected = min(max(0, view.selected), len(view.items) - 1)
     start = max(0, min(selected - limit // 2, len(view.items) - limit))
+    theme = theme if color and theme is not None else Theme('ansi16' if color else 'none')
+    label_width = min(16, max(cell_width(item.label) for item in view.items))
     lines = []
     for index in range(start, min(len(view.items), start + limit)):
         item = view.items[index]
-        text = safe_terminal_text(item.label + ('  ' + item.detail if item.detail else '')).replace('\n', ' ').replace('\t', ' ')
+        label = safe_terminal_text(item.label).replace('\n', ' ').replace('\t', ' ')
+        detail = safe_terminal_text(item.detail).replace('\n', ' ').replace('\t', ' ')
+        text = pad_cells(label, label_width) + ('  ' + theme.paint(detail, 'muted') if detail else '')
         line = truncate_cells(('❯ ' if index == selected else '  ') + text, width)
         if color and index == selected:
-            line = '\x1b[1;36m' + line + _RESET_STYLE
+            line = theme.bg_row(theme.paint(line, 'brand', bold=True), width)
         lines.append(line)
     return lines
 
@@ -663,6 +768,8 @@ def _visual_lines(text: str, width: int) -> list[str]:
             parameters = sequence[2:-1]
             if _sgr_resets_style(parameters):
                 active_styles.clear()
+                if any(code.isdigit() and int(code) not in {0, 39, 49} for code in parameters.split(';')):
+                    active_styles.append(sequence)
             else:
                 active_styles.append(sequence)
             position = style.end()
@@ -689,9 +796,16 @@ def _visual_lines(text: str, width: int) -> list[str]:
 def _sgr_resets_style(parameters: str) -> bool:
     if not parameters:
         return True
-    return any(
-        parameter.isdigit() and int(parameter) == 0
-        for parameter in parameters.split(";")
-    )
+    codes = parameters.split(';')
+    index = 0
+    while index < len(codes):
+        code = codes[index]
+        if code.isdigit() and int(code) in {38, 48, 58} and index + 1 < len(codes):
+            index += 5 if codes[index + 1] == '2' else 3 if codes[index + 1] == '5' else 1
+            continue
+        if code.isdigit() and int(code) == 0:
+            return True
+        index += 1
+    return False
 
 

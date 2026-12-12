@@ -2,9 +2,13 @@
 
 [Up: Providers](README.md)
 
-Use one workspace `.fruitfly/models.yaml` for daily and experiment models. Each
-system config selects its own `models.roles` aliases. Keep actual keys in
-`.fruitfly/secrets.env` or the process environment.
+[Protocol](#choose-the-protocol-and-service) · [API models](#write-a-model-entry) · [Subscriptions](#connect-an-account-instead-of-an-api-key) · [Images](#send-images) · [Retries](#bound-waiting-and-retries)
+
+Daily use starts with `~/.fruitfly/models.yaml`. A study initialized in a
+workspace uses `.fruitfly/models.yaml` there. In either case, `models.file`
+selects the catalog and `models.roles` binds aliases. Put key values in the
+process environment or the corresponding `secrets.env`. See
+[files and precedence](../../CONFIGURATION.md#files-and-precedence).
 
 ## Choose the protocol and service
 

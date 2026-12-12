@@ -22,6 +22,20 @@ from tests.support.run import _write_catalog
 
 
 class TaskPromptTests(unittest.TestCase):
+    def test_wide_focused_prompt_is_previewed_and_enter_stages_that_reference(self):
+        import os
+        from unittest.mock import patch
+        frontend, controller, output = self._grouped_frontend((b'\x1b[B', b'\r', b'\x1b[B', b'\r'))
+        labels = dict(controller.snapshot().prompt_option_labels)
+        controller.preview_prompt.side_effect = lambda reference: (labels[reference], 'hash', 'Complete text for ' + labels[reference])
+        with patch('fruitfly_agent.interactive.terminal.features.configuration.menu.terminal_size',
+                   return_value=os.terminal_size((100, 24))), patch('os.get_terminal_size',
+                   return_value=os.terminal_size((100, 24))), patch.object(frontend, '_preview_prompt') as confirmation:
+            self.assertFalse(frontend._choose_prompt(controller.snapshot()))
+        controller.select_prompt.assert_called_once_with('opaque-python')
+        self.assertIn('Complete text for Python adapted', output.getvalue())
+        confirmation.assert_not_called()
+
     def test_each_task_keeps_latest_and_menu_filters_scope_and_object(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -130,7 +144,7 @@ class TaskPromptTests(unittest.TestCase):
     def test_adapted_dropdown_collapsed_and_expanding_does_not_apply(self):
         frontend, controller, output = self._grouped_frontend((b'\x1b[B', b'\r', b'\x1b'))
         self.assertFalse(frontend._choose_prompt(controller.snapshot()))
-        frames = output.getvalue().split('\x1b[2J\x1b[H')
+        frames = output.getvalue().split('\x1b[H')
         self.assertIn('Task / scenario adapted prompts ▾', frames[1])
         self.assertNotIn('Python adapted', frames[1])
         self.assertIn('Python adapted', frames[-1])

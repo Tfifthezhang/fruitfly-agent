@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from typing import Any
+import math
 
-from ....evidence.digest import build_execution_digest, compute_trajectory_features
-from ....evidence.trajectory import classify_outcome, extract_trajectory_events, task_display_name
+from ....evidence.digest import read_or_build_digest
+from ....evidence.observations import execution_rows
 
 CAUSAL_CLUSTERS = (
     'termination_budget',
@@ -18,19 +19,23 @@ CAUSAL_CLUSTERS = (
 
 def extract_record_reward(pool, record) -> float | None:
     """Return numeric execution reward from pool observations when available."""
-    for obs in getattr(pool, 'observations', ()):
-        if not isinstance(obs, dict) or obs.get('run_id') != record.run_id:
+    for obs in execution_rows(pool, record):
+        if obs.get('eligible', True) is not True:
             continue
         sem = obs.get('semantics')
         if isinstance(sem, dict) and sem.get('scope', 'execution') != 'execution':
             continue
         val = obs.get('value')
         if isinstance(val, (int, float)) and not isinstance(val, bool):
+            if not math.isfinite(val):
+                raise ValueError('execution reward must be finite')
             return round(float(val), 6)
         raw = obs.get('raw_value')
         if isinstance(raw, dict):
             r = raw.get('reward') if raw.get('reward') is not None else raw.get('overall')
             if isinstance(r, (int, float)) and not isinstance(r, bool):
+                if not math.isfinite(r):
+                    raise ValueError('execution reward must be finite')
                 return round(float(r), 6)
     return None
 
@@ -152,16 +157,13 @@ def classify_causal_mechanism(
 
 def extract_causal_digest(pool, task, record, read, *, near_miss_threshold: float = 0.7) -> dict[str, Any]:
     """Build enriched execution digest with continuous reward stratum and causal cluster."""
-    base = build_execution_digest(task, record, read, observations=getattr(pool, 'observations', ()))
-    events = extract_trajectory_events(record, read)
-    flat_features, harness_signals = compute_trajectory_features(record, read, events=events)
+    base = read_or_build_digest(task, record, read, observations=tuple(execution_rows(pool, record)))
     reward = extract_record_reward(pool, record)
     outcome_type = base['outcome']['outcome_type']
     stratum = reward_stratum(outcome_type, reward, near_miss_threshold=near_miss_threshold)
-    causal = classify_causal_mechanism(outcome_type, flat_features, harness_signals, reward, stratum)
+    causal = classify_causal_mechanism(outcome_type, base['features'], base['harness_signals'], reward, stratum)
     return {
         **base,
-        'task_name': task_display_name(task, record, read),
         'reward': reward,
         'reward_stratum': stratum,
         'causal': causal,

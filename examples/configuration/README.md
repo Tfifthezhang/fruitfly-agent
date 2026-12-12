@@ -25,7 +25,7 @@ container starts during initialization.
 | [additional-models.example.yaml](additional-models.example.yaml) | Merge into `~/.fruitfly/models.yaml` | Explicit Qwen3.8-Flash examples in three protocols; keep existing aliases and roles |
 | [.env.example](.env.example) | `~/.fruitfly/secrets.env` | Empty model/search keys and optional SSH account/password variables |
 | [ssh.example.yaml](ssh.example.yaml) | `~/.fruitfly/config.yaml` | Minimal remote profile; addresses are placeholders, credentials stay in the secret file |
-| [mcp.example.yaml](mcp.example.yaml) | `~/.fruitfly/mcp.yaml` | Optional local stdio servers, explicit selected tools and limits; edit placeholders before enabling `mcp-tools` |
+| [mcp.example.yaml](mcp.example.yaml) | `.fruitfly/mcp.yaml` in the workspace | Optional local stdio servers, explicit selected tools and limits; edit placeholders before enabling `mcp-tools` |
 | [default-config.example.yaml](default-config.example.yaml) | `~/.fruitfly/default-config.yaml` | Single baseline file selecting model roles and registered H/S/I defaults |
 | [context-budget.example.yaml](context-budget.example.yaml) | `~/.fruitfly/components/context-budget.yaml` | Optional custom reduction thresholds relative to each model’s available input capacity |
 | [eval-host.example.yaml](eval-host.example.yaml) | `.fruitfly/eval-host.yaml` | Machine-local Linux runtime mounts and dependency/cache settings; configure path variables before use |

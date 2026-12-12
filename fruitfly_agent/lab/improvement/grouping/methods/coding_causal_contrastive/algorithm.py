@@ -13,36 +13,20 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from fractions import Fraction
-import re
+from functools import lru_cache
 from typing import Any
 
 from fruitfly_agent.improvement.contracts.versions import canonical_json, content_hash
 
+from ...anchors import eligible_anchors
 from ...eligibility import execution_identity
+from ...residual import residual_groups
+from ...similarity import task_similarity
 from .digest import STAGES
 
 
 def _rational(value: Fraction) -> float:
     return round(float(value), 6)
-
-
-def _token_sets(pool) -> tuple[dict[str, set[str]], dict[str, int]]:
-    tokens = {t.task_id: set(re.findall(r'[a-z0-9_]{3,}', (t.instruction or '').casefold())) for t in pool.tasks}
-    freq = Counter(word for words in tokens.values() for word in words)
-    n_tasks = max(1, len(pool.tasks))
-    weights = {word: n_tasks - count + 1 for word, count in freq.items()}
-    return tokens, weights
-
-
-def _sim_z(left_task: str, right_task: str, tokens: dict[str, set[str]], weights: dict[str, int]) -> Fraction:
-    if left_task == right_task:
-        return Fraction(1)
-    x, y = tokens.get(left_task, set()), tokens.get(right_task, set())
-    if not x or not y:
-        return Fraction(1)
-    inter = sum(weights[w] for w in x & y)
-    union = sum(weights[w] for w in x | y)
-    return Fraction(inter, union) if union else Fraction(1)
 
 
 def _sub_overlap(a: str, b: str) -> Fraction:
@@ -69,8 +53,7 @@ def _pair_failure_score(
     a: dict[str, Any],
     b: dict[str, Any],
     stage: str,
-    tokens: dict[str, set[str]],
-    weights: dict[str, int],
+    similarity,
     sim_weight: Fraction,
 ) -> tuple[Fraction, Fraction, Fraction]:
     """Return (score, align_c, sim_z) for pairing two failures in the same stage."""
@@ -82,16 +65,41 @@ def _pair_failure_score(
         ra, rb = _write_regime(a), _write_regime(b)
         if ra and rb:
             align += Fraction(1, 2) if ra == rb else Fraction(-1, 2)
-    sim = _sim_z(a['task_id'], b['task_id'], tokens, weights)
+    sim = similarity(a['task_id'], b['task_id'])
     return align - sim_weight * sim, align, sim
+
+
+def _best_pair(remaining, stage, similarity, sim_weight, tie, best_by_run):
+    """Keep one best partner per row while the ordered bucket only shrinks."""
+    active = {entry['run_id']: entry for entry in remaining}
+    best = None
+    for i, left in enumerate(remaining):
+        rid = left['run_id']
+        candidate = best_by_run.get(rid)
+        if candidate is None or candidate[-1] not in active:
+            candidate = None
+            for j in range(i + 1, len(remaining)):
+                right = remaining[j]
+                if left['task_id'] == right['task_id']:
+                    continue
+                score, _, sim = _pair_failure_score(left, right, stage, similarity, sim_weight)
+                other = right['run_id']
+                rank = (-score, sim, tie(rid), tie(other), rid, other)
+                if candidate is None or rank < candidate:
+                    candidate = rank
+            if candidate is None:
+                continue
+            best_by_run[rid] = candidate
+        if best is None or candidate < best:
+            best = candidate
+    return None if best is None else (active[best[-2]], active[best[-1]])
 
 
 def _anchor_score(
     anchor: dict[str, Any],
     failures: list[dict[str, Any]],
     stage: str,
-    tokens: dict[str, set[str]],
-    weights: dict[str, int],
+    similarity,
     reuse_count: int,
 ) -> Fraction:
     """Near-Miss score for a passing execution against a failure cohort."""
@@ -102,7 +110,7 @@ def _anchor_score(
     else:
         return Fraction(-1)
     sub_bonus = max((_sub_overlap(anchor['sub_mechanism'], f['sub_mechanism']) for f in failures), default=Fraction(0))
-    avg_sim = sum((_sim_z(anchor['task_id'], f['task_id'], tokens, weights) for f in failures), Fraction()) / len(failures)
+    avg_sim = sum((similarity(anchor['task_id'], f['task_id']) for f in failures), Fraction()) / len(failures)
     cross_domain_bonus = Fraction(1, 2) * (Fraction(1) - avg_sim)
     reuse_penalty = Fraction(reuse_count, 4)
     return base + sub_bonus + cross_domain_bonus - reuse_penalty
@@ -111,20 +119,13 @@ def _anchor_score(
 def _cohort_metrics(
     chosen: list[dict[str, Any]],
     stage: str,
-    tokens: dict[str, set[str]],
-    weights: dict[str, int],
+    similarity,
     sim_weight: Fraction,
 ) -> tuple[Fraction, Fraction, Fraction]:
-    pair_sims = [
-        _sim_z(chosen[i]['task_id'], chosen[j]['task_id'], tokens, weights)
-        for i in range(len(chosen)) for j in range(i + 1, len(chosen))
-    ]
-    pair_aligns = [
-        _pair_failure_score(chosen[i], chosen[j], stage, tokens, weights, sim_weight)[1]
-        for i in range(len(chosen)) for j in range(i + 1, len(chosen))
-    ]
-    mean_sim = sum(pair_sims, Fraction()) / max(1, len(pair_sims))
-    mean_align = sum(pair_aligns, Fraction()) / max(1, len(pair_aligns))
+    pairs = [_pair_failure_score(chosen[i], chosen[j], stage, similarity, sim_weight)
+             for i in range(len(chosen)) for j in range(i + 1, len(chosen))]
+    mean_align = sum((pair[1] for pair in pairs), Fraction()) / max(1, len(pairs))
+    mean_sim = sum((pair[2] for pair in pairs), Fraction()) / max(1, len(pairs))
     # Harmonic diminishing corroboration bonus for distinct cross-task failures (2 -> +1/3, 3 -> +1/4).
     corroboration = sum((Fraction(1, i + 1) for i in range(2, len(chosen))), Fraction())
     return mean_align, mean_sim, corroboration
@@ -141,25 +142,28 @@ def plan_stage_contrastive(
         raise ValueError('group requires a nonempty execution pool')
     tasks = {t.task_id: t for t in pool.tasks}
     by_run = {e['run_id']: e for e in stage_profiles['entries']}
-    tokens, weights = _token_sets(pool)
+    similarity = task_similarity(pool, r'[a-z0-9_]{3,}')
 
-    sizing_mode = settings.get('sizing_mode', 'fixed')
-    failures_per_group = int(settings.get('failures_per_group', 2))
-    configured_max_anchors = int(settings.get('max_anchors', 2))
-    max_failures = int(settings.get('max_failures', 3)) if sizing_mode == 'adaptive' else failures_per_group
+    sizing_mode = settings['sizing_mode']
+    failures_per_group = int(settings['failures_per_group'])
+    configured_max_anchors = int(settings['max_anchors'])
+    max_failures = int(settings['max_failures']) if sizing_mode == 'adaptive' else failures_per_group
     max_anchors = 0 if configured_max_anchors == 0 else (configured_max_anchors if sizing_mode == 'adaptive' else 1)
-    min_marginal_gain = Fraction(str(settings.get('min_marginal_gain', 0.15)))
-    allow_anchor_reuse = bool(settings.get('allow_anchor_reuse', True))
-    sim_weight = Fraction(int(settings.get('similarity_weight', 2)), 2)
-    anchor_weight = Fraction(int(settings.get('anchor_weight', 4)), 4)
-    seed = int(settings.get('seed', 0))
+    min_marginal_gain = Fraction(str(settings['min_marginal_gain']))
+    allow_anchor_reuse = bool(settings['allow_anchor_reuse'])
+    sim_weight = Fraction(int(settings['similarity_weight']), 2)
+    anchor_weight = Fraction(int(settings['anchor_weight']), 4)
+    seed = int(settings['seed'])
 
+    @lru_cache(maxsize=4096)
     def tie(run_id: str) -> str:
         return content_hash(canonical_json([seed, run_id]))
 
+    identities = {}
     partitions: dict[Any, list[Any]] = defaultdict(list)
     for record in pool.records:
         identity = execution_identity(tasks[record.task_id], record, read)
+        identities[record.run_id] = identity
         partitions[identity].append(record)
 
     groups: list[dict[str, Any]] = []
@@ -167,7 +171,7 @@ def plan_stage_contrastive(
     anchor_usage: Counter[str] = Counter()
 
     for identity, records in sorted(partitions.items(), key=lambda item: canonical_json(item[0])):
-        entries = [by_run[r.run_id] for r in records if r.run_id in by_run]
+        entries = [by_run[r.run_id] for r in records]
         passes = [e for e in entries if e['outcome_type'] == 'pass']
         failures = [e for e in entries if e['outcome_type'] != 'pass']
 
@@ -183,21 +187,12 @@ def plan_stage_contrastive(
                 0 if e['confidence'] == 'high' else 1 if e['confidence'] == 'medium' else 2,
                 tie(e['run_id']),
             ))
+            best_by_run: dict[str, tuple] = {}
             while len(remaining) >= 2:
-                best_pair = None
-                for i in range(len(remaining)):
-                    for j in range(i + 1, len(remaining)):
-                        a, b = remaining[i], remaining[j]
-                        if a['task_id'] == b['task_id']:
-                            continue
-                        score, align, sim = _pair_failure_score(a, b, stage, tokens, weights, sim_weight)
-                        pair_candidate = (score, -sim, tie(a['run_id']), tie(b['run_id']), i, j)
-                        if best_pair is None or pair_candidate[:2] > best_pair[:2] or (pair_candidate[:2] == best_pair[:2] and pair_candidate[2:4] < best_pair[2:4]):
-                            best_pair = pair_candidate
-                if best_pair is None:
+                pair = _best_pair(remaining, stage, similarity, sim_weight, tie, best_by_run)
+                if pair is None:
                     break
-                _, _, _, _, idx_a, idx_b = best_pair
-                chosen = [remaining[idx_a], remaining[idx_b]]
+                chosen = list(pair)
                 chosen_ids = {chosen[0]['run_id'], chosen[1]['run_id']}
                 remaining = [e for e in remaining if e['run_id'] not in chosen_ids]
 
@@ -206,11 +201,11 @@ def plan_stage_contrastive(
                     candidates = [e for e in remaining if e['task_id'] not in chosen_tasks]
                     if not candidates:
                         break
-                    base_align, base_sim, base_corr = _cohort_metrics(chosen, stage, tokens, weights, sim_weight)
+                    base_align, base_sim, base_corr = _cohort_metrics(chosen, stage, similarity, sim_weight)
                     base_obj = base_align + base_corr - sim_weight * base_sim
                     best_extra = None
                     for cand in candidates:
-                        cand_align, cand_sim, cand_corr = _cohort_metrics([*chosen, cand], stage, tokens, weights, sim_weight)
+                        cand_align, cand_sim, cand_corr = _cohort_metrics([*chosen, cand], stage, similarity, sim_weight)
                         cand_obj = cand_align + cand_corr - sim_weight * cand_sim
                         gain = cand_obj - base_obj
                         if sizing_mode == 'adaptive' and gain < min_marginal_gain:
@@ -225,34 +220,32 @@ def plan_stage_contrastive(
                     chosen.append(nxt)
                     remaining = [e for e in remaining if e['run_id'] != nxt['run_id']]
 
-                mean_align, mean_sim, corroboration = _cohort_metrics(chosen, stage, tokens, weights, sim_weight)
+                mean_align, mean_sim, corroboration = _cohort_metrics(chosen, stage, similarity, sim_weight)
 
                 # Select Near-Miss pass anchor(s) for this stage (skip when max_anchors == 0 for failure-only ablation)
-                eligible_anchors = []
+                ranked_anchors = []
                 if max_anchors > 0:
-                    for p in passes:
-                        if not allow_anchor_reuse and anchor_usage[p['run_id']] > 0:
-                            continue
-                        a_score = _anchor_score(p, chosen, stage, tokens, weights, anchor_usage[p['run_id']])
+                    for p in eligible_anchors(passes, chosen, anchor_usage, reuse=allow_anchor_reuse):
+                        a_score = _anchor_score(p, chosen, stage, similarity, anchor_usage[p['run_id']])
                         if a_score > 0:
-                            eligible_anchors.append((a_score, tie(p['run_id']), p))
+                            ranked_anchors.append((a_score, tie(p['run_id']), p))
 
                 selected_anchors: list[dict[str, Any]] = []
                 anchor_scores: list[Fraction] = []
-                if eligible_anchors:
-                    eligible_anchors.sort(key=lambda row: (-row[0], row[1]))
-                    first_score, _, first_anchor = eligible_anchors[0]
+                if ranked_anchors:
+                    ranked_anchors.sort(key=lambda row: (-row[0], row[1]))
+                    first_score, _, first_anchor = ranked_anchors[0]
                     selected_anchors.append(first_anchor)
                     anchor_scores.append(first_score)
                     if sizing_mode == 'adaptive' and max_anchors >= 2:
-                        for cand_score, _, cand_anchor in eligible_anchors[1:]:
+                        for cand_score, _, cand_anchor in ranked_anchors[1:]:
                             if len(selected_anchors) >= max_anchors:
                                 break
                             if cand_anchor['task_id'] in {a['task_id'] for a in selected_anchors}:
                                 continue
                             # Add a second anchor only if it provides a distinct Near-Miss discipline
                             # and remains high-scoring (reduces regression blind spots).
-                            anchor_sep = Fraction(1) - _sim_z(first_anchor['task_id'], cand_anchor['task_id'], tokens, weights)
+                            anchor_sep = Fraction(1) - similarity(first_anchor['task_id'], cand_anchor['task_id'])
                             sub_diff = cand_anchor['sub_mechanism'] != first_anchor['sub_mechanism']
                             if cand_score >= Fraction(3, 2) and (sub_diff or anchor_sep >= Fraction(4, 5)):
                                 selected_anchors.append(cand_anchor)
@@ -265,7 +258,7 @@ def plan_stage_contrastive(
 
                 near_miss_score = sum(anchor_scores, Fraction()) / len(anchor_scores) if anchor_scores else Fraction(0)
                 total_score = mean_align + corroboration - sim_weight * mean_sim + anchor_weight * near_miss_score
-                complete = len(chosen) >= 2 and len(selected_anchors) >= 1
+                complete = len(chosen) >= 2 and bool(selected_anchors) and identity is not None
                 members_detail = [
                     {
                         'run_id': e['run_id'],
@@ -342,35 +335,7 @@ def plan_stage_contrastive(
     ))
 
     if not groups:
-        all_ids = [r.run_id for r in sorted(pool.records, key=lambda r: tie(r.run_id))]
-        identity0 = next(iter(partitions)) if partitions else None
-        groups.append({
-            'run_ids': all_ids,
-            'support_run_ids': [],
-            'identity': identity0,
-            'stage': 'residual',
-            'template_complete': False,
-            'anchor_missing': True,
-            'anchor_reused': False,
-            'evidence_purpose': 'residual_diagnostic',
-            'score': 0.0,
-            'score_breakdown': {'align_c': 0.0, 'failure_sim_z': 0.0, 'near_miss_anchor': 0.0},
-            'members_detail': [],
-            'quality': {
-                'members': len(all_ids),
-                'tasks': len({r.task_id for r in pool.records}),
-                'failure_evidence': 0,
-                'normal_anchors': 0,
-                'contrast_structure': False,
-                'identity_known': identity0 is not None,
-                'background_similarity': 0.0,
-                'failure_background_similarity': 0.0,
-                'unknown_members': len(all_ids),
-                'conflict_count': 0,
-                'gap_count': len(all_ids),
-                'discrimination': {'scope': 'residual_diagnostic', 'stage': 'residual', 'sizing_mode': sizing_mode},
-            },
-        })
+        groups = residual_groups(pool, identities, tie, sizing_mode)
 
     stage_dist: dict[str, dict[str, int]] = defaultdict(lambda: Counter())
     for e in stage_profiles['entries']:

@@ -70,7 +70,7 @@ class McpApplicationTests(unittest.IsolatedAsyncioTestCase):
         status = app.status
         self.assertEqual('ready', status.tool_services[0].state)
         self.assertEqual('Local host', status.tool_services[0].location)
-        panel = CommandRouter().execute(InteractiveCommand('lab'), app).text
+        panel = CommandRouter().execute(InteractiveCommand('status'), app).text
         self.assertIn('Tool services', panel)
         self.assertIn('stdio', panel)
         self.assertEqual(('SERVICE_KEY',), tuple(name for name in self.starts[0].environment_names if 'proxy' not in name.lower()))

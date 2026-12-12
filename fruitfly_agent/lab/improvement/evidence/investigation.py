@@ -1,6 +1,8 @@
 """Apply an explicit selection grant without changing retained batch records."""
 import json
 
+CONTEXT_PATH = 'grouping/context.json'
+
 
 def selected_records(request, artifacts):
     resources = [r for r in request.context if r.path == 'selection.json']
@@ -35,7 +37,24 @@ def selected_materials(request, artifacts, receipt):
     paths = case['material_paths']
     if len(paths) != len(set(paths)) or set(paths) - {r.path for r in receipt.artifacts}:
         raise ValueError('selected materials exceed execution grant')
-    from ..grouping import required_material_paths
     if required_material_paths(receipt, artifacts.read) - set(paths):
         raise ValueError('material selection omitted required mechanism evidence')
     return tuple(r for r in receipt.artifacts if r.path in paths)
+
+
+def required_material_paths(record, read=None) -> set[str]:
+    """Return required diagnostic/context paths when a record carries grouping context."""
+    has_marker = any(r.path in {CONTEXT_PATH, 'grouping/mechanisms.json', 'grouping/signals.json'} for r in record.artifacts)
+    if not has_marker:
+        return set()
+    candidates = {
+        CONTEXT_PATH,
+        'evidence/digest.json',
+        'evidence/events.json',
+        'diagnostics/execution-identity.json',
+        'diagnostics/execution-facts.json',
+        'diagnostics/termination.json',
+        'diagnostics/outcome.json',
+        'diagnostics/trajectory-status.json',
+    }
+    return {r.path for r in record.artifacts if r.path in candidates}

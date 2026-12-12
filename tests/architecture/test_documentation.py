@@ -150,3 +150,17 @@ class DocumentationTest(unittest.TestCase):
         metadata = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
         self.assertEqual('0.1', metadata['project']['version'])
         self.assertIn('| Version | 0.1 |', (ROOT / 'README.md').read_text(encoding='utf-8'))
+
+    def test_documented_experiment_commands_parse_offline(self):
+        import shlex
+        from fruitfly_agent.experiments.cli import parser
+
+        cli = parser()
+        prefixes = ('fruitfly-agent-lab ', '.venv/bin/fruitfly-agent-lab ',
+                    '.venv/bin/python -m fruitfly_agent.experiments ', '"$FRUITFLY_LAB" ')
+        for guide in documents():
+            for line in guide.read_text(encoding='utf-8').splitlines():
+                prefix = next((p for p in prefixes if line.startswith(p)), None)
+                if prefix:
+                    with self.subTest(guide=guide.name, command=line):
+                        cli.parse_args(shlex.split(line[len(prefix):]))

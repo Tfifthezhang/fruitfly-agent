@@ -38,6 +38,11 @@ allocation is 16 MB per artifact; it is not a selectable optimization mechanism.
 
 ## Optimize policy
 
+Each method's `defaults.yaml` supplies H instructions and numeric defaults to
+typed constructors and Catalog descriptors. Default references follow the owner
+on fresh assembly. Frozen candidates retain the selected values. Improvement
+edits `parameters.yaml` through owner grants and validation.
+
 Both owners expose H parameter targets through the ordinary Catalog path.
 Layered compaction grants thresholds, previews, recent-group/tail policy and
 readback guidance. Hybrid mode additionally grants summary guidance and request
@@ -56,8 +61,7 @@ owner definitions without host dispatch.
 
 Offline checks: `tests.lab.test_layered_compaction`,
 `tests.lab.test_layered_compaction_failures`, `tests.lab.test_working_memory`,
-`tests.run.test_layered_compaction` and
-`tests.lab.test_working_memory`.
+`tests.run.test_layered_compaction` and `tests.lab.test_reduction_safety`.
 
 ## Reuse shared services
 

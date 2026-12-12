@@ -42,14 +42,14 @@ not committed. Events and history use media-type markers, never Base64 data.
 
 Frontends consume Application and Interactive events. They do not construct Providers, read algorithm files, or decide candidate quality.
 
-`/lab` consumes the status snapshot's visible active component descriptions,
+`/status` and `/context` consume the status snapshot's visible active component descriptions,
 installed tool names and injected improvement availability. Run supplies component
 metadata independently of the experimental-mechanism ID collection. The command
 returns a read-only structured panel and plain-text fallback; terminal rendering
 owns section colors, alignment and width adaptation. Inspection makes no service
 queries, model calls or configuration changes. See [active harness inspection](terminal/README.md#inspect-the-active-harness).
 
-Welcome, `/lab` and `/status` distinguish the local workspace from the optional
+Welcome and `/status` distinguish the local workspace from the optional
 execution-environment view. Remote execution includes its server/port and working
 directory. These are active runtime facts, independent of saved drafts and ongoing
 connection health. Failed replacement retains the previous facts. Built-in chat
@@ -72,7 +72,10 @@ Configuration and model setup come from the injected RuntimeFactory/controller. 
 
 Each runtime capability is optional and independently injected. Use explicit `candidates=` and `task_packs=` fields even when one object implements several contracts. Missing query capabilities return empty candidate lists or unavailable material status; operations requiring a missing service raise an explicit error. Protocol and view definitions belong to `contracts/`. The package-level `fruitfly_agent.interactive` API exports the usual Application, concrete RuntimeHandle, Session, views, and terminal entries. Internal consumers import their owning modules directly.
 
-Application retains the only application lifecycle state and submission lock. [Application](application/application.py) owns a task, progress, cancellation, and observer isolation through execution/completion callbacks; it cannot grant execution permission or activate a runtime. [TaskMaterials](session/materials.py) reads public canonical items and creates correction provenance. Application checks that saving is allowed before delegating. Task examples support Harness improvement and evaluation; saving does not train a model or alter conversation facts.
+[Application](application/README.md) owns the submission lock, cancellation,
+runtime activation and retirement. [TaskMaterials](session/materials.py) reads
+canonical items and records correction provenance. Saving an example leaves
+conversation facts unchanged and starts no training.
 
 To add a frontend, consume Application's public operations and the capability protocols. To add a terminal command, use the [command extension interface](terminal/README.md#register-a-command). Concrete mechanisms and scoring stay with Lab and the host.
 
@@ -80,8 +83,7 @@ Replacement paths share preparation and retirement: start resources, bind events
 
 Resume continues canonical history in the original file with the selected current configuration. Discovery exposes availability/reasons rather than filtering by the active manifest digest. Run records changed environments after successful startup; history display never triggers model/tool replay. Daily `/skills` and `/memory` inspect retained content through injected
 services. Advanced H/S/I experiments use the independent experiment CLI and file
-configuration. Programmatic search, candidate and task-material capabilities stay
-available to embedding hosts. Container benchmark evaluation belongs to the
+configuration. Embedding hosts can supply candidate review and task materials independently. Container benchmark evaluation belongs to the
 optional external Eval CLI.
 
 ## Modules
@@ -89,7 +91,7 @@ optional external Eval CLI.
 | Package | Owns | May consume |
 |---|---|---|
 | [Contracts](contracts/README.md) | Runtime/service protocols, command envelopes, events, and frontend views | Contracts and public Core types |
-| [Application](application/README.md) | Lifecycle, work exclusion, improvement tasks, and concrete runtime resource ownership | Contracts, Session helpers, and interaction mechanisms |
+| [Application](application/README.md) | Lifecycle, input queues, capability queries and runtime ownership | Contracts, Session helpers, and interaction mechanisms |
 | [Session](session/README.md) | Core integration, canonical conversation projections, and correction material extraction | Contracts, interaction mechanisms, and Core |
 | [Interaction](interaction/README.md) | Generic command routing, event dispatch, and authorization | Contracts and public Core permission types |
 | [Terminal](terminal/README.md) | Frontend composition, input, rendering, and registered features | Contracts, generic interaction commands, and terminal infrastructure |
@@ -111,7 +113,7 @@ Model setup fields use `kind="constant"` for service-selected values and `kind="
 
 `/status` reports `messages` as the number of committed canonical Session messages, including user inputs, assistant responses and individual tool results. It is not a conversation-turn count or the length of the model projection. The count includes messages committed during an active run, survives context reduction and restores from original message records. Metadata, compaction records, streamed text fragments and queued inputs that have not become messages do not increase it. Reading status inspects the current Session records without preparing a request, invoking a model or changing storage. Embedded sessions without a Session store fall back to the retained in-memory message count.
 
-After the model/workspace/session state and pending candidates, `/status` displays context usage as a 20-cell ASCII bar and percentage of the configured window, followed by the session's compaction count. Usage prefers the prepared-input estimate, then falls back to a same-model Provider receipt; the line labels the source and last-request scope. The bar fills to at most 100%, while the percentage preserves values above capacity. Missing capacity or matching measurements yields `unknown` without a bar. `compaction_count` counts committed reductions, excludes cancelled or invalid proposals, accumulates across turns, and restores from persisted compaction entries.
+Alongside the model/workspace/session state, `/status` displays context usage as a 20-cell ASCII bar and percentage of the configured window, followed by the session's compaction count. Usage prefers the prepared-input estimate, then falls back to a same-model Provider receipt; the line labels the source and last-request scope. The bar fills to at most 100%, while the percentage preserves values above capacity. Missing capacity or matching measurements yields `unknown` without a bar. `compaction_count` counts committed reductions, excludes cancelled or invalid proposals, accumulates across turns, and restores from persisted compaction entries.
 
 Async cancellation cannot preempt synchronous file I/O, abandoned thread work, or arbitrary noncooperating code. Cleanup does not undo completed external effects. If quiescence exceeds its deadline, closing remains incomplete rather than closing resources still in use.
 
@@ -142,3 +144,9 @@ continues. Observation does not resume a model or infer a task conclusion.
 Terminal image input uses [structured prompt drafts](terminal/features/composer/README.md).
 Images enter through clipboard paste, dropped paths or explicit `@` references;
 submission still uses the ordinary image blocks and Application lifecycle.
+
+The terminal exposes `/model [ALIAS]` for an idle, persisted model switch and `/new`
+for a fresh Session from saved configuration. Both reject existing configuration
+drafts. Application owns preparation, replacement and failure retention. Active
+model aliases come from the runtime manifest. `/tasks` combines independent monitor
+views without merging their services. See [terminal shortcuts](terminal/README.md#switch-models-and-start-fresh).

@@ -242,6 +242,7 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                              cwd: Path, *, open_workspace=None) -> AgentApplication | None:
     notice = ''
     configure = getattr(args, 'configure', False)
+    automatic_start = not configure and sys.stdin.isatty() and sys.stdout.isatty()
     from .storage.projects import ProjectStore
     from .adapters.projects import ProjectService
     from fruitfly_agent.interactive.terminal.features.startup.projects import choose
@@ -310,14 +311,17 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
             current_entry = next((item for item in projects.entries()
                 if item.identity == (pending_project.identity if pending_project else local_identity)), None)
             project_label = current_entry.name if current_entry else cwd.name
-            action = panel.run(replace(snapshot, working_directory=project_label + ' · ' + (
+            panel_snapshot = replace(snapshot, working_directory=project_label + ' · ' + (
                 pending_project.directory if pending_project else str(cwd)),
                 save_before_start=save_before_start,
                 saved_model=(saved_view.model_profile or '') if saved_view and saved_view.ready else '',
                 reload_available=not save_before_start and any(
                     problem.code in {'source_changed', 'invalid_profile_source', 'invalid_catalog'}
-                    for problem in configuration_view.problems)),
-                notice=notice)
+                    for problem in configuration_view.problems))
+            # At most one automatic attempt. Recovery always requires an action.
+            start_now = automatic_start and snapshot.ready
+            automatic_start = False
+            action = 'start' if start_now else panel.run(panel_snapshot, notice=notice)
             if action == 'exit':
                 return None
             if action == 'configure':
@@ -372,7 +376,7 @@ async def _start_interactive(args: argparse.Namespace, factory: RunApplicationFa
                 prepare_storage = getattr(factory, 'prepare_workspace_storage', None)
                 if prepare_storage is not None:
                     prepare_storage()
-                # The explicit Start choice also persists a synthesized first-run baseline.
+                # Starting also persists a synthesized first-run baseline.
                 if action == 'start' and save_before_start:
                     saved = factory.configuration.save()
                     if not saved.saved:

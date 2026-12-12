@@ -60,8 +60,18 @@ candidate; `bundle` names an explicit portable bundle path. `config` is an expli
 system file for a harness input, including initial fixed execution. No latest,
 score ranking or filesystem ordering selects a research origin.
 
-`reuse` permits identical completed-activity reuse; `fresh` requests another
-attempt; `retry-unresolved` explicitly authorizes retry after uncertain work.
+Select one `stages.<stage>.attempt` policy in the research document.
+
+| Policy | Effect |
+|---|---|
+| `reuse` | Reuse identical completed work when available. This is the default. |
+| `fresh` | Request another attempt. |
+| `retry-unresolved` | Authorize another attempt after uncertain work. External costs can recur. |
+
+With a research document, use `stages.group.position` for the zero-based group
+index. The CLI rejects `--position`, `--fresh`, `--retry-unresolved` and explicit
+bundle inputs alongside the document. This keeps the saved intent reproducible.
+
 A different result does not overwrite an existing output alias. Full reports remain
 retained even if projection/alias publication needs attention.
 
@@ -188,29 +198,27 @@ research artifact store; it is validated by its typed stage consumer. This also
 allows an unsubmitted draft to be granted through proposal `context` for explicit
 [owner-validated restoration](../lab/improvement/editor/README.md).
 
-Group accepts `stages.group.allowance.seconds` for its whole profiling invocation.
-It maps to the existing organizer role clock for this invocation; it does not
-change a later Organize stage allowance. Omission retains the shared default.
+## Select a group and reuse profiles
 
-In explicit model mode, `stages.group.context` may grant one analysis checkpoint
-instead of a frozen profile table. Checkpoint reuse requires the same pool; pending
-requests require `--retry-unresolved`. See the [Grouping owner](../lab/improvement/grouping/README.md#stage-execution-and-context-handoff)
-for output artifacts and cache identity. Analysis request limits count unresolved
-object opportunities, not executions. The experiment CLI returns 3 for unavailable
-or rejected content, 2 for invocation failures and 0 for accepted content.
+Set `stages.group.inputs.batches` to one frozen pool and use `position` to
+select a group. Only fixed selection accepts authored `members`. The
+[Grouping component](../lab/improvement/grouping/README.md) owns method and
+sizing. Contrastive groups can reuse permitted anchors. Residual runs and
+missing anchors remain visible in the plan.
 
-Research Group methods publish every execution in an automatic primary partition.
-`position` selects one plan group. Contrastive/version-space and execution controls
-use `batch_size` as a size target. Identifiability uses positive marginal evidence
-utility with `max_group_executions` and `max_group_characters` as caps, and rejects
-`batch_size`. It can explicitly reuse successful supporting anchors across groups. Missing mechanism evidence lowers reported quality without suppressing
-`batch.json`. Reuse frozen observations for later positions. See the
-[Grouping owner](../lab/improvement/grouping/README.md).
+| Input | Effect |
+|---|---|
+| `stages.group.allowance.seconds` | Bound this invocation using the organizer clock. A later Organize stage has its own allowance. |
+| `stages.group.context` | Grant one compatible `stage-profiles.json` or one model `checkpoint.json` artifact. |
+| `stages.group.attempt: retry-unresolved` | Explicitly authorize another attempt for unresolved work in the selected research document. |
+| `models.roles.grouping` in the system profile | Bind a model independently from the organizer and editor. Model profiling can incur charges. |
 
-Group preparation reports classify conditional versus required supplements.
-Explicit `stages.import.evidence_paths` remains the only archive supplementation
-operation. New pool identities require fresh checkpoints; Group never starts an
-Import automatically. Reused source profiles retain historical costs separately
-from new inference and expose effective observations in the analysis receipt.
+For recovery, follow [the checkpoint procedure](../lab/improvement/grouping/README.md#resume-interrupted-profiling).
+Each attempt consumes part of `profile_max_requests` for that invocation.
+Reusing accepted labels makes no new request for those records. Changes to the pool or profiling
+policy invalidate checkpoints. For missing material, configure
+`stages.import.evidence_paths` and explicitly run Import. See the
+[composition recipe](../../examples/experiments/grouping/README.md).
 
-For identifiable grouping, select the algorithm through the grouping component and bind models.roles.grouping in the system configuration. Reuse frozen profiles across positions. Organizer and editor model roles resolve independently; selecting the grouping model does not select either downstream model.
+The experiment CLI returns 0 for accepted content, 2 for invocation failures
+and 3 for rejected or unavailable content.

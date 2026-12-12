@@ -1,6 +1,6 @@
 """Shared default optimization admission and inspectable field-level scope."""
 from .components import resolve_harness
-from .configuration import configuration_inventory, edit_grants, validate_component_options
+from .inventory import configuration_inventory, edit_grants, validate_component_options
 
 
 def select_default_components(components, *, roles=None, capabilities=None):

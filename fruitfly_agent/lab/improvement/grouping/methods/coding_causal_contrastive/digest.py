@@ -118,22 +118,39 @@ def extract_digest(task, record, read, *, max_characters: int = 6500) -> dict[st
     return _build_digest(task, record, read, 'unknown', '', max_characters=max_characters)
 
 
-def extract_digest_for_pool(pool, task, record, read, *, max_characters: int = 6500) -> dict[str, Any]:
+def extract_digest_for_pool(pool, task, record, read, *, max_characters: int = 6500, include_prompt: bool = True) -> dict[str, Any]:
     """Build a bounded, deterministic digest using the full pool's outcome observations."""
     outcome_type, termination_reason = classify_outcome(pool, record, read)
-    return _build_digest(task, record, read, outcome_type, termination_reason, max_characters=max_characters)
+    return _build_digest(task, record, read, outcome_type, termination_reason,
+                         max_characters=max_characters, include_prompt=include_prompt)
 
 
-def _build_digest(task, record, read, outcome_type: str, termination_reason: str, *, max_characters: int) -> dict[str, Any]:
+def _build_digest(task, record, read, outcome_type: str, termination_reason: str, *,
+                  max_characters: int, include_prompt: bool = True) -> dict[str, Any]:
     name = task_display_name(task, record, read)
     events = extract_trajectory_events(record, read)
-    elapsed_s, unfinished, captured_files = extract_timing_and_artifacts(record, read)
+    timing = extract_timing_and_artifacts(record, read)
+    elapsed_s, unfinished, captured_files = timing
 
     persisted = read_or_build_digest(task, record, read) if outcome_type == 'unknown' else None
     if persisted is not None and persisted.get('features'):
         features = persisted['features']
     else:
-        features, _ = compute_trajectory_features(record, read, events=events)
+        features, _ = compute_trajectory_features(record, read, events=events, timing=timing)
+
+    offline_profile = _offline_stage_classification(outcome_type, features, task.instruction or '')
+    digest = {
+        'run_id': record.run_id,
+        'task_id': record.task_id,
+        'task_name': name,
+        'outcome_type': outcome_type,
+        'termination_reason': termination_reason,
+        'features': features,
+        'offline_profile': offline_profile,
+        'compact_text': '',
+    }
+    if not include_prompt:
+        return digest
 
     write_indices = [
         i for i, ev in enumerate(events)
@@ -142,7 +159,6 @@ def _build_digest(task, record, read, outcome_type: str, termination_reason: str
             or ((ev['tool'] or '').lower() == 'bash' and bool(WRITE_BASH_RE.search(ev['text'])))
         )
     ]
-    offline_profile = _offline_stage_classification(outcome_type, features, task.instruction or '')
 
     selected_indices: list[int] = []
     if len(events) <= 18:
@@ -193,14 +209,5 @@ def _build_digest(task, record, read, outcome_type: str, termination_reason: str
     if output_snippet:
         header += f'\nFinal output snippet: {output_snippet}'
     compact_text = header[:max_characters]
-
-    return {
-        'run_id': record.run_id,
-        'task_id': record.task_id,
-        'task_name': name,
-        'outcome_type': outcome_type,
-        'termination_reason': termination_reason,
-        'features': features,
-        'offline_profile': offline_profile,
-        'compact_text': compact_text,
-    }
+    digest['compact_text'] = compact_text
+    return digest

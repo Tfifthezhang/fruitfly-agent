@@ -2,7 +2,7 @@
 from fruitfly_agent.interactive.contracts.mechanism_setup import MechanismSetupService
 from fruitfly_agent.interactive.terminal.io.input import read_field_line
 from fruitfly_agent.interactive.terminal.io.live import InputInterrupted
-from .forms import FormIO, CANCELLED, select_field
+from .forms import FormIO, CANCELLED, select_field, step_progress
 from fruitfly_agent.interactive.terminal.io.secret import read_secret
 
 
@@ -12,7 +12,7 @@ def run_mechanism_setup(form: FormIO, service: MechanismSetupService, mechanism_
     secrets: dict[str, str] = {}
     total = len(setup.fields) + len(setup.credentials)
     def render(step, label, description, hint, notice=''):
-        form.renderer.render(title=f'Set up {setup.label} · Step {step} of {total}',
+        form.renderer.render(title=f'Set up {setup.label} · {step_progress(step, total)}',
             subtitle=f'{label}\n{description}\n{hint}\n\n{setup.guidance}', rows=(), selected=0,
             notice=notice, instructions='Enter to continue · /cancel to return without changes. Nothing is saved yet.')
     try:

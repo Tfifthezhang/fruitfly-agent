@@ -59,7 +59,7 @@ external-tool permission. Rebuilding or recovering creates fresh grants.
 Concise authorization metadata excludes argument values.
 
 Stdio always runs on the **local Agent host**, including when file and Bash tools
-use an SSH environment. `/lab` lists service name, transport, directory, selected
+use an SSH environment. `/status` lists service name, transport, directory, selected
 remote tools and observed state separately from the execution environment.
 Status makes no remote probes. MCP is a protocol boundary, not an OS sandbox;
 the server can use its own filesystem, network and installed dependencies.

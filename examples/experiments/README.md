@@ -9,7 +9,7 @@ See the [field guide](../../fruitfly_agent/experiments/CONFIGURATION.md) and
 | Recipe | Required material |
 |---|---|
 | [Selected-task validation](small-batch/README.md) | Exact prepared names, repeated baseline/candidate execution and offline comparison |
-| [Feedback composition](grouping/README.md) | Frozen pool, source-bound profiles, random/similarity/contrastive/finite-space controls |
+| [Feedback composition](grouping/README.md) | Frozen pools, task baselines, contrastive groups and profile reuse |
 | [Large retained batch](large-batch/README.md) | Explicit retained source; expanded stage and worker budgets; model stages incur charges |
 | [Independent research](research-stage.example.yaml) | Replace historical source paths; model stages need credentials |
 | [Default optimization scope](improvement-defaults.example.yaml) | Offline preview or explicit portable batch inputs |
@@ -21,15 +21,19 @@ See the [field guide](../../fruitfly_agent/experiments/CONFIGURATION.md) and
 
 ## Initialize and prepare
 
+Task-set initialization writes `.fruitfly/experiment.yaml`. Pass it explicitly to
+Improvement because the default Improvement file is `.fruitfly/improvement.yaml`.
+Model execution can incur charges. Preparation can download and start containers.
+
 ```bash
 fruitfly-agent-lab init --source task-set --benchmark terminal-bench-4
 # Configure model aliases, private credentials and Linux host paths first.
 fruitfly-agent-lab eval prepare --tasks-only
 fruitfly-agent-lab eval prepare
-fruitfly-agent-lab improvement show
-fruitfly-agent-lab improvement check
+fruitfly-agent-lab improvement show --config .fruitfly/experiment.yaml
+fruitfly-agent-lab improvement check --config .fruitfly/experiment.yaml
 # Executes exactly next.stage; model/task work incurs charges.
-fruitfly-agent-lab improvement step
+fruitfly-agent-lab improvement step --config .fruitfly/experiment.yaml
 ```
 
 Initialization makes no external request. Preparation may download/build/start

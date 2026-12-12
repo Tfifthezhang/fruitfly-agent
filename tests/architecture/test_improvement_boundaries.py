@@ -83,3 +83,10 @@ from fruitfly_agent.improvement.api import ResearchController, StageServices
 '''
         result = subprocess.run([sys.executable, '-B', '-c', source], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_shared_evidence_does_not_import_grouping(self):
+        root = ROOT / 'fruitfly_agent/lab/improvement/evidence'
+        violations = [(path.name, target) for path in root.rglob('*.py')
+                      for target in _project_imports(path)
+                      if target.startswith('fruitfly_agent.lab.improvement.grouping')]
+        self.assertEqual([], violations)

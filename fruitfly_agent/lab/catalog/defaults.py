@@ -6,7 +6,7 @@ from .parameters import decode_parameters
 
 
 def read_default(catalog, component_id):
-    from .configuration import configuration_surfaces
+    from .surfaces import configuration_surfaces
     surfaces = configuration_surfaces(catalog)
     if component_id in surfaces:
         _, surface = surfaces[component_id]

@@ -2,6 +2,8 @@
 
 [Up: Eval](../README.md)
 
+[Machine](#configure-a-machine) · [Selection](#inspect-selection-before-starting-containers) · [Run](#prepare-check-and-run) · [Stop](#stop-and-inspect-ownership) · [Evidence](#capture-task-evidence)
+
 Own machine settings, runtime and task preparation, dependency assets, environment
 probes and cancellation. Benchmark adapters declare datasets and selections.
 This package has no Terminal-Bench version or server-specific paths.

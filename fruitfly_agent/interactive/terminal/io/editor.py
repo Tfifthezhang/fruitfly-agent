@@ -24,7 +24,10 @@ class EditorDisplay(Protocol):
     def suspend(self) -> None: ...
     def write(self, text: str) -> int: ...
     def set_input(self, text: str, cursor: int) -> None: ...
-    def set_choices(self, labels: Sequence[str] = (), selected: int = 0) -> None: ...
+    def set_choices(self, labels: Sequence[str] = (), selected: int = 0, *,
+                    title: str | None = None, header: tuple[str, ...] | None = None,
+                    footer: str | None = None) -> None: ...
+    def scroll_choices(self, amount: int) -> None: ...
     def refresh(self) -> None: ...
     def handle_action(self, action: ViewAction) -> bool: ...
     def resume_live(self) -> None: ...
@@ -168,12 +171,16 @@ class IsolatedLineEditor:
             self._completion.clear()
             self.display.set_completions(CompletionView())
 
-    def set_choices(self, labels: Sequence[str] = (), request_id: str = "") -> None:
+    def set_choices(self, labels: Sequence[str] = (), request_id: str = "", *,
+                    title: str = '', header: tuple[str, ...] = (), footer: str = '') -> None:
         self._clear_completion()
         self._choice_request = request_id
         self._choices = tuple(labels)
         self._selected_choice = 0
-        self.display.set_choices(self._choices)
+        if title or header or footer:
+            self.display.set_choices(self._choices, title=title, header=header, footer=footer)
+        else:
+            self.display.set_choices(self._choices)
 
     def interrupt(self) -> None:
         self._interrupted.set()
@@ -363,6 +370,9 @@ class IsolatedLineEditor:
             sequence = _read_escape_sequence(descriptor, first)
             if sequence == b"\x1b":
                 return "\x00authorize:" + self._choice_request + ":3"
+            if sequence in {b'\x1b[5~', b'\x1b[6~'}:
+                self.display.scroll_choices(-1 if sequence == b'\x1b[5~' else 1)
+                return None
             if sequence in {b"\x1b[A", b"\x1b[B", b"\x1bOA", b"\x1bOB"}:
                 self._selected_choice = (self._selected_choice + (-1 if sequence.endswith(b"A") else 1)) % len(self._choices)
         self.display.set_choices(self._choices, self._selected_choice)

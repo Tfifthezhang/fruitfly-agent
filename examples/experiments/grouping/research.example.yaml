@@ -14,7 +14,7 @@ stages:
   group:
     inputs:
       batches: [{artifact: pool}]
-    # Reuse a profiles.json hash in the same store after a profiling run:
+    # Reuse a stage-profiles.json hash in the same store after a profiling run:
     # context: [{artifact: "sha256:<profiles-hash>"}]
     allowance:
       seconds: 1200

@@ -8,11 +8,29 @@ Own application state, execution permission, queued inputs, runtime switching, a
 |---|---|
 | [application.py](application.py): AgentApplication | Submit/queue/steer/cancel work; start, restore, rebuild, activate, and close runtimes |
 | [runtime.py](runtime.py): RuntimeHandle | Concrete resource owner; start once per component identity and close in reverse order |
-| [Application](application.py): ImprovementJob | Own improvement tasks, progress, cancellation, and completion callbacks |
 
-Construct AgentApplication with a [RuntimeFactory](../contracts/runtime.py). Application consumes the public handle protocol; the RuntimeHandle exported by this package is its default concrete implementation. Inject search, candidate, activation, task material, and authorization capabilities independently. Run performs concrete assembly.
+Construct `AgentApplication` with a [RuntimeFactory](../contracts/runtime.py).
+The factory supplies a handle that satisfies the runtime protocol. The default
+implementation is [RuntimeHandle](runtime.py). Run assembles concrete resources.
 
-The Application submission lock and state checks authorize work. ImprovementJob uses injected execution/completion callbacks and cannot activate a runtime. Optional host submission receipts persist intent before scheduling and finish a run cancelled before execution. Application exposes optional history/log queries independently of candidate publication. Its method query returns `None` when an embedding has no method catalog, and an empty tuple when the catalog has no compatible method; only the former permits the configured-host fallback. Correction operations delegate to [Session materials](../session/README.md) after Application permission checks. Failed preparation/startup retains the incumbent; failed retirement is recorded after a successful switch. Shutdown waits are bounded and retain resources still in use.
+## Inspect research capabilities
+
+Application exposes `workflow_configuration()` and `improvement_targets()`
+through the injected Improvement service. History and log queries are optional.
+With a service present, a missing history query returns an empty tuple. Use the
+[experiment CLI](../../experiments/README.md) to execute a research stage.
+Candidate review and task materials are independently available.
+
+Saving a correction requires an idle Application with no pending inputs.
+[Session materials](../session/README.md) own provenance. Reviewing retained
+experience uses the same idle check and requires the host's review capability.
+
+## Replace a runtime
+
+The submission lock and state checks control admission. If preparation or
+startup fails, the current runtime stays active. After a successful switch,
+Application records failures to retire the previous handle. Shutdown waits
+are bounded and resources still in use remain owned.
 
 `apply_configuration()` accepts idle applications with no queued work. It calls
 the injected Factory's `prepare_configuration(session_path=...)` with the current

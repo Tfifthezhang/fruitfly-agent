@@ -6,6 +6,8 @@ Existing Agent and execution hosts retain raw records. This module organizes
 those records without another recorder or model request. Editors and evaluators
 share the same granted evidence service.
 
+[Coverage](#inspect-coverage-and-source-relationships) · [Execution facts](#inspect-compact-execution-facts) · [Read limits](#bound-an-investigation) · [Large batches](#investigate-large-batches) · [Source events](#decode-complete-event-units)
+
 | Layer | Content |
 |---|---|
 | Overview | Task, output excerpt/reference, deliverables, termination and usage |
@@ -181,6 +183,17 @@ See [reuse operations](../DEVELOPER_GUIDE.md#reuse-completed-organization-parts)
 
 ## Inspect compact execution facts
 
+[ObservationIndex](observations.py) indexes the batch once by run ID. Each
+lookup retains source order and conflicting rows. Only eligible execution
+observations determine an official outcome. Conflicts remain unknown.
+
+[Digest loading](digest.py) checks the execution, status, signal sections and
+raw artifact references before reuse. It recomputes the outcome from current
+observations and diagnostics. A missing or incompatible digest is rebuilt.
+[Investigation](investigation.py) owns the shared material paths. Grouping
+consumes them without selecting a method inside Evidence.
+
+
 Batch execution rows include recorded elapsed time, model calls, scoped usage,
 tool counters and material/harness/condition/state identities. Missing facts and
 usage remain unknown. Turn-level counts remain separate from execution totals.
@@ -289,7 +302,7 @@ mechanism inference or model request.
 
 Offline checks: `tests.lab.test_evidence_source_units`.
 
-Grouping eligibility, 4-stage contrastive batching, and context attachment belong to
+Grouping eligibility, contrastive selection and context attachment belong to
 [Grouping](../grouping/README.md). Evidence continues to own exact granted body
 decoding and deterministic 5-dimension `digest.json` summaries; it does not infer
 task correctness.

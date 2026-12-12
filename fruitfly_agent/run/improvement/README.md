@@ -81,3 +81,11 @@ next role's automatic evidence grant. See [storage](../storage/README.md#retain-
 Proposal decisions are separate from candidate identity and activation. A stage
 that retains its baseline or requests evidence has no new executable candidate;
 select an explicit baseline configuration for a baseline execution.
+
+## Check a candidate before activation
+
+[Materialization](materialization.py) captures the profile, model source and
+state needed to export an isolated candidate. [Verification](verification.py)
+checks the candidate against its parent, stored artifact and prepared runtime.
+[RunApplicationFactory](../application.py) supplies the active dependencies
+and keeps lifecycle decisions with the host.

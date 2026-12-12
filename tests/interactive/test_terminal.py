@@ -21,6 +21,46 @@ from tests.support.terminal import TerminalSessionStub
 
 
 class TerminalFrontendTest(unittest.IsolatedAsyncioTestCase):
+    async def test_retired_commands_are_absent_and_never_reach_the_provider(self):
+        provider = FauxProvider()
+        session = offline_session(provider=provider)
+        output = io.StringIO()
+        names = ('lab', 'subagent', 'operations', 'skill-creator')
+        frontend = TerminalFrontend(session, input_stream=io.StringIO(), output_stream=output,
+            line_editor=ScriptedLines(*('/' + name for name in names), '/exit'))
+        self.assertFalse(set(names) & {item.name for item in frontend.command_descriptions()})
+        await frontend.run()
+        for name in names:
+            self.assertIn(f'unknown command: /{name}; use /help', output.getvalue())
+        self.assertEqual(provider.calls, [])
+
+    async def test_builtin_inline_authorization_keeps_details_transient_across_selection(self):
+        output = TtyStringIO()
+        display = InlineTerminalDisplay(output, rows=8, columns=44)
+        editor = IsolatedLineEditor(io.StringIO(), display)
+        with patch.dict('os.environ', {'TERM': 'xterm-256color'}, clear=True), patch(
+                'fruitfly_agent.interactive.terminal.frontend.create_inline_terminal', return_value=(display, editor)):
+            frontend = TerminalFrontend(offline_session(), input_stream=io.StringIO(), output_stream=output)
+            display.activate()
+            try:
+                await frontend._render_event(AuthorizationRequested(run_id='', request_id='request',
+                    tool_name='inspect', operation='read', targets=('/outside/full-target',),
+                    summary='Complete operation details', session_label='Allow reads in /outside for this session'))
+                display.set_choices(editor._choices, 1)
+                self.assertEqual(output.getvalue().count('❯ 1. Allow once'), 1)
+                self.assertIn('Target: /outside/full-target', display._choice_header)
+                self.assertEqual(editor._choice_request, 'request')
+                self.assertEqual(display._pending_output, '')
+                self.assertNotIn('Permission required:', output.getvalue())
+                start = len(output.getvalue())
+                await frontend._render_event(AuthorizationResolved(run_id='', request_id='request', operation='read', choice='once'))
+                self.assertEqual(display._choice_header, ())
+                self.assertIn('✓ Allowed once', output.getvalue()[start:])
+                self.assertNotIn('full-target', output.getvalue()[start:])
+            finally:
+                await frontend.renderer.close()
+                display.suspend()
+
     async def test_permission_menu_uses_exact_scope_and_clears_on_resolution(self) -> None:
         session = offline_session()
         output = TtyStringIO()
@@ -48,7 +88,7 @@ class TerminalFrontendTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(editor._choices, ())
                 resolved = output.getvalue()[start:]
                 self.assertNotIn("Allow reads", resolved)
-                self.assertIn("permission: deny", resolved)
+                self.assertIn("✗ Denied", resolved)
                 self.assertIn("❯ ", resolved)
                 self.assertNotIn("╭", resolved)
             finally:
@@ -239,7 +279,7 @@ class TerminalFrontendTest(unittest.IsolatedAsyncioTestCase):
         output = io.StringIO()
         frontend = TerminalFrontend(
             app,
-            input_stream=io.StringIO("/status\n/lab\n/trace\n/exit\n"),
+            input_stream=io.StringIO("/status\n/context\n/trace\n/exit\n"),
             output_stream=output,
         )
 
@@ -248,9 +288,10 @@ class TerminalFrontendTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code, 0)
         rendered = output.getvalue()
         self.assertIn("FruitFlyAgent interactive", rendered)
-        self.assertIn("model: offline-model", rendered)
-        self.assertIn("Lab · Active session", rendered)
-        self.assertIn("Other\n  test-mechanism  Enabled", rendered)
+        self.assertIn("offline-model", rendered)
+        self.assertIn("Status · Active session", rendered)
+        self.assertIn("test-mechanism", rendered)
+        self.assertIn("Enabled", rendered)
         self.assertIn("trace: empty", rendered)
         self.assertNotIn("\x1b", rendered)
         self.assertEqual(rendered.count("FruitFlyAgent interactive"), 1)

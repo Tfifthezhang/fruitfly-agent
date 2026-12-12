@@ -13,6 +13,18 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class TerminalMarkdownRendererTest(unittest.TestCase):
+    def test_code_uses_injected_color_depth_and_has_no_per_line_guides(self):
+        from fruitfly_agent.interactive.terminal.io.theme import Theme
+        source = '```python\nprint(0)\nprint(1)\n```\n'
+        plain = TerminalMarkdownRenderer(color=False).render(source)
+        for depth, expected in (('truecolor', '\x1b[38;2;'), ('ansi256', '\x1b[38;5;'), ('ansi16', '\x1b[')):
+            with self.subTest(depth=depth):
+                text = TerminalMarkdownRenderer(theme=Theme(depth)).render(source)
+                self.assertIn(expected, text)
+                self.assertEqual(ANSI.sub('', text), plain)
+                self.assertNotIn('│', text)
+                self.assertIn('    print(0)\n    print(1)', ANSI.sub('', text))
+
     def test_long_table_cells_preserve_all_text_at_every_width(self):
         path = '/workspace/very-long-directory/complete-file-name.jsonl'
         detail = '完整说明éＡＢand-all-remaining-content'
@@ -22,7 +34,7 @@ class TerminalMarkdownRendererTest(unittest.TestCase):
                 rendered = TerminalMarkdownRenderer(columns=width, color=False).render(source)
                 self.assertNotIn('…', rendered)
                 self.assertTrue(all(cell_width(line) <= width for line in rendered.splitlines()))
-                if '┌' in rendered:
+                if '╭' in rendered:
                     rows = [line.split('│')[1:-1] for line in rendered.splitlines() if line.startswith('│')]
                     self.assertEqual(''.join(row[0].strip() for row in rows), 'Path' + path)
                     self.assertEqual(''.join(row[1].strip() for row in rows), 'Detail' + detail)
@@ -66,15 +78,15 @@ class TerminalMarkdownRendererTest(unittest.TestCase):
         )
 
         self.assertIn("\x1b[1;34mHeading\x1b[0m", rendered)
-        self.assertIn("\x1b[1mbold\x1b[0m", rendered)
-        self.assertIn("\x1b[36mcode\x1b[0m", rendered)
+        self.assertIn("\x1b[1;39mbold\x1b[0m", rendered)
+        self.assertIn("\x1b[34mcode\x1b[0m", rendered)
 
     def test_fenced_code_is_highlighted_without_fence_markers(self) -> None:
         rendered = TerminalMarkdownRenderer(color=True).render(
             "```python\nprint(1)\n```\n"
         )
 
-        self.assertIn("  python", ANSI.sub("", rendered))
+        self.assertIn("  ╭─ python", ANSI.sub("", rendered))
         self.assertIn("    print(1)", ANSI.sub("", rendered))
         self.assertNotIn("```", rendered)
         self.assertIn("\x1b[", rendered)
@@ -88,7 +100,7 @@ class TerminalMarkdownRendererTest(unittest.TestCase):
         table = TerminalMarkdownRenderer(columns=40, color=False).render(source)
         records = TerminalMarkdownRenderer(columns=10, color=False).render(source)
 
-        self.assertIn("┌", table)
+        self.assertIn("╭", table)
         self.assertIn("│ Ｈｉ", table)
         self.assertIn("Name: Ｈｉ", records)
         self.assertIn("Count: 2", records)

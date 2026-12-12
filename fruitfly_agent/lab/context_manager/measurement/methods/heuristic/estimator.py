@@ -1,14 +1,14 @@
-"""Token estimation — cheap, conservative, research-swappable.
+"""Estimate text and images for the shared request meter.
 
-Conservative character heuristic for CJK text: CJK chars count as 1 token, other
-chars as chars/4. Researchers can plug their own estimator through each
-algorithm's configuration.
+The CJK heuristic counts a CJK character as one token and other characters
+as quarter tokens. Round each text estimate up to a whole token.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Callable
 
 from fruitfly_agent.core.data_model import (
@@ -33,15 +33,23 @@ _CJK_RANGES = (
 )
 
 
+_CJK = re.compile('[' + ''.join(chr(lo) + '-' + chr(hi) for lo, hi in _CJK_RANGES) + ']+')
+
+
 def count_cjk_chars(text: str) -> int:
-    return sum(1 for c in text if any(lo <= ord(c) <= hi for lo, hi in _CJK_RANGES))
+    if text.isascii():
+        return 0
+    return sum(match.end() - match.start() for match in _CJK.finditer(text))
+
+
+def text_units(text: str) -> int:
+    """Unrounded quarter tokens for additive prompt sizing."""
+    return len(text) + 3 * count_cjk_chars(text)
 
 
 def estimate_tokens(text: str) -> int:
     """chars/4 heuristic with CJK chars counting as one token each."""
-    cjk = count_cjk_chars(text)
-    other = len(text) - cjk
-    return math.ceil(cjk + other / 4)
+    return (text_units(text) + 3) // 4
 
 
 def estimate_tokens_chars_div_4(text: str) -> int:

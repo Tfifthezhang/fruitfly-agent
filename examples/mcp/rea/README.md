@@ -33,7 +33,7 @@ with the `mcp` subcommand. No `npx` download occurs on Agent startup.
 `REA_MCP_INPUT_SCHEMA_PROFILE=compact` uses REA's own compact declarations;
 FruitFlyAgent preserves those schemas without removing validation constraints.
 
-Enable `mcp-tools`, review startup and inspect `/lab`. Ask the Agent to call the
+Enable `mcp-tools`, review startup and inspect `/status`. Ask the Agent to call the
 selected operation with the absolute path to `fixture/` from this example.
 A direct no-model check is also available:
 

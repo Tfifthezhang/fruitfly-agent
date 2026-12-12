@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 from fruitfly_agent.improvement.execution.facts import read_facts
+from .observations import ObservationIndex
 from .summaries import execution_summary
 from .statistics import batch_statistics
 
@@ -15,10 +16,7 @@ def context_observations(context, artifacts):
 
 def batch_view(tasks, records, observations, artifacts):
     """Separate receipt status, observed values and unknown execution diagnostics."""
-    by_run: dict[str, list[dict]] = {}
-    for item in observations:
-        if isinstance(item, dict) and item.get('run_id'):
-            by_run.setdefault(item['run_id'], []).append(item)
+    index = ObservationIndex(observations)
     rows = []
     for receipt in records:
         prefix = 'context/executions/' + receipt.run_id
@@ -27,8 +25,8 @@ def batch_view(tasks, records, observations, artifacts):
         provenance = json.loads(artifacts.read(termination.artifact_id)) if termination else {}
         rows.append({**execution_summary(receipt, facts),
             'termination_source': provenance.get('source', 'unavailable'),
-            'observations': by_run.get(receipt.run_id, []),
-            'observation_supply': 'available' if receipt.run_id in by_run else 'not_supplied',
+            'observations': list(index.for_run(receipt.run_id)),
+            'observation_supply': 'available' if index.for_run(receipt.run_id) else 'not_supplied',
             'metadata': prefix + '/metadata.json',
             'overview': prefix + '/evidence/overview.json' if any(r.path == 'evidence/overview.json' for r in receipt.artifacts) else None})
     return {'statistics.json': batch_statistics(rows, observations), 'overview.json': {'task_count': len(tasks), 'execution_count': len(records),

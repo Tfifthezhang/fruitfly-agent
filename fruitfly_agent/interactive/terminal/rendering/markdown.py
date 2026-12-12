@@ -17,11 +17,12 @@ from typing import Sequence
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from pygments import highlight
-from pygments.formatters import TerminalFormatter
+from pygments.formatters import TerminalFormatter, Terminal256Formatter, TerminalTrueColorFormatter
 from pygments.lexers import TextLexer, get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from fruitfly_agent.interactive.terminal.io.text import cell_width, pad_cells, wrap_cells
+from fruitfly_agent.interactive.terminal.io.theme import Theme
 from .math import block_math, inline_math
 
 
@@ -50,9 +51,11 @@ class MarkdownUpdate:
 class TerminalMarkdownRenderer:
     """Render a complete Markdown fragment as terminal-oriented text."""
 
-    def __init__(self, *, columns: int = 80, color: bool = True) -> None:
+    def __init__(self, *, columns: int = 80, color: bool = True, theme: Theme | None = None) -> None:
         self.columns = max(4, columns)
         self.color = color
+        self.theme = theme if color and theme is not None else Theme('ansi16' if color else 'none')
+        self.color = color and self.theme.depth != 'none'
         self._parser = (
             MarkdownIt("commonmark", {"html": False})
             .enable("table")
@@ -89,7 +92,7 @@ class TerminalMarkdownRenderer:
                 inline = _first_inline(tokens, index + 1, close)
                 level = int(token.tag[1:]) if token.tag.startswith("h") else 3
                 marker = "◆" if level == 1 else ("▸" if level == 2 else "•")
-                color = "36" if level == 1 else ("34" if level == 2 else "")
+                color = "33" if level == 1 else ("34" if level == 2 else "")
                 body = self._render_inline(
                     inline.children if inline is not None else (),
                     base_styles=tuple(code for code in ("1", color) if code),
@@ -213,14 +216,19 @@ class TerminalMarkdownRenderer:
                 lexer = get_lexer_by_name(language) if language else TextLexer()
             except ClassNotFound:
                 lexer = TextLexer()
-            rendered = highlight(safe, lexer, TerminalFormatter()).rstrip("\n")
+            style = 'friendly' if self.theme.light else 'monokai'
+            formatter = (TerminalTrueColorFormatter(style=style) if self.theme.depth == 'truecolor'
+                         else Terminal256Formatter(style=style) if self.theme.depth == 'ansi256'
+                         else TerminalFormatter())
+            rendered = highlight(safe, lexer, formatter).rstrip("\n")
         else:
             rendered = safe
         label = language or "code"
-        lines = [self._paint(f"  {label}", "2")]
+        lines = [self._paint(f"  ╭─ {label}", "2")]
         lines.extend(f"    {line}" for line in rendered.splitlines())
         if not safe:
             lines.append("    ")
+        lines.append(self._paint('  ╰─', '2'))
         return lines
 
     def _render_table(
@@ -290,7 +298,7 @@ class TerminalMarkdownRenderer:
             raw = left + middle.join("─" * (width + 2) for width in widths) + right
             return self._paint(raw, "2")
 
-        output = [border("┌", "┬", "┐")]
+        output = [border("╭", "┬", "╮")]
         for row_index, row in enumerate(rows):
             wrapped = [wrap_cells(value, widths[column]) for column, value in enumerate(row)]
             for line_index in range(max(map(len, wrapped))):
@@ -309,7 +317,7 @@ class TerminalMarkdownRenderer:
                 output.append(f"{divider} " + f" {divider} ".join(cells) + f" {divider}")
             if row_index + 1 == header_rows and row_index < len(rows) - 1:
                 output.append(border("├", "┼", "┤"))
-        output.append(border("└", "┴", "┘"))
+        output.append(border("╰", "┴", "╯"))
         return output
 
     def _render_table_as_records(
@@ -388,19 +396,28 @@ class TerminalMarkdownRenderer:
         active = [code for code in codes if code]
         if not self.color or not active or not text:
             return text
-        return f"\033[{';'.join(active)}m{text}{_RESET}"
+        flattened = ';'.join(active).split(';')
+        token = ('brand' if '33' in flattened else 'brand_alt' if '34' in flattened or '36' in flattened
+                 else 'muted' if '2' in flattened else 'fg')
+        prefix = self.theme.prefix(token, bold='1' in flattened, italic='3' in flattened)
+        if '9' in flattened:
+            prefix += '\x1b[9m'
+        if '4' in flattened:
+            prefix += '\x1b[4m'
+        return prefix + text + _RESET
 
 
 class MarkdownStreamPresenter:
     """Incrementally render stable blocks and replace the unfinished preview."""
 
-    def __init__(self, *, columns: int = 80, color: bool = True) -> None:
+    def __init__(self, *, columns: int = 80, color: bool = True, theme: Theme | None = None) -> None:
         self.columns = max(4, columns)
         self.color = color
         self._pending = ""
         self._renderer = TerminalMarkdownRenderer(
             columns=self.columns,
             color=self.color,
+            theme=theme,
         )
         self._preview = ""
         self._preview_source_size = 0

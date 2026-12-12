@@ -57,8 +57,6 @@ class StartupTerminalTests(unittest.TestCase):
         for term in ('xterm-256color', 'dumb'):
             for actual_signal in (False, True):
                 with self.subTest(term=term, actual_signal=actual_signal), TerminalProcess(CODE, term=term) as process:
-                    process.read_until('Start session')
-                    process.send(b'\r')
                     process.read_until('START-WAITING')
                     if actual_signal:
                         process.signal()
@@ -84,8 +82,6 @@ class StartupTerminalTests(unittest.TestCase):
             "        factory_for_approval = factory\n        factory.configuration.save()")
         for term in ('xterm-256color', 'dumb'):
             with self.subTest(term=term), TerminalProcess(code, term=term) as process:
-                process.read_until('Start session')
-                process.send(b'\r')
                 process.read_until('Allow? [y/N]')
                 process.send(b'y\r')
                 process.read_until('APPROVAL-ACCEPTED=True')

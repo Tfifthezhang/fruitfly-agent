@@ -9,19 +9,20 @@ Present frontend events, canonical history, Markdown, and status. Rendering obse
 | [renderer.py](renderer.py): TerminalRenderer | Event display, stream output, history, and display cleanup |
 | [tools.py](tools.py) | Shared bounded argument/result summaries and sensitive argument-name redaction |
 | [history.py](history.py) | Static canonical conversation rendering |
-| [panels.py](panels.py) | Generic read-only command sections, title color blocks and responsive text rows |
+| [panels.py](panels.py) | Generic read-only command sections, fine section headings and responsive text rows |
 | [markdown.py](markdown.py) | Markdown formatting and streamed presentation |
-| [welcome.py](welcome.py), [branding.py](branding.py) | Width-based welcome layout, full/small fly marks and project identity |
+| [welcome.py](welcome.py), [branding.py](branding.py) | Bounded welcome card, semantic multicolor fly assets and compact marks |
+| [status_bar.py](status_bar.py) | Passive last-request occupancy and installed environment summary |
+| [authorization.py](authorization.py) | Complete permission facts for a generic transient choice frame |
 
 Use [Contracts](../../contracts/README.md) for event/status/history inputs and [I/O](../io/README.md) for safe text, terminal capabilities, and inline display primitives. This layer never imports features or TerminalFrontend.
 
 `TerminalRenderer.write_command_result` renders an optional structured panel or
 the existing text fallback. `panels.panel_result` builds both representations
 from one panel, so snapshot commands retain identical sections in plain output. Panel rendering knows no command names or algorithm
-implementations. Category hints select short title background blocks with explicit
-foreground/background pairs; body text retains the terminal's ordinary colors.
-Unknown categories use a default style. `NO_COLOR`, dumb terminals and redirected
-output retain plain section headings and spacing. Narrow terminals stack and wrap
+implementations. ANSI section headings use fine rules and semantic accents; body text retains the
+terminal's ordinary foreground. No full background title blocks are used. `NO_COLOR`, dumb terminals and redirected
+output retain the same sections without ANSI styling. Narrow terminals stack and wrap
 label/value rows, including wide characters; metadata control characters are
 escaped. Panels do not create another input reader or change runtime state.
 
@@ -30,7 +31,7 @@ Submitted input is echoed once with an accented bold `❯` prefix, `│` continu
 Live reasoning text, including Provider reasoning summaries, is hidden from the transcript. Existing activity events show reasoning status and elapsed time in the inline display; non-interactive output prints activity milestones without animation. Hidden reasoning deltas do not flush Markdown, add blank lines, or reset activity timing. Completion, failure, cancellation, and renderer cleanup clear the activity display. Hiding text does not reduce model reasoning usage or add model requests.
 
 ```bash
-.venv/bin/python -m unittest tests.interactive.test_lab tests.interactive.test_input_emphasis tests.interactive.test_terminal_renderer tests.interactive.test_markdown tests.interactive.test_welcome tests.interactive.test_conversation -v
+.venv/bin/python -m unittest tests.interactive.test_active_inspection tests.interactive.test_input_emphasis tests.interactive.test_terminal_renderer tests.interactive.test_markdown tests.interactive.test_welcome tests.interactive.test_conversation -v
 ```
 
 Tool rows display the tool-owned action description with an explicit running,
@@ -64,19 +65,18 @@ use the shared Unicode approximation; complex emoji sequences may vary by termin
 Append-only embeddings use the same streaming presenter; redirected streams keep
 source Markdown.
 
-Welcome layout measures glyph cell widths. Wide screens pair the full fly with the
-large wordmark; medium screens retain the full fly and use plain brand text.
-Narrow screens use a small fly mark, with a minimal variant for very small widths.
-Brand assets contain no layout logic. Welcome rendering reads no terminal state;
-its caller supplies width and display capabilities. Local workspace, execution
-label, optional server and execution directory appear in every layout and in
-plain output. Locations wrap without ellipsis. Short screens use native terminal
-scrollback in the built-in frontend.
+Welcome layout measures glyph cell widths. At 80 columns and above, a rounded
+card pairs a seven-row semantic fruit-fly mark with runtime details and command
+hints; its width stops at 108 cells. Smaller terminals use compact marks and a
+stacked layout. Full paths wrap without ellipsis, taking priority over height.
+Brand assets contain no terminal logic; callers supply color capabilities and
+theme. Narrow/short terminals may need native scrollback. Unicode cell widths
+remain approximate across terminal fonts.
 
 Welcome shows the activated model, prompt label, execution locations and session
 state, with `/config`, `/resume` and `/help` hints. It omits Prompt hashes, component
 counts and configuration drafts. Detailed runtime identity stays in `/status` and
-`/lab`. Long model labels and hints wrap to the supplied width. Welcome never
+`/context`. Long model labels and hints wrap to the supplied width. Welcome never
 opens setup or reads configuration files.
 
 Tool-owned `ToolPresentation` supplies deterministic operation, target and result
@@ -95,3 +95,23 @@ Visible response boundaries retain an elapsed-time marker before the answer.
 Completed, cancelled and failed submissions show total elapsed time when supplied.
 `formatting.py` formats duration and compact token units without changing events.
 Parallel child durations are not added to the parent wall time.
+
+## Render colors and permission facts
+
+Rendering consumes [Theme](../io/theme.py); it does not detect terminal state in
+pure formatting functions. Markdown selects the existing Pygments basic,
+256-color or true-color formatter from injected capabilities. Code keeps literal
+body lines without per-line border characters. Tables retain multiline wrapping
+and record fallback, with rounded outer corners.
+
+The built-in inline frontend keeps authorization facts and choices in one
+transient frame. Numbered/redirected rendering retains complete text. Resolution
+clears the frame and commits one decision receipt. Formatting never grants a
+permission or changes request identity.
+
+Command summaries use `Theme.box_card` on wide output and stacked open rows below
+54 cells. Plain text fallbacks keep complete rows without card borders. A neutral
+`CommandMeter` supplies recorded input, window and reserve; rendering never parses
+command names or requests measurements. Long command output and document bodies
+remain unframed. Welcome uses two columns from 80 cells, a single card from 56,
+and a compact emblem on narrower terminals.

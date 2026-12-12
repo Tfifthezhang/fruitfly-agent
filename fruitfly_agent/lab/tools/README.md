@@ -167,7 +167,7 @@ notifications do not invoke the model. There is no persistent job restart or
 scheduler for multiple independent user conversations.
 
 Run optionally adapts this service to Interactive's `OperationService`; the
-registered terminal `/operations [cancel HANDLE]` command consumes only that
+registered terminal `/tasks [cancel HANDLE]` command consumes only that
 capability. Existing Bash `start`, `poll`, `cancel` remain model-callable. Start
 returns control so the Agent can perform independent work; poll before depending
 on the result. Ordinary synchronous tools and model requests remain awaited.
@@ -185,7 +185,7 @@ or model quality. Runtime resources retire when their owning runtime closes.
 [Subagent tools](../agents/subagent/README.md#call-the-tools) are one optional
 configuration group: spawn, send, wait, status and cancel. Each tool has distinct
 model-facing instructions. They manage child Agent executions; Bash handles and
-`/operations` continue to describe background tool operations.
+`/tasks` continue to describe background tool operations.
 
 Managed operation observations include a bounded command description and output
 snapshot. Completed shell output is retained even when no live chunk was emitted.

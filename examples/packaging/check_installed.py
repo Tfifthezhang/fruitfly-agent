@@ -119,6 +119,8 @@ async def check(wheel: Path) -> None:
         check_frozen_runtime(root / 'source')
         installation = root / "prepared-installation"
         installation.mkdir()
+        agent.logs_dir = root / 'trial' / 'agent'
+        agent.logs_dir.mkdir(parents=True)
         agent.config_path = installation / "config.yaml"
         agent.model_catalog_path = installation / "models.yaml"
         agent.config_path.write_text("offline configuration", encoding="utf-8")
@@ -126,7 +128,7 @@ async def check(wheel: Path) -> None:
         agent.exec_as_root = AsyncMock()
         agent.exec_as_agent = AsyncMock()
         (installation / "preparation.json").write_text(json.dumps({"runtime": {
-            "python": "/opt/runtime/bin/python", "environment": {}, "installation": identity,
+            "python": "/opt/runtime/bin/python", "environment": {}, "host": {}, "installation": identity,
         }}), encoding="utf-8")
         environment = SimpleNamespace(
             exec=AsyncMock(return_value=SimpleNamespace(return_code=0)),

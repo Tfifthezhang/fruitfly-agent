@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any
 
-from ..grouping.eligibility import official_outcome
+from .observations import official_outcome
 
 _TIMEOUT_RE = re.compile(r'timeout|timed\s*out|deadline|AgentTimeoutError', re.IGNORECASE)
 
@@ -24,18 +24,18 @@ def read_json_artifact(record, path: str, read) -> dict[str, Any] | None:
 def classify_outcome(pool, record, read) -> tuple[str, str]:
     """Return (outcome_type, termination_reason) without discarding timeouts/errors."""
     outcome = official_outcome(pool, record)
-    outcome_doc = read_json_artifact(record, 'diagnostics/outcome.json', read) or {}
-    raw_error = outcome_doc.get('error')
-    err_obj = raw_error if isinstance(raw_error, dict) else {}
-    termination = read_json_artifact(record, 'diagnostics/termination.json', read) or {}
-    process = read_json_artifact(record, 'agent/0/process.json', read) or {}
-    status_doc = read_json_artifact(record, 'agent/0/trajectory-status.json', read) or {}
     if record.status == 'completed':
         if outcome == 'met':
             return 'pass', 'completed_pass'
         if outcome == 'unmet':
             return 'terminal_fail', 'completed_unmet'
         return 'terminal_fail', 'completed_unknown_outcome'
+    outcome_doc = read_json_artifact(record, 'diagnostics/outcome.json', read) or {}
+    raw_error = outcome_doc.get('error')
+    err_obj = raw_error if isinstance(raw_error, dict) else {}
+    termination = read_json_artifact(record, 'diagnostics/termination.json', read) or {}
+    process = read_json_artifact(record, 'agent/0/process.json', read) or {}
+    status_doc = read_json_artifact(record, 'agent/0/trajectory-status.json', read) or {}
     if err_obj.get('timed_out') is True or str(err_obj.get('type') or '') == 'AgentTimeoutError':
         summary = str(err_obj.get('summary') or 'AgentTimeoutError')
         return 'timeout', summary

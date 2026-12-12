@@ -101,7 +101,7 @@ class ContextStatusTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(2, session.status.compaction_count)
                 before = path.read_bytes()
                 text = CommandRouter().execute(InteractiveCommand('status'), session).text
-                self.assertIn('messages: 6\n', text)
+                self.assertIn('Messages: 6\n', text)
                 self.assertEqual(before, path.read_bytes())
                 self.assertEqual(2, len(provider.calls))
             with Session(path) as durable:
@@ -148,7 +148,7 @@ class ContextStatusTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(4, session.status.message_count)
                 before = durable.read_all()
                 text = CommandRouter().execute(InteractiveCommand('status'), session).text
-                self.assertIn('messages: 4\n', text)
+                self.assertIn('Messages: 4\n', text)
                 self.assertEqual(before, durable.read_all())
                 self.assertEqual(2, len(provider.calls))
             finally:
@@ -205,7 +205,7 @@ class ContextStatusTests(unittest.IsolatedAsyncioTestCase):
                 text = CommandRouter().execute(InteractiveCommand('status'), session).text
                 self.assertIn('context usage: [--------------------] 3.6% (estimated; last request)', text)
                 self.assertEqual(['context usage: [--------------------] 3.6% (estimated; last request)', 'compactions: 0'],
-                                 text.split('pending candidates: 0\n')[1].splitlines())
+                                 [line.strip() for line in text.splitlines() if line.strip().startswith(('context usage:', 'compactions:'))])
                 self.assertNotIn('2.2%', text)
                 self.assertEqual(before, path.read_bytes())
                 self.assertEqual(2, len(provider.calls))

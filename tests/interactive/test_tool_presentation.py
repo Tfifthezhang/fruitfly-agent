@@ -191,14 +191,14 @@ class ToolPresentationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_background_output_is_observed_without_executing_or_cancelling(self):
         from types import SimpleNamespace
-        from fruitfly_agent.interactive.terminal.features.operations import operations_handler
+        from fruitfly_agent.interactive.terminal.features.tasks import tasks_handler
         from fruitfly_agent.interactive.contracts.commands import InteractiveCommand
         calls = []
         def output(handle, *, offset=0):
             calls.append((handle, offset))
             return '\x1b[31mretained output\n  indented output'
-        handler = operations_handler(lambda: SimpleNamespace(output=output))
-        result = await handler(InteractiveCommand('operations', ('command-test', '3')))
+        handler = tasks_handler(operations=lambda: SimpleNamespace(output=output))
+        result = await handler(InteractiveCommand('tasks', ('operation', 'command-test', '3')))
         self.assertEqual(calls, [('command-test', 3)])
         self.assertIn('retained output\n  indented output', result.text)
         self.assertIsNone(result.panel)
@@ -208,7 +208,7 @@ class ToolPresentationTests(unittest.IsolatedAsyncioTestCase):
         from types import SimpleNamespace
         from fruitfly_agent.interactive.contracts.operations import OperationStatus
         from fruitfly_agent.interactive.contracts.commands import InteractiveCommand
-        from fruitfly_agent.interactive.terminal.features.operations import operations_handler
+        from fruitfly_agent.interactive.terminal.features.tasks import tasks_handler
         calls = []
         values = (OperationStatus('full-handle', 'running', 62., 'run', 'call',
                                   'Inspect exports', 'old\nfirst\nsecond\nlast\x1b[2J'),
@@ -216,20 +216,20 @@ class ToolPresentationTests(unittest.IsolatedAsyncioTestCase):
         def statuses():
             calls.append('statuses')
             return values
-        result = await operations_handler(lambda: SimpleNamespace(statuses=statuses))(
-            InteractiveCommand('operations'))
+        result = await tasks_handler(operations=lambda: SimpleNamespace(statuses=statuses))(
+            InteractiveCommand('tasks'))
         self.assertEqual(calls, ['statuses'])
-        self.assertEqual(dict(result.panel.sections[0].rows), {'Operations': '2'})
-        self.assertEqual(dict(result.panel.sections[1].rows), {'running': '1', 'failed': '1'})
-        task = dict(result.panel.sections[2].rows)
+        self.assertEqual(dict(result.panel.sections[1].rows), {'Operations': '2'})
+        self.assertEqual(dict(result.panel.sections[2].rows), {'running': '1', 'failed': '1'})
+        task = dict(result.panel.sections[3].rows)
         self.assertEqual(task['Handle'], 'full-handle')
         self.assertEqual(task['Elapsed'], '1m 2s')
         self.assertEqual([task[f'Output {i}'] for i in (1, 2, 3)], ['first', 'second', 'last\x1b[2J'])
         self.assertNotIn('\x1b', result.text)
         self.assertIn('No description supplied.', result.text)
-        empty = await operations_handler(lambda: SimpleNamespace(statuses=lambda: ())) (
-            InteractiveCommand('operations'))
-        self.assertEqual(dict(empty.panel.sections[0].rows), {'Operations': '0'})
+        empty = await tasks_handler(operations=lambda: SimpleNamespace(statuses=lambda: ())) (
+            InteractiveCommand('tasks'))
+        self.assertEqual(dict(empty.panel.sections[1].rows), {'Operations': '0'})
         self.assertIn('No background operations', empty.text)
 
     async def test_operations_command_lists_and_cancels_through_optional_binding(self):
@@ -247,7 +247,7 @@ class ToolPresentationTests(unittest.IsolatedAsyncioTestCase):
             statuses=lambda: tuple(values), cancel=cancel))
         output = io.StringIO()
         frontend = TerminalFrontend(session, bindings=bindings, output_stream=output, input_stream=io.StringIO(),
-            line_editor=ScriptedLines('/operations', '/operations cancel missing', '/operations cancel command-test', '/exit'))
+            line_editor=ScriptedLines('/tasks', '/tasks cancel missing', '/tasks cancel command-test', '/exit'))
         await frontend.run()
         self.assertIn('Task 1 · running', output.getvalue())
         self.assertIn('command-test', output.getvalue())

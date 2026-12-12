@@ -9,10 +9,10 @@ or multi-stage runner. Follow the [developer guide](DEVELOPER_GUIDE.md) and
 [stage example](../../../examples/experiments/research-stage.example.yaml).
 
 ```bash
-fruitfly-agent-lab improvement show --config experiment.yaml
-fruitfly-agent-lab improvement check --config experiment.yaml
+fruitfly-agent-lab improvement show --config .fruitfly/improvement.yaml
+fruitfly-agent-lab improvement check --config .fruitfly/improvement.yaml
 # Runs exactly next.stage; model/task stages may incur charges.
-fruitfly-agent-lab improvement step --config experiment.yaml
+fruitfly-agent-lab improvement step --config .fruitfly/improvement.yaml
 ```
 
 The main configuration keeps each stage's inputs and controls together. It
@@ -23,6 +23,8 @@ configuration snapshot; differences do not block using old records.
 | Module | Responsibility |
 |---|---|
 | [Stages](stages/README.md) | Independent role/backend bindings over injected capabilities |
+| [Grouping](grouping/README.md) | Select a feedback batch from a frozen pool |
+| [Scheduling](scheduling/README.md) | Choose across groups through a registered policy |
 | [Evidence selection](evidence_selection/README.md) | Bounded detailed cases from complete compact summaries |
 | [Organizer](organizer/README.md) | Readability, hierarchy, citations and source coverage |
 | [Editor](editor/README.md) | Discover optimization signals and generate detached candidates |
@@ -43,6 +45,14 @@ proposal through `editor/validation.py`; historical batches enter through
 `ResearchProposalRequest`, without synthetic scores or search evaluations.
 Organizer and Assessor never acquire candidate write tools. They do not invoke
 Editor or task execution to fill missing evidence.
+
+## Run a research role
+
+Prepared hosts preserve configured context mechanisms and scoped archive access.
+With [work products](../agents/work_products/README.md), a role can checkpoint
+progress, patch rejected fields and submit a saved JSON revision through the
+same final validator. Direct Lab embeddings use minimal execution and record
+`role-runtime-mode`. Supply a prepared host to apply an installed context policy.
 
 ## Select editable surfaces
 
@@ -79,6 +89,3 @@ intent independently of workflow stopping. See [organizer](organizer/README.md),
 [editor decisions](editor/README.md#submit-an-explicit-decision) and
 [deterministic statistics](evidence/README.md#inspect-distributions-and-reading-scope).
 No additional stage runs automatically.
-
-[Group one frozen feedback batch](grouping/README.md) before organizing evidence
-for a shared candidate, or select across multiple groups through [scheduling](scheduling/README.md).

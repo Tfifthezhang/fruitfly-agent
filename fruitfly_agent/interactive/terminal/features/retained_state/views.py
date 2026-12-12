@@ -4,6 +4,32 @@ from fruitfly_agent.interactive.contracts.commands import CommandPanel, CommandS
 from fruitfly_agent.interactive.terminal.rendering.panels import panel_result
 
 
+def skills_result(state):
+    entries = []
+    for entry in state['entries']:
+        entries.append((entry.get('name', entry['id']), entry['description']))
+        if entry.get('name', entry['id']) != entry['id']:
+            entries.append(('ID', entry['id']))
+        origin = entry.get('origin')
+        if origin:
+            entries.append(('Source', origin['source'] + '@' + origin['revision']))
+        elif entry.get('kind') or entry.get('status'):
+            entries.append(('State', ' · '.join(filter(None, (entry.get('kind'), entry.get('status'))))))
+    pending = tuple((row['id'], row['operation']) for row in state.get('pending', ()))
+    sections = [CommandSection('retained', 'Installed', tuple(entries) or (('Skills', 'No retained documents.'),)),
+                CommandSection('retained', 'Review', (('Pending updates', str(len(pending))), *pending))]
+    diagnostics = tuple(('Source diagnostic', message) for message in state.get('diagnostics', ()))
+    if diagnostics:
+        sections.append(CommandSection('retained', 'Diagnostics', diagnostics))
+    maintenance = tuple((label, state[key]) for key, label in (('error', 'Maintenance'), ('refresh_error', 'Refresh error'))
+                        if state.get(key))
+    if state.get('refresh_pending'):
+        maintenance += (('Refresh', 'Saved content awaits the next checked session refresh.'),)
+    if maintenance:
+        sections.append(CommandSection('retained', 'Maintenance', maintenance))
+    return panel_result(CommandPanel('Skills', tuple(sections), '/skills read ID · /skills create INSTRUCTION'))
+
+
 def markdown_memory_result(state):
     storage = (('Project Markdown', state['markdown_path']),
                ('Personal Markdown', state['personal_markdown_path']))

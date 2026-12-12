@@ -11,7 +11,11 @@ import threading
 from typing import TextIO, Mapping
 from contextlib import contextmanager
 
-from fruitfly_agent.interactive.contracts.events import AuthorizationRequested, AuthorizationResolved
+from fruitfly_agent.interactive.contracts.events import AuthorizationRequested, AuthorizationResolved, RunStarted, RunFinished, CompactionStarted
+from fruitfly_agent.interactive.terminal.rendering.authorization import format_authorization_choice_box
+from fruitfly_agent.interactive.terminal.rendering.status_bar import render_status_bar
+from fruitfly_agent.interactive.terminal.io.text import terminal_columns, colors_enabled
+from fruitfly_agent.interactive.terminal.io.theme import detect_theme
 from fruitfly_agent.interactive.terminal.bindings import TerminalBindings, TerminalSession
 from fruitfly_agent.interactive.terminal.commands import TerminalCommandRegistry, TerminalCommandHandler, effective_commands, complete_command
 from fruitfly_agent.interactive.contracts.commands import CommandDescription, CommandResult, command_help_result
@@ -61,7 +65,7 @@ class TerminalFrontend:
             isolated = create_inline_terminal(self.input, self.output)
             if isolated is not None:
                 self._inline_display, line_editor = isolated
-                renderer = TerminalRenderer(self._inline_display)
+                renderer = TerminalRenderer(self._inline_display, inline_authorization=True)
         self.renderer = renderer or TerminalRenderer(self.output)
         self.line_editor = line_editor or create_line_editor(self.input, self.output)
         if command_router is not None and configuration is not None:
@@ -151,7 +155,7 @@ class TerminalFrontend:
             if current != last:
                 label = f'{status.execution_environment.label} · {state}' if state and status.execution_environment else ''
                 if self._inline_display is not None:
-                    self._inline_display.set_environment_status(label)
+                    self._refresh_status_bar()
                 elif label:
                     self.renderer.write_system(label + '\n')
                 last = current
@@ -164,6 +168,7 @@ class TerminalFrontend:
     async def _run_loop(self) -> int:
         while True:
             await asyncio.sleep(0)
+            self._refresh_status_bar()
             current_session = self.session.status.session_path
             if current_session != self._composer_session:
                 if self._composer.pending:
@@ -287,13 +292,26 @@ class TerminalFrontend:
         choices = getattr(self.line_editor, "set_choices", None)
         if isinstance(event, AuthorizationRequested):
             if choices is not None:
-                choices(("1. Allow once (Enter)", "2. " + event.session_label, "3. Deny (Esc)"), event.request_id)
+                labels = ("1. Allow once (Enter)", "2. " + event.session_label, "3. Deny (Esc)")
+                if self._inline_display is not None:
+                    title, header, footer = format_authorization_choice_box(event)
+                    choices(labels, event.request_id, title=title, header=header, footer=footer)
+                else:
+                    choices(labels, event.request_id)
         elif isinstance(event, AuthorizationResolved):
             if choices is not None:
                 choices()
             if self._reading_authorization:
                 self._reader_interrupt.set()
         await self.renderer.render(event)
+        if isinstance(event, (RunStarted, RunFinished, CompactionStarted, AuthorizationResolved)):
+            self._refresh_status_bar()
+
+    def _refresh_status_bar(self) -> None:
+        if self._inline_display is not None:
+            left, right = render_status_bar(self.session.status, columns=terminal_columns(self.output),
+                color=colors_enabled(self.output), hint='/help', theme=detect_theme(self.output))
+            self._inline_display.set_status_bar(left, right)
 
     def _answer_authorization(self, line):
         service = self.bindings.authorization()
@@ -382,7 +400,8 @@ class TerminalFrontend:
         try:
             while not reader.done():
                 await asyncio.wait({reader}, timeout=0.5)
-                return await reader
+                self._refresh_status_bar()
+            return await reader
         finally:
             if not reader.done():
                 interrupt = getattr(self.line_editor, "interrupt", None)

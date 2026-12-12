@@ -140,7 +140,6 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
             status = app.status
             self.assertEqual(str(self.root.resolve()), status.working_directory)
             return '\n'.join((render_welcome(status, columns=100, terminal_ui=True, color=False),
-                CommandRouter().execute(InteractiveCommand('lab'), app).text,
                 CommandRouter().execute(InteractiveCommand('status'), app).text))
         with patch.object(SshEnv, '_connect', autospec=True, side_effect=connect) as connection:
             await app.start()
@@ -149,7 +148,7 @@ class SshRunTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual('server.example:2222', initial.server)
             self.assertEqual('/srv/project', initial.working_directory)
             for token in (str(self.root.resolve()), 'server.example:2222', '/srv/project', 'Remote SSH'):
-                self.assertGreaterEqual(display().count(token), 3)
+                self.assertGreaterEqual(display().count(token), 2)
             for secret in self.secrets.values():
                 self.assertNotIn(secret, display())
             self.assertEqual(1, connection.call_count, 'inspection must not reconnect')

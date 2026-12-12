@@ -524,16 +524,16 @@ class MemoryLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_skill_creator_command_and_scope_switches(self):
         from fruitfly_agent.interactive.interaction.commands import parse_command
-        from fruitfly_agent.interactive.terminal.features.retained_state.commands import skill_creator_handler
+        from fruitfly_agent.interactive.terminal.features.retained_state.commands import retained_handler
         _, factory, app, _, _ = await self.fixture()
         snapshot = factory.configuration.snapshot()
         skills_view = next(item for item in snapshot.mechanisms if item.mechanism_id == 'skills')
         self.assertEqual(('enable_builtin', 'enable_user', 'enable_project'), skills_view.input_parameters)
 
-        handler = skill_creator_handler(app.retained_action)
-        usage = await handler(parse_command('/skill-creator'))
-        self.assertIn('usage: /skill-creator', usage.text)
-        result = await handler(parse_command('/skill-creator Install https://github.com/example/repo'))
+        handler = retained_handler(kind='skill', describe=app.retained_state, read=app.retained_document, review=app.retained_action)
+        usage = await handler(parse_command('/skills create'))
+        self.assertIn('usage: /skills create', usage.text)
+        result = await handler(parse_command('/skills create Install https://github.com/example/repo'))
         self.assertIsNotNone(result.submit_prompt)
         self.assertIn('<skill name="skill-creator">', result.submit_prompt)
         self.assertIn('Install https://github.com/example/repo', result.submit_prompt)

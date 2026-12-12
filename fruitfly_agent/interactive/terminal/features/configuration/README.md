@@ -6,7 +6,9 @@ Use `TerminalConfigurationFrontend` as the menu entry and `configuration_handler
 
 | File | Responsibility |
 |---|---|
-| [menu.py](menu.py) | Menu events, injected operations, draft review, and save confirmation |
+| [menu.py](menu.py) | Menu events and injected configuration operations |
+| [navigation.py](navigation.py) | Pair each displayed row with its action, including optional profile and network controls |
+| [review.py](review.py) | Display the draft summary and collect the save, return or discard decision |
 | [problems.py](problems.py) | Display configuration issues with a return path |
 | [presentation.py](presentation.py) | Pure projection of configuration snapshots into generic menu rows and stable action identities |
 | [command.py](command.py) | Busy feedback, menu lending, injected configuration application and saved/active feedback |
@@ -40,7 +42,7 @@ returns without starting a Session. Repairs and explicit edits offer Save and
 start, Continue or Discard; ready synthesized defaults save without a chooser.
 Read-only configuration supports review without saving. An optional
 `DefaultConfiguration.restore_defaults()` capability adds **Restore default
-configuration** immediately before Back in configuration. It stages a draft through
+configuration** immediately before Done in configuration. It stages a draft through
 the host; apply, continue and discard choices apply. Read-only default
 controllers expose review only. No permission settings page is supplied.
 
@@ -110,9 +112,9 @@ Input and terminal control come from [I/O](../../io/README.md); display comes fr
 ## Browse components
 
 Component rows show a checkbox, a name, and the selected implementation when a
-choice group has multiple options. Enabled/Disabled text is omitted. A fixed
-bottom area shows only the focused row's title and concise explanation, using
-registration-owned descriptions. Focus and selection remain independent.
+choice group has multiple options. Enabled/Disabled text is omitted. The focused details show registration-owned explanations, setup state, declared
+input values, effects and dependencies. Wide terminals put details beside the list;
+small screens stack them below it. PageUp/PageDown pages the details. Focus and selection remain independent.
 
 | Structure | Enter | Space |
 |---|---|---|
@@ -146,7 +148,7 @@ component IDs or Catalog. No new registry, configuration fields or runtime state
 are introduced. Registered source/guide paths remain metadata but are not shown
 in daily menus; there is no Details row or configuration-path banner.
 
-The bottom explanation is separate from inline values, validation errors and
+The focused explanation is separate from inline values, validation errors and
 save feedback. It uses reduced emphasis, not a smaller terminal font. Small ANSI
 screens scroll the list and reduce padding; numbered fallback prints complete
 focused explanations. NO_COLOR preserves symbols and hierarchy. Declared-field
@@ -209,3 +211,32 @@ ignores terminal proxy variables. Existing environment routes are labelled as
 Terminal environment, and differing connection routes show Mixed. It stages policy through the
 host controller. Save and apply activates the staged settings through the
 ordinary configuration transaction. See [Network routing](../../../../network/README.md).
+
+## Read draft summaries
+
+The main page shows Saved or Unsaved changes and the issue count. Rows expose
+current draft values beside their labels; these are not necessarily the active
+conversation's values. Save and apply retains the existing host transaction.
+Model and component forms share a compact step-progress indicator. The common
+menu theme also applies to account and network screens. Wide subscription model
+screens batch redraws without clearing the entire screen per key.
+
+## Use the configuration overview
+
+Core groups Model and Base prompt. Runtime categories come from Catalog feature
+metadata. System contains network routes, profile selection, configuration issues,
+review, defaults and Done. Values describe the editable configuration; Saved
+configuration does not assert that this conversation uses those values. The active
+runtime is available through `/status` and `/context`.
+
+Prompt browsing previews the focused instruction in the shared detail area.
+PageUp/PageDown makes the full text accessible. Wide raw-key menus stage the
+previewed prompt with Enter; narrow and numbered menus retain preview confirmation.
+Browsing and paging do not stage edits.
+
+[model_command.py](model_command.py) registers `/model [ALIAS]`. It reuses this
+feature's model and credential forms and the host's ordinary save/apply transaction.
+Existing drafts block quick switching; failed application retains its draft. The
+active marker uses `InteractiveStatus.model_profile`, supplied from the active
+manifest. Optional model descriptions expose configured limits and connection
+identity without secrets. Management stages edits for later explicit review.

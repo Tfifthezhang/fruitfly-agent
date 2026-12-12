@@ -28,6 +28,18 @@ def has_settings(item: ConfigurationMechanism) -> bool:
     return item.setup_available or any(p.name in item.input_parameters for p in item.parameters)
 
 
+def mechanism_help(item: ConfigurationMechanism, mechanisms: tuple[ConfigurationMechanism, ...]) -> MenuHelp:
+    labels = {value.mechanism_id: value.label for value in mechanisms}
+    facts = [(parameter.label, str(parameter.value)) for parameter in item.parameters
+             if parameter.name in item.input_parameters]
+    for label, values in (('Effects', item.effects), ('Requires', item.requires), ('Conflicts', item.conflicts)):
+        if values:
+            facts.append((label, ' · '.join(labels.get(value, value) for value in values)))
+    return MenuHelp(item.label, item.description,
+        status=('Enabled' if item.enabled else 'Disabled') + (' · ' + item.setup_status if item.setup_status else ''),
+        facts=tuple(facts), note='Configuration draft; review before saving.')
+
+
 def category_rows(
     snapshot: ConfigurationSnapshot, category: str, expanded: str | None,
     *, original: ConfigurationSnapshot | None = None,
@@ -46,21 +58,21 @@ def category_rows(
                 for item in mechanisms if item.mechanism_id not in grouped_ids]
     sections = {item.feature_path[1][0]: (item.feature_path[1][1], item.feature_path[1][2])
         for item in mechanisms if len(item.feature_path) > 1}
-    entries.sort(key=lambda entry: sections.get(entry[6], ('', 0))[1])
+    entries.sort(key=lambda entry: sections.get(entry[6] or '', ('', 0))[1])
     before = {item.mechanism_id: item for item in original.mechanisms} if original else {}
     rows: list[MenuRow] = []
     actions: list[ConfigurationMenuAction] = []
     for key, label, options, active, allow_disabled, declared, section in entries:
         multiple = len(options) > 1
         current = by_id[active] if active else by_id[options[0]]
-        heading = sections.get(section, (section or '', 0))[0]
+        heading = sections.get(section or '', (section or '', 0))[0]
         summary = ' · ' + current.label if active and declared else ''
         suffix = (' ▴' if expanded == key else ' ▾') if multiple else (' ›' if has_settings(current) else '')
         explanation = current.description if active or not multiple else 'Choose an implementation.'
         rows.append(MenuRow(label + summary + suffix, marker='[✓]' if active else '[ ]',
             section=heading, state='enabled' if active else '',
             changed=bool(before) and any(before.get(option) != by_id[option] for option in options),
-            help=MenuHelp(current.label if active else label, explanation)))
+            help=mechanism_help(current, snapshot.mechanisms) if active or not multiple else MenuHelp(label, explanation, status='Disabled')))
         actions.append(ConfigurationMenuAction('expand', key, options, active, allow_disabled, declared))
         if active and not multiple:
             for parameter in current.parameters:
@@ -74,11 +86,11 @@ def category_rows(
                 item = by_id[option]
                 rows.append(MenuRow(item.label, marker='●' if option == active else '○', depth=1,
                     section=heading, state='selected' if option == active else '',
-                    help=MenuHelp(item.label, item.description)))
+                    help=mechanism_help(item, snapshot.mechanisms)))
                 actions.append(ConfigurationMenuAction('choose', key, options, option, allow_disabled, declared))
             if active and has_settings(current):
                 rows.append(MenuRow('Settings…', depth=1, section=heading,
-                    help=MenuHelp(current.label, current.description)))
+                    help=mechanism_help(current, snapshot.mechanisms)))
                 actions.append(ConfigurationMenuAction('settings', key, active=active))
     rows.append(MenuRow('Back', help=MenuHelp('Back', 'Return to configuration.')))
     actions.append(ConfigurationMenuAction('back'))
@@ -100,9 +112,36 @@ def settings_rows(
         old = next((p for p in prior.parameters if p.name == parameter.name), None) if prior else None
         rows.append(MenuRow(f'{parameter.label} · {parameter.value}',
             changed=bool(old and old.value != parameter.value),
-            help=MenuHelp(parameter.label, parameter.description)))
+            help=MenuHelp(parameter.label, parameter.description, facts=(('Current draft', str(parameter.value)),))))
         actions.append(ConfigurationMenuAction('parameter', item.mechanism_id,
             active=item.mechanism_id, parameter=parameter))
     rows.append(MenuRow('Back', help=MenuHelp('Back', 'Return to component choices.')))
     actions.append(ConfigurationMenuAction('back'))
     return rows, actions
+
+
+def group_mechanisms(
+    snapshot: ConfigurationSnapshot,
+) -> tuple[tuple[str, tuple[ConfigurationMechanism, ...]], ...]:
+    grouped: dict[str, list[ConfigurationMechanism]] = {}
+    for mechanism in snapshot.mechanisms:
+        if mechanism.visible:
+            grouped.setdefault(mechanism.category, []).append(mechanism)
+    return tuple(
+        (category, tuple(grouped[category])) for category in sorted(grouped, key=lambda key: next((item.feature_path[0][2]
+            for item in grouped[key] if item.feature_path), 0))
+    )
+
+
+def category_label(category: str, snapshot: ConfigurationSnapshot) -> str:
+    return next((item.feature_path[0][1] for item in snapshot.mechanisms
+        if item.category == category and item.feature_path), category.replace('-', ' ').capitalize())
+
+
+def category_summary(mechanisms: tuple[ConfigurationMechanism, ...]) -> str:
+    enabled = sum(item.enabled for item in mechanisms)
+    return f"{enabled} of {len(mechanisms)} enabled"
+
+
+def warnings(snapshot: ConfigurationSnapshot) -> str:
+    return " · ".join(snapshot.warnings)

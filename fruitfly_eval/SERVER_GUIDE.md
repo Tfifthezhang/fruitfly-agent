@@ -2,6 +2,8 @@
 
 [Up: Eval](README.md)
 
+[Prerequisites](#1-inspect-the-server-before-installing) · [Environments](#3-establish-and-freeze-the-two-python-environments) · [Validation](#6-validate-configuration-without-model-calls) · [Smoke run](#8-prepare-check-and-run-the-smoke) · [Stop](#10-stop-inspect-and-update) · [Subscriptions](#prepare-subscription-authorization-on-a-shared-server)
+
 Prepare one reusable controller environment and one reusable Agent runtime, then
 select a Harbor dataset and validate its task environments. This procedure is
 shared by the standard Harbor datasets. Backends with a separately pinned
@@ -112,8 +114,8 @@ referenced by top-level `models.file` and adjust the server credential binding. 
 [server subscription setup](#prepare-subscription-authorization-on-a-shared-server) before
 running the baseline. A copied account ID alone does not authorize this server.
 
-Transfer `.fruitfly/config.yaml` only for optional daily interaction; daily and
-Eval configs can select different aliases from the same `.fruitfly/models.yaml`.
+Daily interaction uses the server account's `~/.fruitfly/config.yaml`.
+Keep its setup separate from this project's Eval inputs.
 Eval defaults to the independent default configuration and never falls back to
 daily settings. Transfer its referenced component files too. Copy exact `.fruitfly/artifacts/<hash>` files if the
 profile references immutable `sha256:` bindings. Arbitrary memory, Skills and host
@@ -570,7 +572,7 @@ keyring is not available there automatically. Choose one credential route:
 Deployment transfers only the selected registration, not model catalogs or system
 configuration. Include the selected subscription entries in the shared model
 catalog and set the baseline profile’s `models.roles.executor` to the selected alias. Preserve
-existing model metadata, H/S/I and other role bindings. Daily `.fruitfly/config.yaml`
+existing model metadata, H/S/I and other role bindings. Daily `~/.fruitfly/config.yaml`
 selection does not update Eval's `.fruitfly/default-config.yaml`.
 
 Harbor creates per-task model relay grants. Account credentials remain on the

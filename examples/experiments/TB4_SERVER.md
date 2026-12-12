@@ -101,15 +101,15 @@ Stop at the first failed command. These steps make no model requests:
 ```bash
 "$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" eval prepare --tasks-only
 "$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" eval prepare
-"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement check
+"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement check --config .fruitfly/experiment.yaml
 ```
 
 Task-only preparation can download definitions and inspect local image references.
 Full preparation can pull/build/start environments and probes Agent/Verifier
-compatibility. `improvement check` validates prepared inputs, credential presence,
-effective mechanisms, component permissions, backend support and phase times
-without constructing Providers or starting containers. It does not establish
-successful model access or task quality. Review the selected task and exact image
+compatibility. `improvement check` inspects the selected stage, configuration
+and available execution inputs offline. It can run before preparation or credential
+setup. Successful inspection alone does not confirm prepared images, model access
+or task quality. Review the selected task and exact image
 identities; see [preparation evidence](../../fruitfly_eval/SERVER_GUIDE.md#8-prepare-check-and-run-the-smoke).
 
 The [smoke template](benchmark-smoke.example.yaml) is a research main file.
@@ -121,10 +121,10 @@ legal editing scope; `stages` supplies independent phase settings.
 This command executes only `next.stage`; model/task work incurs charges:
 
 ```bash
-"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement show
-"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement step --events jsonl
-"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement inspect
-"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement report '<RUN_ID>' --json
+"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement show --config .fruitfly/experiment.yaml
+"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement step --config .fruitfly/experiment.yaml --events jsonl
+"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement inspect --config .fruitfly/experiment.yaml
+"$FRUITFLY_LAB" --cwd "$FRUITFLY_EXPERIMENT" improvement report --config .fruitfly/experiment.yaml '<RUN_ID>' --json
 ```
 
 Edit `next` to select organization, assessment, proposal, execution or comparison.

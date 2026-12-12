@@ -7,13 +7,7 @@ position. Internal helper classes do not need their own configuration entry.
 Use the [component document grammar](../../runtime_spec/COMPONENTS.md); do not add
 algorithm-specific parsing to Run, the terminal or Eval.
 
-Feedback composition is an I surface owned by
-[Grouping](../improvement/grouping/README.md). `random`, `text` and `trajectory`
-remain offline baselines; `contrastive` and `version_space` partition all trajectories with a positive target batch size. Model profiling is explicit through `profile_mode: model`
-and the lazy `grouping` role. Configuration visibility does not authorize changing
-evidence or the finite hypothesis library. The protected `failure_scope` setting
-selects official-failure or supported-local-deviation evidence roles; see the owning
-Grouping guide for exact admission and current profiling limits.
+[Owner](#choose-the-owner) · [Mechanism](#declare-a-mechanism) · [Defaults](#register-one-default-parameter-document) · [Edit permissions](#declare-editing-separately) · [State](#declare-state-and-resources) · [Checks](#verify-the-registration)
 
 ## Choose the owner
 
@@ -22,7 +16,7 @@ Grouping guide for exact admission and current profiling limits.
 | Tool, environment or context mechanism | Owning Lab module, composed by Catalog |
 | Candidate generator | Improvement `GeneratorRegistry` |
 | Round flow and incumbent retention | Fixed Improvement engine; stopping conditions remain separate |
-| Completed assessment/comparison | Shared prompt-driven model evaluator |
+| Completed assessment and comparison | [Assessment](../improvement/assessment/README.md) owns measured and model-based methods. |
 | Task execution | Execution registry |
 | Model protocol | Providers |
 
@@ -396,19 +390,6 @@ protected from candidate editing; declared gain/regression thresholds retain the
 existing I grants. Native batches need no manual pair manifest. See
 [metric and provenance contracts](../improvement/assessment/methods/measured/README.md).
 
-Grouping's protected profiling settings include `profile_order`, request limits
-and whole-packet bounds. Owner YAML supplies defaults; the grouping role is bound
-only through `models.roles`. These controls are research conditions, not editable
-fields in grouping candidates. See the [Grouping owner](../improvement/grouping/README.md).
-
-Grouping prompt defaults declare the complete object-obligation judgment grammar.
-Semantic effect rules and finite hypotheses remain protected; new grammar or proof
-changes invalidate affected judgment identities. Research model limits stay in
-model catalogs, never algorithm parameters. Source/proof validation is distinct
-from model semantic accuracy.
-
-The `identifiability` grouping method declares template loss and search defaults in its owner resource. Only its background loss weight is editable through an explicit Improvement grant. Execution-level random/text controls use the same exhaustive membership contract. See [Grouping](../improvement/grouping/README.md).
-
 Retained-evidence proposal scope uses `optimization_grants(..., selection="all_admitted")`. Owner defaults remain available to other execution contexts. Field admission, active-mode checks and explicit exclusions still apply. A proposal grant does not establish a comparison or activation backend.
 
 Owners with mode-dependent legal fields can declare `ConfigurationSurface.validate_grants`.
@@ -416,7 +397,11 @@ It receives normalized effective parameters and field options during offline
 `validate_component_options`. Discovery uses the same check before selecting default
 proposal grants. Syntax-level grant normalization alone cannot admit a field that
 belongs to a different selected algorithm. The grouping owner uses this contract
-for size, diversity and adaptive background-weight grants.
+to admit `batch_size` for task baselines or `similarity_weight` for contrastive
+methods. Profiling instructions, limits and seeds remain protected. Use
+[Grouping](../improvement/grouping/README.md) for active method defaults and
+[experiment settings](../../experiments/CONFIGURATION.md#select-a-group-and-reuse-profiles)
+for input grants and retries.
 
 ## Capture personal content through its owner
 

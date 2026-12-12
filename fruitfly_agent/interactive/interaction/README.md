@@ -12,7 +12,7 @@ Implement generic interaction behavior shared by frontends and sessions. These m
 
 Command envelopes and EventSink belong to [Contracts](../contracts/README.md). Generic commands return CommandResult and do not perform terminal I/O. Asynchronous terminal feature handlers use the separate [terminal registry](../terminal/commands.py).
 
-`/lab` reads one `InteractiveStatus` snapshot and returns a read-only command panel
+`/status` and `/context` each read one `InteractiveStatus` snapshot and returns a read-only command panel
 plus a complete plain-text fallback. It groups active components and installed
 tools using supplied metadata; missing phase metadata and unknown categories
 remain visible. It never queries Catalog, configuration, improvement or model
@@ -35,3 +35,8 @@ its default help and completion use that effective view. Explicit custom help
 handlers retain their normal priority. `HELP_TEXT` is the generated reference of built-in router entries,
 including frontend-dependent placeholders; live help omits unavailable
 placeholders. The built-in chat exit command is `/exit`.
+
+`/status` groups runtime, environment, tools, services and extension metadata.
+`/context` owns the detailed context phases and last-request capacity view.
+`/permissions` reads runtime approvals; `/permissions clear` revokes them.
+These commands do not prepare requests or invoke capability services.

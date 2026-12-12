@@ -164,7 +164,7 @@ class ExtensionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(controller.saved)
         self.assertIn('configuration applied; conversation retained', output.getvalue())
         self.assertEqual(output.getvalue().count('FruitFlyAgent interactive'), 1)
-        self.assertIn('state: idle', output.getvalue())
+        self.assertRegex(output.getvalue(), r'State +idle')
         self.assertEqual([], provider.calls)
 
     async def test_explicit_bindings_replace_optional_capability_discovery(self):

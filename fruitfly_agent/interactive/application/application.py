@@ -111,6 +111,7 @@ class AgentApplication:
         return replace(
             self._require_handle().session.status,
             application_state=self._state.value,
+            model_profile=str(handle.manifest.get('model_profile', '')),
             execution_environment_observation=getattr(self._require_handle(), "execution_environment_observation", ""),
             pending_count=len(self._pending),
             improvement_available=isinstance(self._require_handle().improvement, ComponentImprovementClient),

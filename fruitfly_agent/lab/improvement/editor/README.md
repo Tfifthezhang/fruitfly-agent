@@ -73,13 +73,8 @@ reference existing `issue_ids` as well as original `evidence_ids` and a testable
 when multiple supplied guides share a local ID. Reading derived
 findings alone never supplies the original execution citation required for edits.
 
-Prepared hosts preserve configured context mechanisms and scoped archive
-readback. When [work products](../../agents/work_products/README.md) are enabled,
-roles checkpoint progress and can submit an exact saved JSON revision through
-the same final validator. Rejected fields can be patched without retransmitting
-the complete document. Direct Lab embeddings without a prepared host retain
-minimal execution and record `role-runtime-mode`; they do not inherit ambient
-configuration or claim an installed context policy.
+See [research role execution](../README.md#run-a-research-role) for archive
+access, checkpointing and saved JSON repair.
 
 The `submit_candidate` tool accepts `issue_ids` in each change reason. Tool and
 text submissions use the same finding association checks. A finding reference

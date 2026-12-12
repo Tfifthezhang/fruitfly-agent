@@ -35,12 +35,20 @@ IDs, map protocols to SDKs or construct SDK clients.
 | [events.py](events.py), [models.py](models.py) | Event envelopes, EventSink, status, history, and session views |
 | [configuration.py](configuration.py), [model_setup.py](model_setup.py) | Configuration choices, optional default-restoration capability, model forms and staging |
 | [mechanism_setup.py](mechanism_setup.py) | Optional guided mechanism forms, non-secret credential status and atomic staging |
-| [improvement.py](improvement.py) | Component workflow choices and parameters, preview/execution, activity, progress, optional history/log queries and submission receipts |
+| [improvement.py](improvement.py) | Workflow metadata, cancellation, activity and optional history and log queries |
 | [experience.py](experience.py) | Independent pending-lesson views and explicit commit/reject capability |
 | [candidates.py](candidates.py) | Candidate views with evidence assessments, review, and isolated preparation/activation contracts |
 | [task_packs.py](task_packs.py) | Task material and correction views/services |
 
-Implement only the capabilities a host supplies. Optional `ImprovementSubmissionService` records authorized intent before the Application task is scheduled, including immediate cancellation; it grants no execution or activation authority. `ComponentImprovementClient` supplies typed workflow configuration and preview. Stage protocols replace algorithm-specific search signatures. Improvement, candidates, and task materials are independently injected. Candidate preparation returns a handle satisfying this package's RuntimeHandle protocol. The concrete constructor belongs to [Application](../application/README.md) and is exported as `fruitfly_agent.interactive.RuntimeHandle`.
+`ComponentImprovementClient` exposes `workflow_configuration()`.
+`ImprovementService` also supports cancellation. A preview value carries
+information about a prepared request. Neither interface submits a search.
+See [Application queries](../application/README.md#inspect-research-capabilities).
+
+Inject candidate preparation and task materials independently. Candidate
+preparation returns a handle satisfying this package's runtime protocol.
+The concrete [Application handle](../application/README.md) is exported as
+`fruitfly_agent.interactive.RuntimeHandle`.
 
 Runtime protocols reference public Core result, context-item, and permission types. Other view contracts remain independent of Core. Contracts do not import any Interactive implementation, including in TYPE_CHECKING blocks. Event and data serialization behavior is independent of directory layout; no schema or project version changes.
 
@@ -58,7 +66,7 @@ Its optional `execution_environment` is an immutable
 execution directory and optional server address. Run supplies this view from the
 installed Lab backend; missing metadata is Unavailable. It describes the current
 runtime, without credentials, transport objects or live health guarantees.
-Existing hosts can omit it. Welcome, `/lab` and `/status` share this status data.
+Existing hosts can omit it. Welcome and `/status` share this status data.
 
 `CommandResult.panel` optionally carries a `CommandPanel` of titled
 `CommandSection` values, each containing a category hint and labelled text rows.
@@ -82,7 +90,7 @@ generic `ToolServiceStatus` views with observed state, location, transport and t
 names. These are distinct from `execution_environment`; status never probes a
 service or grants permission. See [MCP startup](../../lab/mcp/README.md).
 
-Configuration mechanism views carry registration-owned implementation/guide paths and `input_parameters`. Workflow views expose available components, generators, execution strategies, materials, verification modes and effect scopes. Parameter views carry descriptions, choices, nullability and numeric bounds. These views describe input; the host validates requests and binds confirmed previews to execution.
+Configuration mechanism views carry registration-owned implementation/guide paths and `input_parameters`. Workflow views expose available components, generators, execution strategies, materials, verification modes and effect scopes. Parameter views carry descriptions, choices, nullability and numeric bounds. The research host validates execution requests independently.
 
 ```bash
 .venv/bin/python -m unittest tests.architecture.test_boundaries tests.contracts.test_public_api tests.contracts.test_signatures -v
@@ -129,3 +137,10 @@ Command descriptions include a presentation-only `help_group`; diagnostics remai
 executable and discoverable through detailed help. Operation status exposes a
 bounded description and output preview. `OperationService.output` reads a snapshot
 without executing, waiting for, cancelling or advancing an operation.
+
+`InteractiveStatus.model_profile` is the active manifest's model alias, independent
+of editable configuration. Hosts without an alias leave it empty. Model setup can
+project configured limits and connection identity with `describe_model` without
+exposing credential values. `CommandPanel.meter` optionally carries a neutral
+`CommandMeter` of recorded input, capacity, reserve and estimate provenance; no
+color or terminal behavior enters the contract.

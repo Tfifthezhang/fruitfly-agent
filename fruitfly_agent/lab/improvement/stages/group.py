@@ -1,5 +1,5 @@
 """Compose one feedback batch through the owning grouping protocol."""
-from ..grouping.factory import execute_group_stage
+from ..grouping.publication import execute_group_stage
 
 
 async def group(ports, spec, inputs):

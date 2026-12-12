@@ -6,6 +6,14 @@ Improvement executes one explicitly requested stage per invocation. Its public
 entry does not run a baseline, organizer, editor and candidate execution together.
 No stage may call another research stage to fill missing inputs.
 
+| Task | Read |
+|---|---|
+| Start a study | [Validate the environment](#validate-in-a-new-environment) · [Research document](#start-from-one-research-document) |
+| Prepare evidence | [Import](#import-and-inspect-retained-records) · [Group](#prepare-mechanism-evidence-before-organization) · [Bound investigation](#bound-multi-batch-investigation) |
+| Compare changes | [Named inputs](#bind-named-inputs) · [Candidates](#derive-a-candidate-from-the-selected-complete-system) · [Benchmark comparison](#prepare-and-execute-a-benchmark-comparison) |
+| Resume safely | [Diagnose a stop](#recover-or-diagnose-a-stopped-stage) · [Interrupted work](#handle-repeated-and-interrupted-work) |
+| Extend the runtime | [Implementation map](#find-the-implementation-and-its-checks) · [Offline verification](#verify-public-stage-behavior-offline) |
+
 ## Validate in a new environment
 
 Run the following from the source checkout. Python 3.11+ is supported by the
@@ -619,17 +627,14 @@ activation or automatic replay of failed work.
 
 ## Prepare mechanism evidence before organization
 
-Use the independent [Group stage](grouping/README.md) on one frozen pool before
-Organize. Its offline compiler separates execution termination, official outcomes
-and local mechanism opportunities. Explicit model mode resolves bounded questions
-with short evidence IDs; the program binds source spans. Errors remain diagnosable
-and local membership requires a supported deviation. Analysis/checkpoint receipts
-support explicit reuse; missing supplements go through Import. Neither a judgment
-nor a group authorizes proposal execution or activation. Both workspace proposals
-and GEPA Reflection consume the same retained observations and original witnesses.
+Use the [Group stage](grouping/README.md) to select runs from one frozen pool.
+The [experiment configuration](../../experiments/CONFIGURATION.md#select-a-group-and-reuse-profiles)
+controls input grants and reuse. Offline classification uses the execution
+digest. Model profiling adds labels within an explicit budget. Neither method
+can change official outcomes.
 
-Research grouping retains unknown, abnormal and isolated executions cleanly.
-`grouping/context.json` carries role alignment and evidence uncertainty to
-Organize and both proposal backends (`workspace` and `gepa-reflection`). A weak
-or failure-only group can propose a bounded, testable candidate without claiming
-a confirmed fault or safe activation. See [Grouping](grouping/README.md).
+Inspect `group-plan.json` for residual records and anchor use. The selected
+batch carries `grouping/context.json` with roles and uncertainty. Organizer
+and both proposal methods can use this evidence. Missing materials require a
+separate import. A proposal still requires independent verification before
+persistent adoption.

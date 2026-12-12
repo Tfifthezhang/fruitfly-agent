@@ -184,8 +184,6 @@ class StageContrastiveGroupingTests(unittest.TestCase):
         self.assertEqual(len(fields), 1)
         self.assertEqual(fields[0].path, 'parameters.settings.similarity_weight')
 
-        edited = json.loads(target.snapshot().text)
-        edited['settings']['similarity_weight'] = 12
         from fruitfly_agent.lab.improvement.components.text import TextComponentAdapter
         from tests.support.configuration import component_parameters, with_component_parameters
         adapter = TextComponentAdapter(target, target.component_kind)
@@ -284,6 +282,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
         pool, art = _make_pool()
         pool_ref = Resource('batch.json', art.put(canonical_json(pool.to_dict()).encode('utf-8')), 'application/json', 'input')
         calls = []
+        calls_charged = []
 
         async def fake_complete(system, prompt, signal=None, on_response=None):
             calls.append(prompt)
@@ -309,6 +308,9 @@ class StageContrastiveGroupingTests(unittest.TestCase):
         profiler.sessions = None
 
         class _Services:
+            signal = None
+            def check(self): pass
+            def observe(self, kind): calls_charged.append(kind)
             async def __aenter__(self): return self
             async def __aexit__(self, *a): return False
             async def operation(self, coro, stage=None): return await coro
@@ -326,6 +328,7 @@ class StageContrastiveGroupingTests(unittest.TestCase):
         result = asyncio.run(group_stage(ports, spec, SimpleNamespace(batches=(pool_ref,), context=())))
         self.assertEqual(result.content_status, 'accepted')
         self.assertEqual(len(calls), len(pool.records))
+        self.assertEqual(calls_charged, ['model'] * len(calls))
         cp_ref = next(r for r in result.outputs if r.path == 'checkpoint.json')
         # Second call with checkpoint must make 0 new model calls!
         calls.clear()
@@ -335,12 +338,11 @@ class StageContrastiveGroupingTests(unittest.TestCase):
 
     def test_streamlined_registry_and_failure_only_ablation_arm(self):
         # Legacy/redundant grouping methods must be rejected cleanly.
-        for obsolete in ('contrastive', 'version_space', 'identifiability', 'random_execution', 'text_execution', 'matched'):
+        for obsolete in ('stage_contrastive', 'contrastive', 'version_space', 'identifiability', 'random_execution', 'text_execution', 'matched'):
             with self.assertRaisesRegex(ValueError, 'unknown improvement grouping method'):
                 normalize({'settings': {'method': obsolete}})
 
-        # Core 4 methods validate cleanly.
-        for method in ('fixed', 'random', 'text', 'coding_causal_contrastive'):
+        for method in ('fixed', 'random', 'text', 'causal_contrastive', 'coding_causal_contrastive'):
             self.assertEqual(normalize({'settings': {'method': method}})['settings']['method'], method)
 
         # max_anchors=0 yields homogeneous failure-only ablation arm (Arm 4).
