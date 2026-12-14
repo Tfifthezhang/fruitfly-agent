@@ -149,6 +149,14 @@ class AgentApplication:
         return self._require_handle().operations
 
     @property
+    def attach_resource(self):
+        return getattr(self._require_handle(), 'attach_resource', None)
+
+    @property
+    def task_progress(self):
+        return getattr(self._require_handle(), "task_progress", None)
+
+    @property
     def subagents(self):
         return self._require_handle().subagents
 

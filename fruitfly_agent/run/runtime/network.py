@@ -21,3 +21,28 @@ def runtime_routes(config_path: Path, profile) -> tuple[Route, dict[str, Route],
 def select_model_route(spec, default: Route, connections: dict[str, Route]) -> Route:
     integration = spec.access['integration'] if spec.access else 'api.' + spec.service
     return connections.get(spec.connection_id or '', connections.get(integration, default))
+
+
+def process_route(route: Route | None, environment) -> dict[str, str]:
+    """Only explicitly routed local processes receive proxy overrides."""
+    if route is None:
+        return {}
+    if route.username_env or route.password_env:
+        raise ValueError('Authenticated proxies are unavailable for shell commands')
+    values = route.process_environment(dict(environment))
+    if route.mode == 'environment':
+        from urllib.parse import urlsplit
+        for name, value in values.items():
+            if not value or name.lower() == 'no_proxy':
+                continue
+            try:
+                parsed = urlsplit(value)
+                valid = (parsed.scheme in {'http', 'https', 'socks5'} and parsed.hostname
+                         and parsed.port and parsed.username is None and parsed.password is None
+                         and not parsed.query and not parsed.fragment and parsed.path in ('', '/')
+                         and not any(c.isspace() for c in value))
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError('Shell environment proxies require a credential-free URL with port')
+    return values

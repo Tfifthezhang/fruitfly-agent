@@ -67,8 +67,10 @@ source Markdown.
 
 Welcome layout measures glyph cell widths. At 80 columns and above, a rounded
 card pairs a seven-row semantic fruit-fly mark with runtime details and command
-hints; its width stops at 108 cells. Smaller terminals use compact marks and a
-stacked layout. Full paths wrap without ellipsis, taking priority over height.
+hints. The card stops at 108 cells. At 56–79 columns, the full fly and command
+hints share the top of the card so runtime details can span its full width.
+Narrower layouts center the fly above the details and use compact marks only
+when the full drawing cannot fit. Full paths wrap without ellipsis.
 Brand assets contain no terminal logic; callers supply color capabilities and
 theme. Narrow/short terminals may need native scrollback. Unicode cell widths
 remain approximate across terminal fonts.
@@ -113,5 +115,4 @@ Command summaries use `Theme.box_card` on wide output and stacked open rows belo
 54 cells. Plain text fallbacks keep complete rows without card borders. A neutral
 `CommandMeter` supplies recorded input, window and reserve; rendering never parses
 command names or requests measurements. Long command output and document bodies
-remain unframed. Welcome uses two columns from 80 cells, a single card from 56,
-and a compact emblem on narrower terminals.
+remain unframed.

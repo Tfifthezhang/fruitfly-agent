@@ -489,6 +489,9 @@ class TerminalConfigurationFrontend:
         focus: tuple[str, str, str] | None = None
         while True:
             snapshot = self.configuration.snapshot()
+            for group in snapshot.selection_groups:
+                if group.category == category and group.initial_option_id and group.initial_option_id in group.option_ids:
+                    remembered.setdefault(group.group_id, group.initial_option_id)
             rows, actions = category_rows(snapshot, category, expanded, original=original)
             for action in actions:
                 if action.kind == 'expand' and action.active is not None:

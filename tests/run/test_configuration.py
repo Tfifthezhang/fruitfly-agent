@@ -318,11 +318,11 @@ class HarnessSelectionTest(unittest.TestCase):
         self.assertEqual("context", before.family)
         self.assertEqual("externalization", before.context_phase)
         self.assertEqual(
-            ["augmentation"] * 4 + ["externalization", "reduction", "reduction"],
+            ["augmentation"] * 5 + ["externalization"] * 2 + ["reduction"] * 2,
             [item.display_section for item in context_items],
         )
         self.assertEqual(
-            {"skills", "file-memory", "knowledge-files", "live-http"},
+            {"skills", "file-memory", "knowledge-files", "live-http", "task-context"},
             {
                 item.mechanism_id
                 for item in context_items

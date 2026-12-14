@@ -1,9 +1,11 @@
-"""Immutable, content-addressed text artifacts used by resolved runtimes."""
+"""Immutable, content-addressed artifacts used by resolved runtimes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from contextlib import contextmanager
+from collections.abc import AsyncIterable
 import os
 from pathlib import Path
 import re
@@ -15,7 +17,7 @@ _ARTIFACT_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class DataArtifactRef:
-    """Stable reference to UTF-8 content stored by :class:`DataArtifactStore`."""
+    """Stable reference to content stored by :class:`DataArtifactStore`."""
 
     artifact_id: str
     media_type: str
@@ -42,7 +44,7 @@ class DataArtifactRef:
 
 
 class DataArtifactStore:
-    """Persist immutable UTF-8 text under its SHA-256 identity.
+    """Persist immutable content under its SHA-256 identity.
 
     The store never overwrites content. It is deliberately a Run capability so
     Lab algorithms receive only explicit read/write callbacks during assembly.
@@ -61,30 +63,51 @@ class DataArtifactStore:
         """Store an original input or evidence artifact without lossy text decoding."""
         if not isinstance(encoded, bytes):
             raise TypeError('artifact content must be bytes')
-        artifact_id = "sha256:" + hashlib.sha256(encoded).hexdigest()
-        path = self._path(artifact_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=".artifact-", dir=path.parent
-        )
-        temporary = Path(temporary_name)
+        with self._staging() as (stream, temporary):
+            stream.write(encoded)
+            return self._commit(stream, temporary, hashlib.sha256(encoded), media_type)
+
+    @contextmanager
+    def _staging(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(prefix=".artifact-", dir=self.root)
+        temporary = Path(name)
         try:
             with os.fdopen(descriptor, "wb") as stream:
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            try:
-                os.link(temporary, path)
-            except FileExistsError:
-                if path.is_symlink():
-                    raise ValueError(f"data artifact must not be a symlink: {artifact_id}")
-                if path.read_bytes() != encoded:
-                    raise ValueError(
-                        f"artifact content does not match identity {artifact_id}"
-                    )
+                yield stream, temporary
         finally:
             temporary.unlink(missing_ok=True)
-        return DataArtifactRef(artifact_id, media_type, len(encoded))
+
+    def _commit(self, stream, temporary, digest, media_type):
+        ref = DataArtifactRef("sha256:" + digest.hexdigest(), media_type, stream.tell())
+        stream.flush()
+        os.fsync(stream.fileno())
+        try:
+            os.link(temporary, self._path(ref.artifact_id))
+        except FileExistsError:
+            self.verify(ref)
+        return ref
+
+    async def put_stream(self, chunks: AsyncIterable[bytes], *, media_type: str,
+                         limit: int) -> DataArtifactRef:
+        digest = hashlib.sha256()
+        with self._staging() as (stream, temporary):
+            async for chunk in chunks:
+                if not isinstance(chunk, bytes):
+                    raise TypeError("resource chunks must be bytes")
+                if stream.tell() + len(chunk) > limit:
+                    raise ValueError(f"resource exceeds the {limit} byte limit")
+                digest.update(chunk)
+                stream.write(chunk)
+            return self._commit(stream, temporary, digest, media_type)
+
+    def verify(self, ref: DataArtifactRef) -> None:
+        with self.open_binary(ref.artifact_id) as stream:
+            if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != ref.artifact_id:
+                raise ValueError(f"data artifact failed its content hash check: {ref.artifact_id}")
+            if os.fstat(stream.fileno()).st_size != ref.size_bytes:
+                raise ValueError("media resource size differs from the recorded size")
+
 
     def read_text(self, artifact_id: str) -> str:
         encoded = self.read_bytes(artifact_id)
@@ -93,16 +116,21 @@ class DataArtifactStore:
         except UnicodeDecodeError as exc:
             raise ValueError(f'data artifact is not valid UTF-8 text: {artifact_id}') from exc
 
-    def read_bytes(self, artifact_id: str) -> bytes:
+    def open_binary(self, artifact_id: str):
+        """Open an artifact for streaming. The consumer verifies its digest."""
         path = self._path(artifact_id)
         if self.legacy_root is not None and not path.exists() and not path.is_symlink():
             path = self.legacy_root / path.name
         if path.is_symlink():
             raise ValueError(f"data artifact must not be a symlink: {artifact_id}")
         try:
-            encoded = path.read_bytes()
+            return path.open("rb")
         except FileNotFoundError as exc:
             raise ValueError(f"data artifact is unavailable: {artifact_id}") from exc
+
+    def read_bytes(self, artifact_id: str) -> bytes:
+        with self.open_binary(artifact_id) as stream:
+            encoded = stream.read()
         actual_id = "sha256:" + hashlib.sha256(encoded).hexdigest()
         if actual_id != artifact_id:
             raise ValueError(f"data artifact failed its content hash check: {artifact_id}")

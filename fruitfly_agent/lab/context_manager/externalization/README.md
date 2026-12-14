@@ -64,3 +64,5 @@ explicit experiment grants. Query guidance supplies the fallback system message;
 explicit `llm_query` system instructions retain their existing behavior. Input
 limits count both prompt and the effective system instructions. No extra model
 request is used to select, load or display these instructions.
+
+[Shorten older tool results with selective-externalization](methods/selective/README.md)

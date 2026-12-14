@@ -47,6 +47,7 @@ class ConfigurationMechanism:
     setup_available: bool = False
     setup_status: str = ''
     feature_path: tuple[tuple[str, str, int], ...] = ()
+    category_description: str = ""
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class ConfigurationSelectionGroup:
     option_ids: tuple[str, ...]
     selected_id: str | None
     allow_disabled: bool = True
+    initial_option_id: str | None = None
 
 
 @dataclass(frozen=True)

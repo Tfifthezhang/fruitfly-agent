@@ -1,5 +1,6 @@
 """Pure responsive welcome cards; capabilities are supplied by the caller."""
 from __future__ import annotations
+from itertools import zip_longest
 from fruitfly_agent.interactive.contracts.models import InteractiveStatus
 from fruitfly_agent.interactive.terminal.io.theme import Theme
 from fruitfly_agent.interactive.terminal.io.text import cell_width, pad_cells, truncate_cells, wrap_cells, safe_terminal_text
@@ -49,27 +50,34 @@ def render_welcome(status: InteractiveStatus, *, columns: int, terminal_ui: bool
     hints = (('/model', 'switch model'), ('/context', 'context capacity'), ('/config', 'settings'),
              ('/resume', 'history'), ('/help', 'commands'))
 
-    def right_lines(budget: int) -> list[str]:
+    def runtime_lines(budget: int) -> list[str]:
         result = [theme.paint(part, 'brand_alt', bold=True) for part in wrap_cells('Runtime', budget)]
         for label, value in runtime:
             prefix = f'{label:<10}' if budget >= 28 else label + ': '
             wrapped = wrap_cells(prefix + value, budget)
             result.extend(theme.paint(line[:len(prefix)], 'muted') + line[len(prefix):] if index == 0 else line
                           for index, line in enumerate(wrapped))
-        result.extend(['', *(theme.paint(part, 'brand_alt', bold=True) for part in wrap_cells('Quick commands', budget))])
+        return result
+
+    def command_lines(budget: int) -> list[str]:
+        result = [theme.paint(part, 'brand_alt', bold=True) for part in wrap_cells('Quick commands', budget)]
         for command, detail in hints:
             wrapped = wrap_cells(f'{command:<10}{detail}', budget)
             result.extend(theme.paint(line[:len(command)], 'brand') + theme.paint(line[len(command):], 'muted')
                           if index == 0 else theme.paint(line, 'muted') for index, line in enumerate(wrapped))
         return result
 
+    def centered(line: str, budget: int) -> str:
+        return ' ' * max(0, (budget - cell_width(line)) // 2) + line
+
+    art = [''.join(theme.paint_rgb(text, *_PART_COLORS[part]) for part, text in row) for row in FRUIT_FLY_PARTS]
+    wordmark = theme.paint('F R U I T F L Y', 'brand', bold=True)
     if columns >= 80:
         left_width = 30
         right_width = width - left_width - 3
-        art = [''.join(theme.paint_rgb(text, *_PART_COLORS[part]) for part, text in row) for row in FRUIT_FLY_PARTS]
-        left = ['', *art, '', theme.paint('F R U I T F L Y', 'brand', bold=True),
+        left = ['', *art, '', wordmark,
                 theme.paint('The model organism for', 'muted'), theme.paint('agent research.', 'muted')]
-        right = right_lines(right_width - 2)
+        right = [*runtime_lines(right_width - 2), '', *command_lines(right_width - 2)]
         rows = max(len(left), len(right))
         left = [''] * max(0, (rows - len(left)) // 2) + left
         title = '─ FruitFlyAgent v0.1 '
@@ -78,18 +86,25 @@ def render_welcome(status: InteractiveStatus, *, columns: int, terminal_ui: bool
         lines = [theme.paint(top, 'subtle')]
         for index in range(rows):
             first = left[index] if index < len(left) else ''
-            first = ' ' * max(0, (left_width - cell_width(first)) // 2) + first
+            first = centered(first, left_width)
             second = ' ' + (right[index] if index < len(right) else '')
             lines.append(theme.paint('│', 'subtle') + pad_cells(first, left_width) + theme.paint('│', 'subtle')
                          + pad_cells(second, right_width) + theme.paint('│', 'subtle'))
         lines.append(theme.paint(bottom, 'subtle'))
     elif columns >= 56:
-        lines = theme.box_card('FruitFlyAgent v0.1', (('', [
-            *(_mini_line(line, theme) for line in FRUIT_FLY_MINI_EMBLEM), *right_lines(width - 4)]),), width=width)
+        inner = width - 4
+        left_width = inner // 2
+        commands = command_lines(inner - left_width)
+        header = [pad_cells(centered(mark, left_width), left_width) + hint
+                  for mark, hint in zip_longest([*art, wordmark], ['', *commands], fillvalue='')]
+        lines = theme.box_card('FruitFlyAgent v0.1', (('', [*header, '', *runtime_lines(inner)]),), width=width)
     else:
-        mark = FRUIT_FLY_MINI_EMBLEM if columns >= 24 else FRUIT_FLY_TINY_EMBLEM
-        lines = [*(_mini_line(line, theme) for line in mark),
-                 *wrap_cells('✦ FruitFlyAgent v0.1', width), *right_lines(width)]
+        if width >= max(map(cell_width, art)):
+            lines = [*(centered(line, width) for line in art), centered('✦ FruitFlyAgent v0.1', width), '']
+        else:
+            mark = FRUIT_FLY_MINI_EMBLEM if width >= 7 else FRUIT_FLY_TINY_EMBLEM
+            lines = [*(_mini_line(line, theme) for line in mark), *wrap_cells('✦ FruitFlyAgent v0.1', width)]
+        lines.extend([*runtime_lines(width), '', *command_lines(width)])
     return '\n'.join(lines) + '\n'
 
 

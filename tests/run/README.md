@@ -8,6 +8,7 @@ Verify configuration, model selection, assembly, manifest, CLI, candidates, rete
 
 | Files | Protects |
 |---|---|
+| [test_progress_candidates.py](test_progress_candidates.py) | Isolated task and context candidates, scoped child handoffs and passive host lookup |
 | `test_component_configuration.py` | Shared H/S/I parsing/assembly, exact text, derived configuration, portable candidate reload, registered resource capture and source integrity |
 | `test_parameter_defaults.py` | Default intent, text/number updates in actual requests, complete frozen parameters, protected H/S/I and stale-source rejection |
 | `test_runtime_spec.py` | Shared profile types, Core defaults, explicit reference conflicts and strict scalar candidates |

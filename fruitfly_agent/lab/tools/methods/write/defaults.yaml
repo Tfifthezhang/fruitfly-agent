@@ -7,5 +7,5 @@ parameters:
       (local or SSH). Use for creating files or replacing their entire contents. Creates
       the file if it doesn't exist, overwrites if it does. Automatically creates parent
       directories. Alternatively provide resource_id instead of content to save an
-      existing granted media resource as original bytes. Provide exactly one source;
+      existing granted resource as original bytes, including large files on streaming hosts. Provide exactly one source;
       no generation, conversion or automatic download occurs.

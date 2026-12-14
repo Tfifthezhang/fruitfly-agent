@@ -14,10 +14,9 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
     change_directory = bindings.change_directory
     if change_directory is not None:
         async def cd(command):
-            if len(command.arguments) > 1:
-                return CommandResult(text='usage: /cd [PATH]\n')
+            path = _path_argument(command)
             try:
-                result = await change_directory(command.arguments[0] if command.arguments else None)
+                result = await change_directory(path or None)
             except (ValueError, OSError, RuntimeError) as exc:
                 return CommandResult(text='Directory switch failed: ' + str(exc) + '\n')
             return CommandResult(text=result + '\n')
@@ -33,6 +32,26 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
                 summary='inspect retained documents and review pending updates',
                 usage='/' + name + ('' if kind == 'memory'
                     else ' [create INSTRUCTION|read ID|prepare ID|commit UPDATE|reject UPDATE]'), help_group='inspect-knowledge')
+    if bindings.attach_resource is not None:
+        def resource(command):
+            attach = bindings.attach_resource()
+            if attach is None:
+                return CommandResult(text='Resource attachments unavailable.\n')
+            if not command.arguments:
+                return CommandResult(text='usage: /resource PATH\n')
+            try:
+                reference = attach(_path_argument(command))
+            except (OSError, ValueError) as exc:
+                from fruitfly_agent.interactive.terminal.io.text import safe_terminal_text
+                return CommandResult(text=safe_terminal_text(str(exc)) + '\n')
+            return CommandResult(submit_prompt='User-supplied resource for the current task: ' + reference)
+        registry.register('resource', resource, summary='retain and share one local file with this session',
+                          usage='/resource PATH', help_group='session-model')
+    if bindings.task_progress is not None:
+        from fruitfly_agent.interactive.terminal.features.plan import plan_handler
+        registry.register('plan', plan_handler(bindings.task_progress, bindings.busy, cancel),
+            summary='inspect or control work on the current objective',
+            usage='/plan [ID|history|checks|blockers|pause|continue|cancel ID|reopen ID]', help_group='inspect-knowledge')
     if bindings.subagents is not None or bindings.operations is not None:
         registry.register('tasks', tasks_handler(bindings.subagents, bindings.operations),
             summary='inspect subagents and background operations',
@@ -67,3 +86,12 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
             output_stream=output_stream, line_editor=line_editor, write=write,
             welcome=welcome, show_history=show_history,
         ), summary='continue saved history using current configuration', usage='/resume [PATH]', help_group='session-model')
+
+
+def _path_argument(command):
+    path = command.raw_arguments or ' '.join(command.arguments)
+    if len(path) >= 2 and path[0] in ('"', "'") and path[-1] == path[0]:
+        path = path[1:-1]
+    else:
+        path = path.replace(r'\ ', ' ')
+    return path

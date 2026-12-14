@@ -316,3 +316,25 @@ class RuntimeAssemblyTest(unittest.TestCase):
             set(runtime.manifest.models),
         )
         self.assertTrue(artifact_exists)
+
+    def test_display_changes_leave_runtime_identity_and_tools_intact(self):
+        from fruitfly_agent.lab.catalog import LabCatalog
+        base = builtin_catalog()
+        names = ('local-env', 'read-tool', 'work-products', 'task-management',
+                 'task-verification', 'task-context', 'selective-externalization')
+        profile = HarnessProfile('test', str(self.workspace.model_path), 'offline',
+                                 tuple(MechanismSelection(name) for name in names))
+        def relabel(d):
+            if d.descriptor.mechanism_id not in names:
+                return d
+            descriptor = replace(d.descriptor, label='New ' + d.descriptor.label,
+                description='New ' + d.descriptor.description,
+                parameters=tuple(replace(p, label='New ' + p.label) for p in d.descriptor.parameters))
+            return replace(d, descriptor=descriptor, display_order=-descriptor.install_order)
+        changed = LabCatalog(tuple(map(relabel, base.definitions())), bootstrap=base.bootstrap)
+        def observe(catalog):
+            with Session(self.workspace.root / 'presentation.jsonl') as session:
+                runtime = self.workspace.assemble(profile, session, catalog=catalog)
+                return (runtime.manifest.digest, runtime.component_ids, runtime.config.system_prompt,
+                        [(tool.name, tool.description, tool.parameters) for tool in runtime.config.tools])
+        self.assertEqual(observe(base), observe(changed))

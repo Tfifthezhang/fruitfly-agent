@@ -2,6 +2,7 @@
 import json
 from dataclasses import replace
 from fruitfly_agent.core.tool_runtime import AgentTool
+from fruitfly_agent.core.tool_runtime.authorization import ToolPermission
 from fruitfly_agent.core.data_model import AgentToolResult, TextBlock
 
 
@@ -45,8 +46,8 @@ def work_product_tools(store, parameters):
         return result(store.save(ctx.args['name'], json.dumps(value, ensure_ascii=False), ctx.args['expected_revision']))
     text = {'type': 'string'}
     integer = {'type': 'integer', 'minimum': 0}
-    def tool(name, description, properties, required, execute):
-        return AgentTool(name=name, label=name.replace('_', ' '), description=description,
+    def tool(name, description, properties, required, execute, operation):
+        return AgentTool(name=name, permission=ToolPermission(operation), label=name.replace('_', ' '), description=description,
             parameters={'type': 'object', 'properties': properties, 'required': required,
                         'additionalProperties': False}, execute=execute)
     return (
@@ -55,14 +56,14 @@ def work_product_tools(store, parameters):
                  'type': 'object', 'properties': {'path': {'type': 'array', 'items': text},
                      'operation': {'type': 'string', 'enum': ['replace', 'remove']}, 'value': text},
                  'required': ['path', 'operation'], 'additionalProperties': False}}},
-             ['name', 'expected_revision', 'changes'], patch),
+             ['name', 'expected_revision', 'changes'], patch, 'work_product_write'),
         tool('save_checkpoint', parameters['checkpoint'],
-             {'name': text, 'content': text, 'expected_revision': integer}, ['name', 'content', 'expected_revision'], save),
+             {'name': text, 'content': text, 'expected_revision': integer}, ['name', 'content', 'expected_revision'], save, 'work_product_write'),
         tool('list_work_products', parameters['catalog'],
-             {'offset': integer, 'limit': integer}, [], catalog),
+             {'offset': integer, 'limit': integer}, [], catalog, 'work_product_read'),
         tool('read_work_product', parameters['read'],
              {'producer': text, 'name': text, 'revision': integer, 'offset': integer, 'limit': integer},
-             ['producer', 'name', 'revision'], read))
+             ['producer', 'name', 'revision'], read, 'work_product_read'))
 
 
 def install_work_products(state, context, parameters):

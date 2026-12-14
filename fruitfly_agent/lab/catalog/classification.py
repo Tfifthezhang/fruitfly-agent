@@ -8,21 +8,26 @@ class FeatureNode:
     id: str
     label: str
     order: int = 0
+    description: str = ""
 
     def __post_init__(self):
         if not re.fullmatch(r'[a-z][a-z0-9-]*', self.id):
             raise ValueError('feature node needs a stable identifier')
         if not self.label.strip() or any(ord(c) < 32 for c in self.label):
             raise ValueError('feature node needs a single-line label')
+        if not isinstance(self.description, str) or any(ord(c) < 32 for c in self.description):
+            raise ValueError('feature description must be single-line text')
         if type(self.order) is not int:
             raise TypeError('feature order must be an integer')
 
 
 EXECUTION = FeatureNode('execution', 'Execution', 0)
 ENVIRONMENT = FeatureNode('environment', 'Environment', 10)
-AGENTS = FeatureNode('agents', 'Agent collaboration', 25)
+AGENTS = FeatureNode('agents', 'Agent workflow', 25,
+    'Organize multi-step work, track progress, preserve working materials, verify results, and delegate independent tasks.')
 TOOLS = FeatureNode('tools', 'Tools', 20)
-CONTEXT = FeatureNode('context', 'Context', 30)
+CONTEXT = FeatureNode('context', 'Context', 30,
+    'Control how information is added, externalized, and reduced before each model request.')
 IMPROVEMENT = FeatureNode('improvement', 'Improvement', 40)
 AUGMENTATION = FeatureNode('augmentation', 'Context augmentation', 0)
 EXTERNALIZATION = FeatureNode('externalization', 'Context externalization', 10)
@@ -53,9 +58,13 @@ def validate_tree(definitions):
         path = validate_path(definition.feature_path)
         for depth, node in enumerate(path):
             key = tuple(n.id for n in path[:depth + 1])
-            if key in nodes and nodes[key] != node:
+            previous = nodes.get(key)
+            if previous and (previous.label != node.label or previous.order != node.order
+                             or previous.description and node.description and previous.description != node.description):
                 raise ValueError('conflicting feature classification: ' + '.'.join(key))
-            nodes[key] = node
+            if not previous or node.description:
+                nodes[key] = node
+    return nodes
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@
 Use `/` for the available commands. Some commands require an enabled host
 service. Use the links below for common tasks.
 
-[Daily commands](#daily-use) · [Model switching](#switch-models-and-start-fresh) · [History](#restore-a-conversation) · [Images](#attach-local-images) · [Approvals](#respond-to-permission-requests) · [Memory and Skills](#inspect-retained-content) · [Tasks](#inspect-subagents)
+[Daily commands](#daily-use) · [Model switching](#switch-models-and-start-fresh) · [History](#restore-a-conversation) · [Images](#attach-local-images) · [Approvals](#respond-to-permission-requests) · [Memory and Skills](#inspect-retained-content) · [Plan](#follow-an-objective) · [Tasks](#inspect-subagents)
 
 ## Daily use
 
@@ -21,6 +21,8 @@ service. Use the links below for common tasks.
 | Inspect context | `/context`: recorded input, output reserve, remaining capacity and active context pipeline. |
 | Switch model | `/model [ALIAS]`: save and apply a configured model while retaining the conversation. |
 | Start fresh | `/new`: start an empty Session in this workspace using saved configuration. |
+| Follow work | `/plan` shows the active objective, items and blockers. See [controls](#follow-an-objective). |
+| Share a local resource | `/resource PATH` retains a file and submits its Session reference. |
 | Inspect tasks | `/tasks`: one snapshot of subagents and background operations. |
 | Cancel active work | `/cancel` or the first Ctrl+C; clear pending Application input. |
 | Exit | `/exit` or a second Ctrl+C within three seconds; drain cancelled work before resource cleanup. |
@@ -28,6 +30,10 @@ service. Use the links below for common tasks.
 | Restore a conversation | `/resume` to choose a session; `/resume PATH` to switch directly. |
 | Switch a local workspace | Choose **Working directory** before starting, or use `/cd PATH` to open a fresh session in another workspace. Use `/cd` to display the current execution directory. |
 | Review live details | `/trace` |
+
+Paste the entire directory after `/cd`. For example, `/cd ~/technical write`,
+`/cd "~/technical write"` and `/cd ~/technical\ write` select the same path.
+The command preserves spaces inside the path. Use `/cd` alone to check the result.
 
 ## Complete a command
 
@@ -283,3 +289,11 @@ without consuming model polling state. Offsets refer to the current bounded
 output snapshot, which can change while running. Cancellation remains explicit.
 
 Menu interaction owns Ctrl+C while input is lent: it cancels the interaction and returns to chat without counting toward the chat double-interrupt exit. Esc cancels a field or returns from a menu. Input EOF ends interaction without saving or applying staged changes; unsaved in-memory drafts do not survive process exit. Explicit account authorization remains independent of configuration drafts.
+
+## Follow an objective
+
+Use `/plan` to list work and `/plan ID` or `/plan NUMBER` to inspect an item. Use the stable ID for changes. Use `/plan history`, `/plan checks` and `/plan blockers` for focused views. Progress lines show the saved revision and completed count. A clarification appears beside the waiting item. Reply normally.
+
+`/plan pause` records a pause and requests cooperative cancellation. `/plan continue` submits a continuation for review. While idle, `/plan cancel ID` cancels an item and `/plan reopen ID` invalidates dependent work. These controls do not undo external effects. Enable [task-management](../../lab/agents/task_management/README.md) to track objectives.
+
+`/resource PATH` copies one explicitly selected local file into Session storage and submits a scoped reference. Only share files the model may inspect. File size uses the attachment limit. Supported views depend on the enabled tools.

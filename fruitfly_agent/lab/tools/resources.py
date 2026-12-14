@@ -16,16 +16,19 @@ class ResourceRegistry:
         import hashlib
         self.scope = hashlib.sha256(scope.encode()).hexdigest() if scope else uuid4().hex
         self.providers = {}
+        self.checks = {}
         self.closed = False
 
-    def mount(self, name, reader):
+    def mount(self, name, reader, *, check=None):
         if self.closed or name in self.providers or not name or '/' in name:
             raise ValueError('invalid or duplicate resource mount')
         prefix = f'{PREFIX}{self.scope}/{name}/'
         self.providers[name] = reader
+        if check is not None:
+            self.checks[name] = check
         return prefix
 
-    def read(self, reference):
+    def _resolve(self, reference):
         if self.closed:
             raise ValueError('resource scope is retired')
         prefix = f'{PREFIX}{self.scope}/'
@@ -36,7 +39,18 @@ class ResourceRegistry:
             raise ValueError('invalid resource reference')
         if parts[0] not in self.providers:
             raise ValueError('resource owner is unavailable')
-        data = self.providers[parts[0]]('/'.join(parts[1:]))
+        return parts[0], '/'.join(parts[1:])
+
+    def check(self, reference):
+        name, key = self._resolve(reference)
+        if name in self.checks:
+            self.checks[name](key)
+        else:
+            self.read(reference)
+
+    def read(self, reference):
+        name, key = self._resolve(reference)
+        data = self.providers[name](key)
         if not isinstance(data, bytes):
             raise TypeError('resource reader must return bytes')
         return data
@@ -44,6 +58,7 @@ class ResourceRegistry:
     def close(self):
         self.closed = True
         self.providers.clear()
+        self.checks.clear()
 
     async def aclose(self):
         self.close()
@@ -68,7 +83,7 @@ class ResourceAuthorizer:
             allowed = False
             if request.permission.operation == 'read' and len(paths) == len(references) == 1 and self.resources is not None:
                 try:
-                    self.resources.read(references[0])
+                    self.resources.check(references[0])
                     allowed = True
                 except (ValueError, KeyError, OSError):
                     pass

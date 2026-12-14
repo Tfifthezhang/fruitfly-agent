@@ -128,7 +128,7 @@ A settings arrow appears only when settings exist. Disabled single implementatio
 can be inspected without enabling them. Multiple implementations expose Settings
 for the active option. A disabled group shows a selection hint rather than the
 first implementation's description. Required groups cannot be disabled; reenabling
-remembers the last selected algorithm. Missing setup still invokes the registered
+remembers the last selected algorithm. The initial toggle uses the group’s original installation priority independently of menu order. Missing setup still invokes the registered
 wizard before activation. Only declared `input_parameters` are editable; internal
 tuning remains in YAML. Browsing, expansion and cancellation do not stage changes.
 
@@ -240,3 +240,11 @@ Existing drafts block quick switching; failed application retains its draft. The
 active marker uses `InteractiveStatus.model_profile`, supplied from the active
 manifest. Optional model descriptions expose configured limits and connection
 identity without secrets. Management stages edits for later explicit review.
+
+## Configure work and context
+
+**Agent workflow** lists Task management, Task verification, Work products
+and Subagent in menu order. Choose **Context** for Task context or expand
+**Externalization** to choose Selective externalization or Programmatic Context
+(RLM). Category help comes from the snapshot and falls back to generic guidance.
+Actions use stable IDs even when labels or menu positions change.

@@ -63,3 +63,46 @@ class RuntimePermissionWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(3, len(decisions))
                 self.assertTrue(all(e['allowed'] for e in decisions))
                 self.assertTrue(all('arguments' not in e and 'command' not in e for e in decisions))
+
+    async def test_guarded_checkpoint_tools_survive_resume(self):
+        import json
+        from fruitfly_agent.interactive import AgentApplication
+        from fruitfly_agent.run import RunApplicationFactory
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        _write_catalog(root / '.fruitfly/models.yaml', {'offline': 'offline-model'})
+        provider = FauxProvider()
+        registry = Mock()
+        registry.create.return_value = provider
+        factory = RunApplicationFactory(cwd=root, user_root=root / '.fruitfly-user',
+            environment={'TEST_API_KEY': 'offline-placeholder'}, provider_registry=registry)
+        factory.configuration.set_mechanism('work-products', enabled=True)
+        factory.configuration.save()
+        factory.reload_configuration()
+        app = AgentApplication(factory)
+        self.addAsyncCleanup(app.close)
+        path = root / 'guarded.jsonl'
+        await app.start(session_path=path)
+        provider.respond_tool_call('save_checkpoint', dict(name='plan', expected_revision=0, content='{"n":1}'))
+        provider.respond_tool_call('list_work_products', {})
+        provider.respond_tool_call('patch_checkpoint', dict(name='plan', expected_revision=1,
+            changes=[dict(path=['n'], operation='replace', value='2')]))
+        provider.respond_text('Saved')
+        await app.submit('Save and revise progress')
+        for call in provider.calls[1:]:
+            result = call['messages'][-1]
+            self.assertFalse(result.is_error, result.text)
+        self.assertEqual(4, len(provider.calls))
+        self.assertIn('list_work_products', provider.calls[1]['tools'])
+        await app.close()
+        await app.start(resume=True, session_path=path)
+        provider.respond_tool_call('read_work_product', dict(producer='parent', name='plan', revision=2))
+        provider.respond_text('Read')
+        await app.submit('Read saved progress')
+        result = provider.calls[-1]['messages'][-1]
+        self.assertEqual({'n': 2}, json.loads(json.loads(result.text)['text']))
+        await app.close()
+        with Session(path) as session:
+            decisions = [e.payload for e in session.read_all() if e.payload.get('kind') == 'authorization']
+            self.assertEqual(['work_product_write', 'work_product_read'] * 2,
+                             [d['operation'] for d in decisions])
+            self.assertTrue(all(d['allowed'] for d in decisions))

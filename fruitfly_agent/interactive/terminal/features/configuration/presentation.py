@@ -138,6 +138,11 @@ def category_label(category: str, snapshot: ConfigurationSnapshot) -> str:
         if item.category == category and item.feature_path), category.replace('-', ' ').capitalize())
 
 
+def category_description(mechanisms: tuple[ConfigurationMechanism, ...]) -> str:
+    return next((m.category_description for m in mechanisms if m.category_description),
+                'Choose components and their settings.')
+
+
 def category_summary(mechanisms: tuple[ConfigurationMechanism, ...]) -> str:
     enabled = sum(item.enabled for item in mechanisms)
     return f"{enabled} of {len(mechanisms)} enabled"

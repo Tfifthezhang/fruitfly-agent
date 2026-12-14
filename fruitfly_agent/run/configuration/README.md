@@ -253,3 +253,9 @@ Add `--apply` to write `models.unified.yaml`, back up the system document,
 and update the shared `models.file` reference. The original catalogs remain available. The
 conversion compares resolved model specifications before publishing and
 rejects conflicting catalog scopes. It loads no credentials.
+
+Offline inspection lists changed instruction field names, declared tools and required credential variable names in diagnostics. It does not read secret values or test credentials.
+
+Pass `--check-command NAME` up to 32 times to inspect the invoking host's PATH.
+The check never runs the executable. Remote execution environments, configured
+shell extensions and command health require separate verification.

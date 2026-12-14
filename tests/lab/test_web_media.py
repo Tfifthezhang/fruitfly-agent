@@ -114,3 +114,16 @@ class WebMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(['text', 'extract_media', 'download_image'], tool.parameters['properties']['action']['enum'])
         self.assertEqual('network_read', tool.permission.operation)
         self.assertNotIn('When enabled', tool.description)
+
+    async def test_cursor_reaches_later_assets_and_is_bound_to_page(self):
+        tool, _, _, _ = self.make_tool(lambda _: httpx.Response(200, headers={"Content-Type": "text/html"},
+            text='<img src="/small.png"><a href="/demo.mp4">Original</a>'), maximum=1)
+        args = {"url": "https://example.com/post", "action": "extract_media"}
+        first = await tool.execute(context("one", "web_fetch", args))
+        second = await tool.execute(context("two", "web_fetch", dict(args, cursor=first.details["next_cursor"])))
+        self.assertTrue(first.details["truncated"])
+        self.assertEqual("https://example.com/demo.mp4", second.details["assets"][0]["url"])
+        self.assertIsNone(second.details["next_cursor"])
+        with self.assertRaisesRegex(WebError, "stale_cursor"):
+            await tool.execute(context("other", "web_fetch",
+                dict(args, url="https://example.com/other", cursor=first.details["next_cursor"])))

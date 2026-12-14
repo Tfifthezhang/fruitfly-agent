@@ -7,6 +7,7 @@ Exercise actual Application, Run assembly, and terminal paths with offline model
 | Files | Protects |
 |---|---|
 | `test_startup_recovery.py / test_startup_terminal.py` | Unreachable remote recovery through the shared editor, offline panel exit, unchanged failed-recovery history, cleanup failure, Ctrl+C/SIGINT and terminal restoration |
+| [test_resource_streams.py](test_resource_streams.py) | Original transfer, cancellation, remote permissions, recovery, selectors and hash checks |
 | [test_multimodal.py](test_multimodal.py) | Attachment submission, queue/steering copies, resource saving, nonvision preflight, CLI, terminal and recovery hash checks |
 | `test_execution_policy.py` | Isolated configuration candidates, effective native limits and verified H-only activation |
 | `test_terminal_reflow.py` | Actual TTY resize retains completed table output and redraws drafts without another model request |
@@ -18,6 +19,7 @@ Exercise actual Application, Run assembly, and terminal paths with offline model
 | `test_editor_evolution.py` | Actual I prompt loading, two isolated generations, paired private verification, proof reuse and failure/cancellation |
 | `test_task_packs.py / test_coding_improvement.py / test_unified_packs.py` | Discovery, frozen tasks, corrections, and scoring |
 | `test_optional_eval.py` | Normal CLI and offline conversation with Eval imports prohibited |
+| [test_task_progress.py](test_task_progress.py) | Tracking, cancellation, recovery integrity, evidence, corrections and task controls |
 | `test_runtime_permissions.py` | External grants and fresh authorization after recovery |
 | `test_resume_history.py` | Persisted startup/picker/path recovery, visible history, unchanged context, and cancellation/failure |
 

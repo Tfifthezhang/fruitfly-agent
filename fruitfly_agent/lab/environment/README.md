@@ -20,6 +20,15 @@ and remote process supervision. Local sessions and model calls stay local.
 | Callback failure | Isolate ordinary failures; preserve task cancellation. |
 | Limits | File I/O is synchronous; complete stdout/stderr are retained in memory. |
 
+## Transfer resource files
+
+Local and SSH environments expose optional binary streams for guarded reads
+and staged resource writes. After a successful hash check, a same-directory
+replacement publishes the destination. SSH requires SFTP POSIX rename support.
+An unavailable backend fails explicitly. Remote original retention into host
+storage requests confirmation under the guarded strategy. See
+[resource views](../tools/media/README.md).
+
 ## Files and extension
 
 | File | Responsibility |
@@ -63,11 +72,13 @@ does not contain descendants that deliberately create a separate session.
 | Read/write workspace files | Allow, except protected targets |
 | External files | Request user confirmation; exact-call or operation-specific directory approval |
 | Known credential paths, `.env`, `.env.*`, `secrets.env` | Deny file-tool access; `.env.example`, `.env.sample`, `.env.template` are examples |
+| Task state | Dedicated read and write operations enforce Session scope and revision checks. Ordinary guarded file tools cannot write the task directory. |
 | Current Session file | Readable; model file tools cannot write it |
 | Algorithm configuration, learning state, candidates | Ordinary authorized files; not categorically blocked |
 | Delete or move | Explicit confirmation, with all declared targets checked |
 | Shell/IPython | Explicit local-execution confirmation; optional runtime-session approval |
 | Declared `network_read` tools | Allow when host-owned `allow_network=True` (default); otherwise deny before execution |
+| Work product reads and writes | Allow access through the injected host store, without granting paths or command execution. |
 | Undeclared custom tool operation | Deny |
 
 The wrapper checks canonical targets at actual file access, including both move targets. A symlink retargeted after approval needs a new grant. Grants expire when the authorized call exits, including inherited asynchronous contexts. Temporary files stay in the workspace's `.fruitfly/tmp` directory. Local shell commands and their working directory must match the approved call.
@@ -102,3 +113,12 @@ of Providers. Local process spawn and command execution publish phase events;
 without parsing output or exit-code conventions. SSH adds source-owned connection,
 SFTP and channel phases. See [SSH limits](methods/remote/README.md).
 Operation metadata excludes command text, credentials and remote banners.
+
+## Extend the local shell search path
+
+Set `parameters.settings.extra_path` on `local-env` to an ordered list of up
+to 16 distinct absolute directories. Each must exist on the executing host.
+Choose trusted directories. Local Bash appends them after the host policy's
+search path. The default empty list preserves existing behavior. This protected
+setting does not change the parent process or SSH environment. An injected
+execution backend rejects nonempty additions.

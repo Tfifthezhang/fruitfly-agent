@@ -32,6 +32,10 @@ class SessionLocations:
     def work(self) -> Path:
         return self.root / 'work'
 
+    @property
+    def task(self) -> Path:
+        return self.root / 'task'
+
     def child(self, identity: str):
         if not identity or Path(identity).name != identity or identity in {'.', '..'}:
             raise ValueError('invalid child Session identity')

@@ -134,6 +134,7 @@ this backend does not scan or redact arbitrary server data.
 | Operation | Standard host behavior |
 |---|---|
 | Workspace read/write | Allow within the canonical remote working directory |
+| Retain the complete remote file with `read(view="resource")` | Confirm transfer to host Session storage |
 | External remote paths | Ask for operation-specific confirmation |
 | Delete/move | Ask for confirmation, checking both move targets |
 | Remote `.env`, `.env.*`, `secrets.env`, `.ssh` | Deny file-tool access; documented `.env` example names remain allowed |

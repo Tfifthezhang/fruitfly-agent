@@ -32,3 +32,5 @@ optimization surfaces through [Catalog](../../catalog/README.md). See the
 
 Offline checks: `tests.lab.test_skill_catalog`, `tests.lab.test_information_pipeline`
 and `tests.workflows.test_memory_skills`.
+
+[Focus requests with task-context](task_context/README.md)

@@ -41,8 +41,10 @@ User attachments and image tool results share Core image blocks. Providers encod
 them for the chosen protocol, including attributed Chat image observations after
 the complete tool-result batch. Run freezes local attachments and retains granted
 media resources; file tools use the selected local or SSH environment. See
-[image submission](run/README.md#submit-images). Audio/video input, native media
-output generation and realtime media are not implemented.
+[image submission](run/README.md#submit-images) and
+[resource views](lab/tools/media/README.md). Timed file reads can return still
+frames or audio sample counts. Native audio/video model input, native media
+output generation and realtime media remain unsupported.
 
 Core checks [input capacity](lab/context_manager/budget/README.md) after
 request transformations, including when no reducer runs. A reducer may project
@@ -116,3 +118,5 @@ The model role defaults to executor inheritance and can select another catalog a
 [Work products](lab/agents/work_products/README.md) retain attributed results.
 A reference alone grants no filesystem access. Research roles keep independent
 sessions and use the same context mechanisms through Catalog.
+
+Agent workflow organizes work across steps. Context controls which information reaches each model request. [Task progress](lab/agents/task_management/README.md) connects revisioned Run storage to optional Lab mechanisms and [interactive controls](interactive/terminal/COMMANDS.md#follow-an-objective).

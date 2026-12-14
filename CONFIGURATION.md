@@ -157,7 +157,8 @@ Unknown fields and configuration version markers are rejected.
 | Choose a base prompt | [Base prompt](fruitfly_agent/lab/base_prompt/README.md) |
 | Control capacity, reduction and memory | [Context manager](fruitfly_agent/lab/context_manager/README.md) · [File memory](fruitfly_agent/lab/context_manager/augmentation/memory/methods/file_memory/README.md) |
 | Select local or remote tools | [Environment](fruitfly_agent/lab/environment/README.md) · [SSH](fruitfly_agent/lab/environment/methods/remote/README.md) |
-| Configure web access and image acquisition | [Web tools](fruitfly_agent/lab/tools/web/README.md) · [Example](examples/configuration/web-media.example.yaml) |
+| Configure web access and resource acquisition | [Web tools](fruitfly_agent/lab/tools/web/README.md) · [Example](examples/configuration/web-media.example.yaml) |
+| Configure Agent workflow | [Task management, verification, work products and delegation](fruitfly_agent/lab/agents/README.md#configure-agent-workflow) |
 | Delegate work and inspect child limits | [Subagents](fruitfly_agent/lab/agents/subagent/README.md) |
 | Set per-turn limits | [Execution policy](fruitfly_agent/runtime_spec/README.md#record-host-execution-conditions) |
 
@@ -286,3 +287,5 @@ Eval machine configuration can reference an owner-specific backend document with
 `backend.file`. Backend settings stay outside model catalogs and research stage
 parameters. See [backend ownership](fruitfly_eval/backends/README.md) and
 [host settings](fruitfly_eval/harbor/README.md).
+
+See [optional progress capabilities](fruitfly_agent/lab/catalog/CONFIGURATION.md#configure-optional-progress-capabilities) to enable tracked objectives, checks and bounded context.

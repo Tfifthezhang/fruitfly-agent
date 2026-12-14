@@ -258,4 +258,6 @@ class WebSetupTests(unittest.TestCase):
                 await app.close()
         asyncio.run(inspect())
         self.assertEqual(1, len(declarations))
-        self.assertEqual(['text', 'extract_media', 'download_image'], declarations[0].parameters['properties']['action']['enum'])
+        schema = declarations[0].parameters["properties"]
+        self.assertEqual(["text", "extract_media", "download_image", "resource"], schema["action"]["enum"])
+        self.assertEqual(25, schema["max_items"]["maximum"])

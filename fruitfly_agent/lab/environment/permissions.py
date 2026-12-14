@@ -90,6 +90,7 @@ class PermissionAuthorizer:
     def session_target(self, path: Path) -> Path:
         return path if path.is_dir() else path.parent
 
+    remote_files = False
     execution_label = 'local code execution'
     execution_denial = 'local execution requires user confirmation'
 
@@ -165,6 +166,11 @@ class PermissionAuthorizer:
         try:
             if signal is not None and signal.is_set():
                 raise asyncio.CancelledError
+            if descriptor is not None and operation in {'work_product_read', 'work_product_write', 'task_state_read', 'task_state_write'}:
+                allowed = True
+                reason = 'host store enforces producer and revision scope'
+                yield AuthorizationDecision(allowed, reason)
+                return
             if descriptor is not None and operation == 'agent_control':
                 yield AuthorizationDecision(True, 'host-managed agent operation; child calls retain host authorization')
                 return
@@ -199,6 +205,9 @@ class PermissionAuthorizer:
                         self.check(str(path), operation)
                     except PermissionError:
                         needs_confirmation = True
+            retain_remote = (self.remote_files and operation == "read"
+                             and request.arguments.get("view") == "resource")
+            needs_confirmation = needs_confirmation or retain_remote
             reason = 'within configured file scope'
             if needs_confirmation:
                 if self.confirm is None:
@@ -207,6 +216,8 @@ class PermissionAuthorizer:
                     return
                 summary = (str(request.arguments.get('command', request.arguments.get('code', 'local code execution')))
                            if operation == 'execute' else 'File operation')
+                if retain_remote:
+                    summary = "Copy the complete remote original to this host's session storage"
                 session_targets = tuple(dict.fromkeys(str(self.session_target(p)) for p in paths))
                 session_label = (f'Allow {self.execution_label} for this session (current user permissions)'
                                  if operation == 'execute' else f'Allow {operation} in these directories for this session: ' +

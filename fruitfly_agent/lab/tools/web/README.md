@@ -263,8 +263,9 @@ quality or model quality. Protocol references:
 
 ## Acquire source images
 
-The existing `web_fetch` supports explicit `text` (default), `extract_media` and
-`download_image` actions. Enabling the H component provides all three operations. Text uses its selected
+The existing `web_fetch` supports `text` (default), `extract_media` and
+`download_image`. Run also exposes `resource` when the media service and
+Session storage support streaming. Text uses its selected
 backend; media uses the independently selected `media_backend` (initially `direct`)
 and the same host web-fetch route. Direct media never receives the text API key.
 
@@ -272,6 +273,7 @@ and the same host web-fetch route. Direct media never receives the text API key.
 |---|---|---|
 | `media_backend` | direct | Registered media service |
 | `media_max_response_bytes` | 10000000 | 1–10000000 bytes |
+| `resource_max_bytes` | 268435456 | 1–2147483648 bytes per streamed original |
 | `media_cache_entries` | 4 | 0–16 entries |
 | `max_media_items` | 25 | 1–100 items; editable under exact Improvement grants |
 
@@ -285,10 +287,24 @@ grants remain protected from description edits.
 
 `extract_media` takes a page URL and optional `max_items` within the host ceiling.
 It returns bounded normalized candidates, alt text, nearby heading context,
-dimension hints, page-body hash and discovery-only PDF/video links. It parses
+dimension hints, page-body hash and PDF, audio, video or explicit download links.
+Pass a returned `next_cursor` as `cursor` with the same URL to continue.
+A changed page identity invalidates the cursor. A null cursor ends the retained
+list. Check `source_truncated` separately for parser limits. It parses
 static HTML metadata, img/lazy-src/srcset, posters and links without executing JS
 or downloading candidate images. Result and parser truncation are separate.
 Metadata and source URLs are untrusted; dimensions are only hints.
+
+Use `web_fetch(action="resource", url=direct_url)` to retain an original of
+any format, including plain text. The direct service requests identity encoding
+and requires a complete HTTP 200 response. It checks declared and received
+lengths, streams to private storage and bypasses the response cache. Timeouts
+and redirects follow the configured media route. No model key goes to the source.
+The result includes hashed requested and final source IDs, a MIME hint, size,
+resource_id and read_path. An HTML response can be stored as HTML. Verify that
+the returned type and content match the intended file. Keep credentials and
+signed URLs out of tool arguments. Read or save through the
+[resource views](../media/README.md). The fetch call has no destination argument.
 
 `download_image` takes a supported image URL, optional `source_page_url` and
 nonnegative `min_long_edge`. It validates PNG/JPEG/GIF/WebP containers and actual

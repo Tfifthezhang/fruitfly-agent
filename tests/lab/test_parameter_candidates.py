@@ -295,3 +295,51 @@ class ParameterCandidateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([2, 1], counts)
         self.assertNotEqual(*identities)
         self.assertEqual({}, parameters)
+
+    async def test_read_candidate_changes_observed_frames_in_isolated_mounts(self):
+        from contextlib import nullcontext
+        from enum import IntFlag
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from fruitfly_agent.lab.environment import LocalEnv
+        from tests.support.faux_provider import FauxProvider
+
+        class Disposition(IntFlag):
+            attached_pic = 1
+
+        track = SimpleNamespace(codec_context=SimpleNamespace(width=10, height=10), disposition=Disposition(0))
+        container = SimpleNamespace(streams=SimpleNamespace(video=[track], audio=[]),
+            start_time=0, decode=lambda stream: (SimpleNamespace(time=i/6, width=10, height=10)
+                                                 for i in range(6)))
+        catalog = builtin_catalog()
+        owner = catalog.get("read-tool")
+        target = ParameterTarget(owner, {}, {"default_preview_frames"})
+        payload = json.loads(target.snapshot().text)
+        payload["settings"]["default_preview_frames"] = 3
+        text = json.dumps(payload)
+        target.validate_change(text, {"editable_fields": ["parameters.settings.default_preview_frames"]})
+        with self.assertRaises(ValueError):
+            owner.configuration_edit(["parameters.settings.resource_max_bytes"], {})
+        base = HarnessProfile("default", mechanisms=(MechanismSelection("local-env"), MechanismSelection("read-tool")))
+        candidate = apply_profile_binding(base, "configuration", "component.read-tool", target.export_text(text))
+        counts, identities = [], []
+        with tempfile.TemporaryDirectory() as directory:
+            for index, profile in enumerate((base, candidate)):
+                root = Path(directory) / str(index)
+                path = materialize_system(profile, root / "config.yaml", catalog=catalog)
+                original = path.read_bytes()
+                (root / "clip").write_bytes(bytes(4) + b"ftypisom" + bytes(32))
+                result = assemble_lab(AgentLoopConfig(FauxProvider()), catalog=catalog,
+                    selections=load_system_config(path).select().mechanisms,
+                    context=AssemblyContext(root, None, "", lambda *a: None, vision=False))
+                tool = next(t for t in result.config.tools if t.name == "read")
+                with patch("fruitfly_agent.lab.tools.media.previews._open_container",
+                           return_value=nullcontext(container)):
+                    observed = await tool.execute(ToolCallContext("select", "read",
+                        {"path": "clip", "start": 0, "end": 1}, LocalEnv(str(root))))
+                counts.append(sum("observed frame" in block.text for block in observed.content))
+                identities.append(result.components["text-target:read-tool"].snapshot().content_hash)
+                self.assertEqual(path.read_bytes(), original)
+                result.components["readable-resources"].close()
+        self.assertEqual(counts, [6, 3])
+        self.assertNotEqual(*identities)

@@ -121,10 +121,10 @@ class WebClient:
                 self._cache.pop(key, None)
 
     async def request(self, method: str, url: str, *, headers: dict | None = None, payload: dict | None = None,
-                      signal: asyncio.Event | None = None, redirects: bool = False) -> tuple[WebResponse, bool]:
+                      signal: asyncio.Event | None = None, redirects: bool = False, consume=None):
         if signal is not None and signal.is_set():
             raise asyncio.CancelledError
-        operation = asyncio.create_task(self._bounded(method, url, headers, payload, redirects))
+        operation = asyncio.create_task(self._bounded(method, url, headers, payload, redirects, consume))
         cancellation = asyncio.create_task(signal.wait()) if signal is not None else None
         try:
             if cancellation is None:
@@ -139,7 +139,7 @@ class WebClient:
                     task.cancel()
             await asyncio.gather(*(task for task in (operation, cancellation) if task is not None), return_exceptions=True)
 
-    async def _bounded(self, method, url, headers, payload, redirects):
+    async def _bounded(self, method, url, headers, payload, redirects, consume):
         try:
             # Queueing, DNS, retries, redirects and streaming share this one deadline.
             async with asyncio.timeout(self.config.timeout_seconds):
@@ -149,20 +149,21 @@ class WebClient:
                     url = normalize_url(url)
                     credential_scope = hashlib.sha256(json.dumps(headers or {}, sort_keys=True).encode()).hexdigest()
                     key = json.dumps([method, url, payload, credential_scope, redirects], sort_keys=True)
-                    entry = self._cache.get(key)
+                    entry = self._cache.get(key) if consume is None else None
                     if entry is not None and self._clock() - entry[0] < self.config.cache_ttl_seconds:
                         self._cache.move_to_end(key)
                         return entry[1], True
-                    self._cache.pop(key, None)
+                    if consume is None:
+                        self._cache.pop(key, None)
                     for attempt in range(self.config.max_retries + 1):
                         try:
-                            result = await self._request(method, url, headers, payload, redirects)
+                            result = await self._request(method, url, headers, payload, redirects, consume)
                             break
                         except WebError as exc:
                             if not exc.retryable or attempt == self.config.max_retries:
                                 raise
                             await asyncio.sleep(.25 * (2 ** attempt))
-                    if self.config.cache_entries and self.config.cache_ttl_seconds:
+                    if consume is None and self.config.cache_entries and self.config.cache_ttl_seconds:
                         self._cache[key] = (self._clock(), result)
                         while len(self._cache) > self.config.cache_entries:
                             self._cache.popitem(last=False)
@@ -170,7 +171,7 @@ class WebClient:
         except TimeoutError:
             raise WebError("timeout", "The total web request deadline expired.", retryable=True) from None
 
-    async def _request(self, method, url, headers, payload, redirects):
+    async def _request(self, method, url, headers, payload, redirects, consume):
         for hop in range(self.config.max_redirects + 1):
             await self._check_url(url)
             try:
@@ -197,6 +198,10 @@ class WebClient:
                                        retryable=status in {408, 429, 500, 502, 503, 504}, status=status)
                     if not 200 <= status < 300:
                         raise WebError("http_error", f"Unexpected HTTP {status}.", status=status)
+                    if consume is not None:
+                        if status != 200 or 'content-range' in response.headers:
+                            raise WebError("incomplete_response", "Expected a complete HTTP 200 response.")
+                        return await consume(url, response)
                     body = bytearray()
                     async for chunk in response.aiter_bytes(chunk_size=16_384):
                         body.extend(chunk)

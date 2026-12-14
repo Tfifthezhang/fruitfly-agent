@@ -93,8 +93,11 @@ class MechanismDefinition:
     default_resource: tuple[str, str] | None = None
     role_safe: bool = False
     project_sources: Callable | None = None
+    display_order: int | None = None
 
     def __post_init__(self) -> None:
+        if self.display_order is not None and type(self.display_order) is not int:
+            raise TypeError('display_order must be an integer or None')
         if type(self.role_safe) is not bool:
             raise ValueError("role_safe must be boolean")
         if self.execution_projection is not None and not callable(self.execution_projection):
@@ -290,6 +293,7 @@ def define_mechanism(
     default_resource=None,
     parameter_paths=None,
     feature_path=(),
+    display_order=None,
 ) -> MechanismDefinition:
     return MechanismDefinition(
         MechanismDescriptor(
@@ -309,7 +313,7 @@ def define_mechanism(
             activation=activation,
             effects=effects or MechanismEffects(),
         ),
-        install, feature_path=feature_path,
+        install, feature_path=feature_path, display_order=display_order,
         implementation_id=implementation_id, visible=visible, optimization_coverage=optimization_coverage,
         artifact_slots=artifact_slots, provides=provides,
         requires_capabilities=requires_capabilities, validate_parameters=validate_parameters,

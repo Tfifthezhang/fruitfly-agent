@@ -11,6 +11,8 @@ from fruitfly_agent.core.tool_runtime.authorization import ToolPermission
 from fruitfly_agent.core.tool_runtime.schema import validate_tool_arguments
 from fruitfly_agent.core.errors import Result
 from fruitfly_agent.core.data_model.media import MAX_IMAGE_BYTES
+import asyncio
+import hashlib
 from typing import Callable
 from fruitfly_agent.lab.tools.file_queue import with_file_mutation_queue
 from fruitfly_agent.lab.tools.path_utils import normalize_tool_path
@@ -39,7 +41,35 @@ def _validate(arguments):
     return Result.success(values)
 
 
-async def _execute(ctx: ToolCallContext, read_resource=None) -> AgentToolResult:
+async def _export(ctx, streams, identity, path):
+    expected = streams.size(identity)
+    if not hasattr(ctx.env, "stage_binary"):
+        raise ValueError("streaming export unavailable for this environment")
+    stage = ctx.env.stage_binary(path)
+    if not stage.is_ok:
+        raise RuntimeError(stage.error)
+    size, digest = 0, hashlib.sha256()
+    with streams.open(identity) as source, stage.unwrap() as target:
+        while chunk := source.read(256 * 1024):
+            if ctx.signal is not None and ctx.signal.is_set():
+                raise asyncio.CancelledError
+            digest.update(chunk)
+            size += len(chunk)
+            if size > expected:
+                raise ValueError("resource exceeds recorded size")
+            written = target.write(chunk)
+            if written is not None and written != len(chunk):
+                raise OSError("incomplete resource write")
+            await asyncio.sleep(0)
+        if size != expected or "sha256:" + digest.hexdigest() != identity:
+            raise ValueError("resource failed its content hash check")
+        if ctx.signal is not None and ctx.signal.is_set():
+            raise asyncio.CancelledError
+    return AgentToolResult(content=[TextBlock(text=f"Successfully wrote {size} bytes to {ctx.args['path']}")],
+                           details={"size_bytes": size, "resource_id": identity})
+
+
+async def _execute(ctx: ToolCallContext, read_resource=None, streams=None) -> AgentToolResult:
     checked = _validate(ctx.args)
     if not checked.is_ok:
         raise ValueError(checked.error)
@@ -49,7 +79,10 @@ async def _execute(ctx: ToolCallContext, read_resource=None) -> AgentToolResult:
     from fruitfly_agent.lab.tools.resources import is_resource
     if is_resource(path):
         raise ValueError("resources are read-only")
-    if 'resource_id' in ctx.args:
+    streaming = 'resource_id' in ctx.args and streams is not None
+    if streaming:
+        content = None
+    elif 'resource_id' in ctx.args:
         if read_resource is None:
             raise ValueError('write has no host media resource reader')
         content = read_resource(ctx.args['resource_id'])
@@ -63,6 +96,8 @@ async def _execute(ctx: ToolCallContext, read_resource=None) -> AgentToolResult:
     absolute = resolved.unwrap()
 
     async def write() -> AgentToolResult:
+        if streaming:
+            return await _export(ctx, streams, ctx.args['resource_id'], absolute)
         result = ctx.env.write_file(absolute, content)
         if not result.is_ok:
             raise RuntimeError(f"Could not write file: {path}. {result.error}")
@@ -73,9 +108,9 @@ async def _execute(ctx: ToolCallContext, read_resource=None) -> AgentToolResult:
     return await with_file_mutation_queue(ctx.env, absolute, write)
 
 
-def create_write_tool(read_resource: Callable[[str], bytes] | None = None) -> AgentTool:
+def create_write_tool(read_resource: Callable[[str], bytes] | None = None, *, streams=None) -> AgentTool:
     async def execute(ctx):
-        return await _execute(ctx, read_resource)
+        return await _execute(ctx, read_resource, streams)
     return AgentTool(
         permission=ToolPermission("write", ("path",)),
         name="write",

@@ -42,3 +42,5 @@ separate explicit routes.
 `/tasks operation HANDLE [OFFSET]` reads bounded retained output; `/tasks cancel
 HANDLE` requests operation cancellation. Missing one service does not hide the
 other. Lists take one snapshot per available service and do not auto-refresh.
+
+[Plan controls](plan.py) read the current runtime capability through terminal bindings. See [commands](../COMMANDS.md#follow-an-objective).

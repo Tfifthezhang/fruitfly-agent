@@ -196,9 +196,11 @@ record `state/migration.json`; sources remain available for inspection.
 
 ## Read retained media through scoped references
 
-SessionMedia IDs remain `sha256:...`. Lab's callback-only media view mounts
-`resource://<session scope>/media/<digest>` for read; every lookup still checks
-Session grants and artifact hashes. A matching hash in another Session is not
+SessionMedia IDs use `sha256:...`. The media view mounts
+`resource://<session scope>/media/<digest>` for read. Authorization checks
+the grant without consuming a stream. Metadata reads inspect only a prefix.
+Streaming export and recovery verify hashes incrementally. Each streamed
+acquisition records its origin even when its content already exists. A matching hash in another Session is not
 a grant. Recovery with the web-fetch tool disabled can read prior granted resources;
 closure retires the runtime view, not retained immutable bytes. See
 [media acquisition](../../lab/tools/web/README.md#acquire-source-images).
@@ -209,3 +211,7 @@ closure retires the runtime view, not retained immutable bytes. See
 in display.json. Empty names restore the directory-derived label. Writes check the
 previous display revision and publish atomically. Legacy SSH directories can be
 renamed before their identity record is available.
+
+## Recover task progress
+
+[TaskStateStore](task_state.py) writes a separate `task/state/current.json` locator in the Session root. Each revision references immutable artifact content and the preceding locator. The store checks hashes and expected revisions. A synchronized Session metadata entry anchors each published revision. Recovery rejects a locator older than the recorded revision. Missing or corrupt referenced content stops recovery. Ordinary work-product tools have no task locator access. Keep the Session, task directory and artifacts together.

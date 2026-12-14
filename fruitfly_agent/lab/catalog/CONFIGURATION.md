@@ -26,21 +26,27 @@ algorithm implementation. Registration and inspection must remain offline.
 
 ## Classify mechanisms and optimization together
 
-Declare `feature_path` as a tuple of `FeatureNode(id, label, order)` values.
+Declare `feature_path` as a tuple of `FeatureNode(id, label, order, description="")` values.
 `classification.py` supplies built-in coordinates; extensions can add nodes.
 Catalog validates a nonempty path and rejects conflicting node metadata. Menus,
 configuration inventory and `ComponentSpec.feature_path` derive from that one
-owner declaration. There is no menu registry or parallel optimization taxonomy.
+owner declaration. Use a short noun phrase for the label and explain the effect in the description.
+An empty node description inherits help from another declaration of the same
+path. Conflicting nonempty descriptions fail registration. Optional integer
+`display_order` affects menu placement only. Neither field belongs in profile YAML.
+Keep stable path IDs for optimization discovery.
 
 | Functional path | Mechanisms and attached surfaces |
 |---|---|
 | Execution | Base-prompt H surface through an internal owner |
 | Environment | Local and Remote implementations; protected host bindings |
 | Tools / Files and shell, IPython, Web, MCP | Native H tools or protected external services |
+| Agent workflow (`agents`) | Task management, Task verification, Work products and Subagent H |
+| Context / Augmentation | Task context H |
 | Context / Augmentation / Memory | File memory H; retained notes S |
 | Context / Augmentation / Skills | Progressive loader H; installed procedures S |
 | Context / Augmentation / Local knowledge, Live HTTP, Information selection | Read-only connectors and shared editable H projection policy |
-| Context / Externalization | Programmatic context H |
+| Context / Externalization | Selective externalization or Programmatic Context (RLM) H |
 | Context / Reduction | Layered compaction or working memory H |
 | Improvement | Editor/evaluator I surfaces through an internal owner |
 
@@ -445,3 +451,24 @@ action schema and resource grants remain protected. Authorized selection-limit
 candidates must change actual isolated extraction and identity without changing
 source files. Live web retains its response-snapshot experiment blocker. See
 [Web media acquisition](../tools/web/README.md#acquire-source-images).
+
+The H `read-tool` and `web-fetch-tool` each declare a protected
+`settings.resource_max_bytes` for explicit file import and network transfer
+respectively. Each defaults to 268435456 bytes and accepts 1 through 2147483648.
+The image API and response cache keep their independent bounds.
+The read owner admits `parameters.settings.default_preview_frames` under an
+exact grant. Its default is 6 and its range is 1 through 8. It affects video
+windows without explicit fps. Verify the sampled timestamps, materialized
+configuration and changed identity on isolated inputs. Decoders and Session
+grants are protected infrastructure. See [resource views](../tools/media/README.md).
+
+## Configure local shell execution
+
+The protected [local environment](../environment/README.md#extend-the-local-shell-search-path)
+owns `settings.extra_path`. Bash declares its own optional `bash-tool` service in
+the [shared network policy](../../network/README.md). Local assembly injects
+process options outside tool arguments for synchronous and managed commands.
+
+## Configure optional progress capabilities
+
+[Task management](../agents/task_management/README.md) owns the H tools and state transitions. [Verification](../agents/verification/README.md) and [focused context](../context_manager/augmentation/task_context/README.md) require that owner. [Selective externalization](../context_manager/externalization/methods/selective/README.md) requires the read tool and occupies the externalization group. Each uses its registered defaults, workspace references and the shared candidate materializer.

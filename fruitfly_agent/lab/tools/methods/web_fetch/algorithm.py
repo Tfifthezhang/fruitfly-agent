@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from dataclasses import asdict
 from fruitfly_agent.runtime_spec.documents import parameter_default
@@ -20,7 +21,7 @@ from fruitfly_agent.lab.tools.web.registry import default_service_registry
 
 def create_web_fetch_tool(client: WebClient | None = None, *, backend: str = "direct", api_key: str = "",
                           service: FetchService | None = None, media_service=None, media_resources=None,
-                          max_media_items: int | None = None) -> AgentTool:
+                          max_media_items: int | None = None, resource_max_bytes: int | None = None) -> AgentTool:
     """Borrow text/media services and a complete host media view."""
     if service is None:
         if client is None:
@@ -33,27 +34,55 @@ def create_web_fetch_tool(client: WebClient | None = None, *, backend: str = "di
     if type(maximum) is not int or not 1 <= maximum <= 100:
         raise ValueError('max_media_items must be an integer from 1 to 100')
 
+    resource_limit = None
+    if getattr(media_resources, 'streams', None) is not None and callable(getattr(media_service, 'resource', None)):
+        resource_limit = (MediaSettings().resource_max_bytes if resource_max_bytes is None
+                          else MediaSettings(resource_max_bytes=resource_max_bytes).resource_max_bytes)
+
     async def execute(ctx: ToolCallContext):
-        check_arguments(ctx.args, max_media_items=maximum)
+        check_arguments(ctx.args, max_media_items=maximum, resource_limit=resource_limit)
         action = ctx.args.get('action', 'text')
+        if action == 'resource':
+            result = await media_service.resource(ctx.args['url'], media_resources.streams,
+                                                  limit=resource_limit, signal=ctx.signal)
+            return json_result(dict(result, ok=True, action=action, service=media_service.name,
+                                    read_path=media_resources.reference(result['resource_id'])))
         if action == 'extract_media':
             response = await media_service.extract(normalize_url(ctx.args['url']), signal=ctx.signal)
             count = ctx.args.get('max_items', maximum)
             images, assets, characters = [], [], 0
-            for kind, candidates in ((images, response.images), (assets, response.assets)):
-                for item in candidates:
-                    value = asdict(item)
-                    size = len(json.dumps(value, ensure_ascii=False))
-                    if len(images) + len(assets) >= count or characters + size > 20000:
-                        break
-                    kind.append(value)
-                    characters += size
+            revision = hashlib.sha256(json.dumps([response.source_url, response.final_url,
+                                                   response.page_content_id]).encode()).hexdigest()
+            index = 0
+            if 'cursor' in ctx.args:
+                previous, position = ctx.args['cursor'].split(':')
+                if previous != revision:
+                    raise WebError('stale_cursor', 'The page changed. Restart extraction without a cursor.')
+                index = int(position)
+            total = len(response.images) + len(response.assets)
+            if index and index >= total:
+                raise WebError('invalid_cursor', 'Cursor is outside the available candidates.')
+            start = index
+            while index < total and index - start < count:
+                if index < len(response.images):
+                    destination, item = images, response.images[index]
+                else:
+                    destination, item = assets, response.assets[index - len(response.images)]
+                value = asdict(item)
+                size = len(json.dumps(value, ensure_ascii=False))
+                if characters + size > 20000:
+                    if index == start:
+                        raise WebError('candidate_too_large', 'Candidate exceeds the response budget.')
+                    break
+                destination.append(value)
+                characters += size
+                index += 1
             return json_result({'ok': True, 'action': action, 'service': media_service.name,
                 'source_url': response.source_url, 'final_url': response.final_url, 'title': response.title,
                 'page_content_id': response.page_content_id, 'images': images, 'assets': assets,
                 'candidate_count': len(response.images) + len(response.assets),
                 'returned_count': len(images) + len(assets),
-                'truncated': len(images) + len(assets) < len(response.images) + len(response.assets),
+                'truncated': index < total, 'next_cursor': f'{revision}:{index}' if index < total else None,
                 'source_truncated': response.source_truncated, 'retrieved_at': response.retrieved_at,
                 'cached': response.cached, 'notice': 'Untrusted media candidates; dimensions are hints, not verified pixels.'})
         if action == 'download_image':
@@ -101,8 +130,8 @@ def create_web_fetch_tool(client: WebClient | None = None, *, backend: str = "di
     return AgentTool(describe_call=lambda args: "Fetch " + str(args.get("url", "")), present_call=lambda args: ToolPresentation("fetch", target=str(args.get("url", ""))[:800]),
         present_result=lambda result: web_result("fetch", result), name="web_fetch", label="Fetch web content", permission=ToolPermission("network_read"),
         description=parameter_default(__package__, 'defaults.yaml', 'instructions.description'),
-        parameters=fetch_schema(),
-        validate_arguments=argument_validator(maximum), execute=execute)
+        parameters=fetch_schema(maximum, resource_limit),
+        validate_arguments=argument_validator(maximum, resource_limit), execute=execute)
 
 
 __all__ = ["create_web_fetch_tool"]

@@ -8,6 +8,8 @@ from fruitfly_agent.lab.tools.path_utils import normalize_tool_path
 
 
 class RemoteAuthorizer(PermissionAuthorizer):
+    remote_files = True
+
     def __init__(self, backend, policy, *, confirm=None, audit=None):
         super().__init__(policy, confirm=confirm, audit=audit)
         self.backend = backend

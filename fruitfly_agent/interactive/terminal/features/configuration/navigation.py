@@ -2,7 +2,7 @@
 from typing import Any
 from fruitfly_agent.interactive.contracts.configuration import ConfigurationSnapshot
 from fruitfly_agent.interactive.terminal.io.menu import MenuRow, MenuHelp
-from .presentation import category_label, category_summary, group_mechanisms
+from .presentation import category_description, category_label, category_summary, group_mechanisms
 
 
 def configuration_rows(snapshot: ConfigurationSnapshot, setup: Any, back_detail: str, *, network: bool,
@@ -32,7 +32,7 @@ def configuration_rows(snapshot: ConfigurationSnapshot, setup: Any, back_detail:
             category_label(category, snapshot),
             value=category_summary(mechanisms),
             section='Runtime',
-            help=MenuHelp(category_label(category, snapshot), 'Choose components and their settings.',
+            help=MenuHelp(category_label(category, snapshot), category_description(mechanisms),
                 facts=tuple((item.label, 'Enabled' if item.enabled else 'Disabled') for item in mechanisms),
                 note='Draft values. Review changes before saving.'),
         )

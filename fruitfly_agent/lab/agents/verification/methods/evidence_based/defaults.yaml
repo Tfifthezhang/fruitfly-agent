@@ -1,0 +1,9 @@
+id: task-verification
+role: H
+implementation: task-verification
+parameters:
+  settings:
+    max_visible_checks: 12
+  instructions:
+    review: Check cited results against one work item. A successful operation demonstrates execution
+      only. Report unavailable checks and limitations.

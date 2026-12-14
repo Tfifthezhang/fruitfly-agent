@@ -1,0 +1,7 @@
+# Focus requests with task-context
+
+[Up](../README.md)
+
+Select **Context → Context augmentation → Task context** (`task-context`) with [task-management](../../../agents/task_management/README.md). The focused augmentation stage reads the active snapshot and appends a request-local message. It prioritizes ongoing work and includes recent evidence IDs. It leaves the transcript unchanged. Inspect omitted items with `get_plan`. The token setting uses a conservative UTF-8 byte cap. The owner exposes usage guidance and projection limits to Improvement. No additional model or durable state is required.
+
+Run `.venv/bin/python -m unittest tests.workflows.test_task_progress` offline.

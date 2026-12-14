@@ -259,6 +259,10 @@ async def _run(
                         raw = details.get('failure') if isinstance(details, dict) else None
                         observed.fail(FailureInfo.from_dict(raw) if isinstance(raw, dict) else
                             FailureInfo('provider', 'model.request', exception_type=type(assistant.error).__name__))
+            # A cooperative Provider can finish the stream during cancellation.
+            # Discard the uncommitted response before accepting tool calls.
+            if _aborted(signal) or (isinstance(assistant, AssistantMessage) and assistant.stop_reason == 'aborted'):
+                return await _finish(config, ctx, hooks, 'aborted', turn_count, tool_call_count)
             if isinstance(assistant, TaggedFailure):
                 with operation('context.recovery', origin='context'):
                     handled = await _handle_failure(assistant, ctx, hooks, context_pipeline)

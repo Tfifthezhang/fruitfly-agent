@@ -20,6 +20,13 @@ Smoke outcomes report `sdk` and `protocol` separately, using the selected model
 specification. Reading help or parsing a catalog does not run these paid scenarios.
 
 See [Configuration](../../CONFIGURATION.md) and [Providers](../../fruitfly_agent/providers/README.md). Do not run this as an automatic documentation check.
+## Check local media decoding
+
+With the [media extra](../../fruitfly_agent/lab/tools/media/README.md) installed,
+run `.venv/bin/python -m unittest tests.integration.media_readers` to check
+generated variable-delay GIFs, image regions, PDF page order and text-only
+fallback. These checks run offline without credentials or a model.
+
 # Local model relay transport
 
 Run `.venv/bin/python -m unittest tests.integration.model_relay_socket` to

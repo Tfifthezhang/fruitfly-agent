@@ -51,7 +51,7 @@ DEFAULT_TIMEOUT_SECONDS = parameter_default(__package__, 'defaults.yaml', 'setti
 _UPDATE_THROTTLE_SECONDS = 0.1
 
 
-async def _execute(ctx: ToolCallContext) -> AgentToolResult:
+async def _execute(ctx: ToolCallContext, process_env=None) -> AgentToolResult:
     if ctx.env is None:
         raise RuntimeError("bash requires an ExecutionEnv")
     command = ctx.args["command"]
@@ -73,7 +73,7 @@ async def _execute(ctx: ToolCallContext) -> AgentToolResult:
 
     result = await ctx.env.exec(
         command,
-        ExecOptions(cwd=ctx.env.cwd, timeout_seconds=timeout, on_stdout=on_chunk),
+        ExecOptions(cwd=ctx.env.cwd, env=dict(process_env) if process_env else None, timeout_seconds=timeout, on_stdout=on_chunk),
     )
     if not result.is_ok:
         raise RuntimeError(f"Failed to execute command: {result.error}")
@@ -123,12 +123,17 @@ def _append_status(output: str, status: str) -> str:
     return f"{output}\n\n{status}" if output else status
 
 
-def create_bash_tool(*, default_timeout_seconds=None, manager=None) -> AgentTool:
+def create_bash_tool(*, default_timeout_seconds=None, manager=None, process_env=None) -> AgentTool:
     if default_timeout_seconds is None:
         default_timeout_seconds = parameter_default(__package__, 'defaults.yaml', 'settings.default_timeout_seconds')
     if (isinstance(default_timeout_seconds, bool) or not isinstance(default_timeout_seconds, (int, float))
             or not math.isfinite(default_timeout_seconds) or default_timeout_seconds <= 0):
         raise ValueError('Bash requires a positive finite default timeout')
+    overrides = dict(process_env or {})
+
+    async def run(context):
+        return await _execute(context, overrides)
+
     async def execute(ctx):
         action = ctx.args.get('action', 'run')
         wait = ctx.args.get('wait_seconds', 0.2)
@@ -150,8 +155,8 @@ def create_bash_tool(*, default_timeout_seconds=None, manager=None) -> AgentTool
         if action == 'start':
             if manager is None:
                 raise ValueError('managed commands require a runtime-owned command manager')
-            return await manager.start_command(_execute, context, wait_seconds=wait)
-        return await _execute(context)
+            return await manager.start_command(run, context, wait_seconds=wait)
+        return await run(context)
     return AgentTool(
         permission=ToolPermission("execute", ()),
         name="bash",

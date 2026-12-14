@@ -1,0 +1,24 @@
+id: task-management
+role: H
+implementation: task-management
+parameters:
+  settings:
+    max_work_items: 128
+    max_dependencies: 16
+    progress_reminder_interval: 12
+    max_completion_followups: 0
+  instructions:
+    planning: For dependent work, create a concise plan with an objective, items and user requirements.
+      Add items or constraints incrementally. Use expected_revision 0 for the first plan. Preserve
+      existing user scope. Use required_tools for mandatory successful operations when verification is enabled. List inspected uncertain call IDs in reviewed_calls only after checking their effects. Start another objective only after closing the previous one.
+    progress: Record a meaningful change against the current revision. Use successful call IDs or
+      Session references as evidence. Report unresolved conditions and uncertain effects. Review
+      user corrections before acknowledging their references.
+    read: Read the current plan, evidence references, pending corrections and blockers. Use offset
+      to page items. Supply source to page the original user correction by character offset.
+    request: Ask for one necessary clarification, decision, resource or review. Continue other independent
+      work. A reply grants no execution permissions.
+    recovery: Inspect existing results before repeating an uncertain action. Avoid repeating equivalent
+      failures without new evidence.
+    review: Check outstanding requirements before finalizing. Continue available work or state the
+      limitation.

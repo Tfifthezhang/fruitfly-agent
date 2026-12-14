@@ -1,0 +1,10 @@
+id: selective-externalization
+role: H
+implementation: selective-externalization
+parameters:
+  settings:
+    threshold_chars: 4000
+    preview_chars: 768
+    keep_recent: 3
+  instructions:
+    usage: Read omitted material through the original resource before relying on it.

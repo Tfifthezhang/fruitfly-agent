@@ -39,7 +39,8 @@ class OptimizationProtocolTests(unittest.IsolatedAsyncioTestCase):
         from fruitfly_agent.runtime_spec import HarnessProfile
         catalog = builtin_catalog()
         original = catalog.get('local-env')
-        definition = replace(original, descriptor=replace(original.descriptor, mechanism_id='uneditable'),
+        definition = replace(original, default_resource=None, parameter_paths={}, validate_parameters=None,
+            descriptor=replace(original.descriptor, mechanism_id='uneditable'),
             optimization_coverage=None)
         with self.assertRaisesRegex(ValueError, 'optimization declaration'):
             catalog.extended((definition,)).require_optimization()

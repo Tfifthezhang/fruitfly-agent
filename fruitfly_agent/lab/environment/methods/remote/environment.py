@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import errno
 from hashlib import sha256
@@ -263,6 +264,57 @@ class SshEnv:
 
     def canonical_path(self, path):
         return self._result('canonical_path', lambda: self._canonical(path))
+
+    def open_binary(self, path):
+        def open_source():
+            target = self._path(path)
+            if not stat.S_ISREG(self._ready().stat(target).st_mode):
+                raise OSError("expected a regular file")
+            return self._ready().open(target, "rb")
+        return self._result("open", open_source)
+
+    def stage_binary(self, path):
+        return self._result("stage", lambda: self._stage_binary(self._path(path)))
+
+    @contextmanager
+    def _stage_binary(self, target):
+        sftp = self._ready()
+        parent = posixpath.dirname(target)
+        temporary = posixpath.join(parent, ".fruitfly-" + uuid.uuid4().hex)
+
+        def revision():
+            try:
+                info = sftp.lstat(target)
+            except OSError as exc:
+                if exc.errno == errno.ENOENT:
+                    return None
+                raise
+            if not stat.S_ISREG(info.st_mode):
+                raise OSError("expected a regular destination")
+            return info.st_mode, info.st_size, info.st_mtime
+
+        created = False
+        try:
+            self._mkdir(parent)
+            before = revision()
+            with sftp.open(temporary, "wx") as output:
+                created = True
+                sftp.chmod(temporary, 0o600)
+                yield output
+            if before:
+                sftp.chmod(temporary, before[0] & 0o777)
+            if revision() != before or self._canonical(target) != target:
+                raise OSError("remote destination changed")
+            sftp.posix_rename(temporary, target)
+            created = False
+        except OSError:
+            raise OSError("SSH resource export failed") from None
+        finally:
+            if created:
+                try:
+                    sftp.remove(temporary)
+                except OSError:
+                    raise OSError("SSH staging cleanup failed") from None
 
     def read_binary_file(self, path):
         def read():

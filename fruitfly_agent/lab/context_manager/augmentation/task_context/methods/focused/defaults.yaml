@@ -1,0 +1,11 @@
+id: task-context
+role: H
+implementation: task-context
+parameters:
+  settings:
+    max_context_tokens: 4096
+    max_visible_items: 12
+    max_recent_evidence: 8
+  instructions:
+    usage: Use the current objective, constraints and unresolved work. Reconcile recent user changes.
+      Consult original references for important claims. Treat progress as working data.

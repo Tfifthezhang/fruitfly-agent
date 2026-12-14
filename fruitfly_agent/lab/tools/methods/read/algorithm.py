@@ -1,96 +1,70 @@
-"""Read text or images through the injected execution environment.
-
-Text: offset/limit pagination with continuation hints ("Use offset=N").
-Images: binary sniff → sent to the model as an image block.
-"""
-
+"""Read bounded views of authorized files and registered resources."""
 from __future__ import annotations
 
-from fruitfly_agent.runtime_spec.documents import parameter_default
-
 import base64
+import codecs
+import hashlib
+import json
 from typing import Callable
 
 from fruitfly_agent.core.data_model import AgentToolResult, ImageBlock, TextBlock
-from fruitfly_agent.lab.tools.presentation import file_call, text_result
+from fruitfly_agent.core.data_model.media import MAX_IMAGE_BYTES, image_type, validate_image, decode_text_file
 from fruitfly_agent.core.tool_runtime import AgentTool, ToolCallContext
 from fruitfly_agent.core.tool_runtime.authorization import ToolPermission
-from fruitfly_agent.lab.tools.path_utils import resolve_read_path
-from fruitfly_agent.lab.tools.truncate import DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncate_head
-from fruitfly_agent.core.data_model.media import image_type, validate_image, decode_text_file
-
-_READ_SCHEMA: dict = {
-    "type": "object",
-    "properties": {
-        "path": {"type": "string", "description": "File path (relative or absolute) or registered read-only resource:// reference"},
-        "character_offset": {"type": "integer", "description": "Zero-based character offset; use with character_limit instead of line offset/limit"},
-        "character_limit": {"type": "integer", "description": "Maximum source characters (1–24000; default 12000)"},
-        "offset": {
-            "type": "integer",
-            "description": "Line number to start reading from (1-indexed)",
-        },
-        "limit": {"type": "integer", "description": "Maximum number of lines to read"},
-    },
-    "required": ["path"],
-}
+from fruitfly_agent.lab.tools.presentation import file_call, text_result
+from fruitfly_agent.lab.tools.truncate import DEFAULT_MAX_BYTES, truncate_head
+from fruitfly_agent.runtime_spec.documents import parameter_default
+from fruitfly_agent.lab.tools.media.detection import detect
+from fruitfly_agent.lab.tools.media.previews import preview
+from fruitfly_agent.lab.tools.media.sources import chunks, open_source
+from .schema import READ_SCHEMA, validate
 
 
-def character_page(text, arguments):
-    if 'character_offset' not in arguments and 'character_limit' not in arguments:
-        return None
-    if 'offset' in arguments or 'limit' in arguments:
-        raise ValueError('choose line pagination or character pagination')
-    start, limit = arguments.get('character_offset', 0), arguments.get('character_limit', 12000)
-    if type(start) is not int or not 0 <= start <= len(text) or type(limit) is not int or not 1 <= limit <= 24000:
-        raise ValueError('character pagination requires a source offset and a limit within 1..24000')
-    page = truncate_head(text[start:start + limit]).content
-    end = start + len(page)
-    if end < len(text):
-        page += f'\n[Characters {start}–{end} of {len(text)}. Use character_offset={end}, character_limit={limit} to continue.]'
-    return page
+def _info(**values):
+    return AgentToolResult(content=[TextBlock(text=json.dumps(values, ensure_ascii=False))], details=values)
 
 
-async def _execute(ctx: ToolCallContext, register: Callable[[bytes, str, str], str] | None = None, resources=None) -> AgentToolResult:
-    path = ctx.args["path"]
-    offset = ctx.args.get("offset")
-    limit = ctx.args.get("limit")
-
-    from fruitfly_agent.lab.tools.resources import is_resource
-    if is_resource(path):
-        if resources is None:
-            raise ValueError('resource owner is unavailable')
-        bytes_data = resources.read(path.lstrip('@'))
-    else:
-        if ctx.env is None:
-            raise RuntimeError('read requires an ExecutionEnv')
-        resolved = resolve_read_path(ctx.env, path)
-        data = ctx.env.read_binary_file(resolved)
-        if not data.is_ok:
-            raise RuntimeError(f'Could not read file: {path}. {data.error}')
-        bytes_data = data.unwrap()
-    mime = image_type(bytes_data)
-    if mime is not None:
-        mime = validate_image(bytes_data)
-        resource = register(bytes_data, mime, 'tool:read') if register is not None else None
-        return AgentToolResult(
-            content=[
-                TextBlock(text=f"Read image file [{mime}]"),
-                ImageBlock(data=base64.b64encode(bytes_data).decode("ascii"), media_type=mime),
-                *([TextBlock(text=f'Media resource: {resource}')] if resource else []),
-            ]
-        )
-
-    text = decode_text_file(bytes_data)
-    page = character_page(text, ctx.args)
-    if page is not None:
+async def _text(stream, ctx, identity, args):
+    """Count the entire UTF-8 source but buffer at most a single output page."""
+    chars = 'character_offset' in args or 'character_limit' in args
+    start = args.get('character_offset', 0) if chars else max(0, (args.get('offset') or 1) - 1)
+    limit = args.get('character_limit', 12000) if chars else args.get('limit')
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    digest = hashlib.sha256()
+    lines = count = 0
+    page = ""
+    async for data in chunks(stream, ctx.signal):
+        if identity:
+            digest.update(data)
+        if b"\x00" in data:
+            raise ValueError("unsupported binary/media file; use view=metadata or resource")
+        block = decoder.decode(data)
+        if chars:
+            page += block[max(0, start-count):max(0, start+limit-count)]
+        elif len(page) <= DEFAULT_MAX_BYTES:
+            if lines >= start:
+                page += block[:DEFAULT_MAX_BYTES + 1 - len(page)]
+            elif lines + block.count("\n") >= start:
+                tail = block.split("\n", start - lines)[-1]
+                page += tail[:DEFAULT_MAX_BYTES + 1]
+        lines += block.count("\n")
+        count += len(block)
+    decoder.decode(b"", final=True)
+    if identity and "sha256:" + digest.hexdigest() != identity:
+        raise ValueError("resource failed its content hash check")
+    if chars:
+        if start > count:
+            raise ValueError("character offset exceeds source length")
+        page = truncate_head(page).content
+        end = start + len(page)
+        if end < count:
+            page += f"\n[Characters {start}–{end} of {count}. Use character_offset={end}, character_limit={limit} to continue.]"
         return AgentToolResult(content=[TextBlock(text=page)])
-    all_lines = text.split("\n")
-    total_lines = len(all_lines)
-    start = max(0, (offset - 1) if offset else 0)
-    if start >= total_lines and total_lines > 0:
-        raise RuntimeError(f"Offset {offset} is beyond end of file ({total_lines} lines total)")
-    selected = all_lines[start:] if limit is None else all_lines[start : start + limit]
-
+    total_lines = lines + 1
+    if start >= total_lines:
+        raise RuntimeError(f"Offset {start + 1} is beyond end of file ({total_lines} lines total)")
+    all_lines = page.split("\n")
+    selected = all_lines if limit is None else all_lines[:limit]
     truncation = truncate_head("\n".join(selected))
     output = truncation.content
     if truncation.truncated:
@@ -112,9 +86,82 @@ async def _execute(ctx: ToolCallContext, register: Callable[[bytes, str, str], s
     return AgentToolResult(content=[TextBlock(text=output)])
 
 
-def create_read_tool(register_media: Callable[[bytes, str, str], str] | None = None, *, resources=None) -> AgentTool:
-    async def execute(ctx: ToolCallContext) -> AgentToolResult:
-        return await _execute(ctx, register_media, resources)
+async def _execute(ctx, register, resources, media, vision, frames, maximum):
+    checked = validate(ctx.args)
+    if not checked.is_ok:
+        raise ValueError(checked.error)
+    args = checked.unwrap()
+    view = args.get("view")
+    with open_source(ctx, resources, media) as (stream, size, identity):
+        prefix = stream.read(4096)
+        mime = detect(prefix)
+        stream.seek(0)
+        info = dict(mime=mime, size_bytes=size, detection="prefix")
+        if identity:
+            info.update(resource_id=identity, read_path=media.reference(identity))
+        if view == "metadata":
+            return _info(**info)
+        if view == "resource":
+            if media is None or media.streams is None:
+                raise ValueError("host resource retention unavailable")
+            if identity is None:
+                if size > maximum:
+                    raise ValueError(f"resource exceeds the {maximum} byte limit")
+                identity = await media.streams.retain(chunks(stream, ctx.signal, expected=size),
+                                                      mime, "tool:read", maximum)
+                info.update(resource_id=identity, read_path=media.reference(identity),
+                            size_bytes=media.streams.size(identity))
+            return _info(**info)
+        selected = any(k in args for k in ("start", "pages", "region"))
+        if (selected or image_type(prefix)) and identity:
+            digest = hashlib.sha256()
+            async for chunk in chunks(stream, ctx.signal):
+                digest.update(chunk)
+            if "sha256:" + digest.hexdigest() != identity:
+                raise ValueError("resource failed its content hash check")
+            stream.seek(0)
+        if selected:
+            info["selection"] = {key: value for key, value in args.items() if key != "path"}
+            result = _info(**info)
+            result.content.extend(preview(stream, args, mime, frames, vision))
+            return result
+        if image_type(prefix):
+            if len(args) > 1:
+                raise ValueError("use a region instead of text pagination on an image")
+            if not vision or size > MAX_IMAGE_BYTES:
+                return _info(**info, preview="image input unavailable or too large; use a region or retain original")
+            data = stream.read(MAX_IMAGE_BYTES + 1)
+            mime = validate_image(data)
+            resource = identity or (register(data, mime, 'tool:read') if register else None)
+            return AgentToolResult(content=[
+                TextBlock(text=f"Read image file [{mime}]"),
+                ImageBlock(data=base64.b64encode(data).decode("ascii"), media_type=mime),
+                *([TextBlock(text=f'Media resource: {resource}')] if resource else []),
+            ])
+        if mime.startswith(("audio/", "video/")) or mime in ("application/pdf", "application/ogg"):
+            if (mime == "audio/wav" and len(prefix) < 44) or len(args) > 1:
+                raise ValueError("unsupported binary/media file or selector; use view=metadata")
+            return _info(**info)
+        if not mime.startswith("text/") and prefix:
+            decode_text_file(prefix)
+        try:
+            return await _text(stream, ctx, identity, args)
+        except UnicodeDecodeError as exc:
+            raise ValueError("file is not UTF-8 text; use view=metadata or resource") from exc
+
+
+def create_read_tool(register_media: Callable[[bytes, str, str], str] | None = None, *,
+                     resources=None, media=None, vision=True, default_preview_frames=None,
+                     resource_max_bytes=None) -> AgentTool:
+    frames = (parameter_default(__package__, "defaults.yaml", "settings.default_preview_frames")
+              if default_preview_frames is None else default_preview_frames)
+    maximum = (parameter_default(__package__, "defaults.yaml", "settings.resource_max_bytes")
+               if resource_max_bytes is None else resource_max_bytes)
+    if type(frames) is not int or not 1 <= frames <= 8 or type(maximum) is not int or not 1 <= maximum <= 2**31:
+        raise ValueError("invalid preview or retention bound")
+
+    async def execute(ctx: ToolCallContext):
+        return await _execute(ctx, register_media, resources, media, vision, frames, maximum)
 
     return AgentTool(
         permission=ToolPermission("read", ("path",)),
@@ -125,6 +172,7 @@ def create_read_tool(register_media: Callable[[bytes, str, str], str] | None = N
         description=(
             parameter_default(__package__, 'defaults.yaml', 'instructions.description')
         ),
-        parameters=_READ_SCHEMA,
+        parameters=READ_SCHEMA,
+        validate_arguments=validate,
         execute=execute,
     )

@@ -42,3 +42,19 @@ def retain_tool_media(config, media):
         return replace(result, content=[*result.content, *references])
 
     return replace(config, after_tool_call=retain)
+
+
+def attach_resource(path: str, *, workspace: Path, media, view) -> str:
+    """Retain one explicitly selected regular file without sending its bytes inline."""
+    import mimetypes
+    source = Path(path).expanduser()
+    if not source.is_absolute():
+        source = workspace / source
+    if source.is_symlink() or not source.is_file():
+        raise ValueError('select a regular local file')
+    with source.open('rb') as stream:
+        data = stream.read(MAX_IMAGE_BYTES + 1)
+    if not data or len(data) > MAX_IMAGE_BYTES:
+        raise ValueError(f'select a file of 1..{MAX_IMAGE_BYTES} bytes')
+    mime = mimetypes.guess_type(source.name)[0] or 'application/octet-stream'
+    return view.reference(media.put(data, mime, 'user-resource'))

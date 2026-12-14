@@ -68,6 +68,11 @@ class SubagentService:
 
     def observe_product(self, row):
         if self.scope_id is not None and row["producer"] in self.agents:
+            active = next((r for r in self.store.rows.values() if r['scope_id'] == self.scope_id
+                           and r['agent_id'] == row['producer'] and r['state'] in ACTIVE), None)
+            if active is not None:
+                self._save({**active, 'latest_checkpoint': {k: row[k] for k in
+                    ('producer', 'name', 'revision', 'artifact_id') if k in row}})
             self.product_notices.append(CustomMessage("work-product",
                 "Child working file saved (derived, not final): " + json.dumps(row)))
             self.changed.set()
@@ -273,6 +278,7 @@ class SubagentService:
                     error = 'cleanup_failed'
             row = self.store.rows[run_id]
             summary = ''
+            current_messages = ()
             if result is not None:
                 current_messages = result.canonical_messages[runtime.initial_messages:] if runtime else ()
                 summary = next((m.text for m in reversed(current_messages) if isinstance(m, AssistantMessage)), '')
@@ -287,7 +293,12 @@ class SubagentService:
                 except BaseException:
                     self._poison()
                     raise
+            operations = [dict(call_id=m.tool_call_id, failed=m.is_error,
+                digest=hashlib.sha256(json.dumps(m.to_dict(), sort_keys=True).encode()).hexdigest())
+                for m in current_messages if isinstance(m, ToolResultMessage)]
             payload = {'state': state, 'output': summary, 'error': error,
+                'handoff': {'operations': operations, 'latest_checkpoint': row.get('latest_checkpoint'),
+                            'scope': 'Derived child results. Verify against original sources.'},
                 'error_detail': error_detail,
                 'usage': result.usage.to_dict() if result and runtime and runtime.usage_known else None,
                 'diagnostics': asdict(result.diagnostics) if result and result.diagnostics else None}

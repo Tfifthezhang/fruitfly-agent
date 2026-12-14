@@ -81,3 +81,38 @@ class FeatureClassificationTests(unittest.TestCase):
             self.assertEqual(('shared', ('information-context',)), (coverage.kind, coverage.components))
         self.assertEqual('protected', catalog.get('mcp-tools').optimization_coverage.kind)
         self.assertEqual('protected', catalog.get('remote-env').optimization_coverage.kind)
+
+    def test_workflow_menu_uses_owner_labels_help_and_stable_actions(self):
+        from fruitfly_agent.interactive.terminal.features.configuration.navigation import configuration_rows
+        catalog = builtin_catalog()
+        profile = configure_profile(HarnessProfile('test', mechanisms=catalog.default_selections()), catalog)
+        mechanisms, groups = mechanism_views(profile, catalog, [])
+        snapshot = replace(MockConfiguration(model='offline').snapshot(), mechanisms=mechanisms, selection_groups=groups)
+        roots, actions = configuration_rows(snapshot, None, '', network=False, restore=False, review=False)
+        workflow = roots[actions.index(('category', 'agents'))]
+        self.assertEqual('Agent workflow', workflow.label)
+        self.assertIn('Organize multi-step work', workflow.help.text)
+        rows, actions = category_rows(snapshot, 'agents', None)
+        self.assertEqual(['task-management', 'task-verification', 'work-products', 'subagent'],
+                         [action.key for action in actions[:-1]])
+        self.assertEqual(['Task management', 'Task verification', 'Work products', 'Subagent'],
+                         [row.help.title for row in rows[:-1]])
+        external = next(g for g in groups if g.group_id == 'externalization')
+        self.assertEqual(('selective-externalization', 'rlm-ipython'), external.option_ids)
+        self.assertEqual('rlm-ipython', external.initial_option_id)
+        labels = {m.mechanism_id: m.label for m in mechanisms}
+        self.assertEqual('Task context', labels['task-context'])
+        self.assertEqual('Selective externalization', labels['selective-externalization'])
+
+    def test_optional_display_metadata_inherits_and_rejects_conflicts(self):
+        base = builtin_catalog()
+        first, second = base.get('task-management'), base.get('task-verification')
+        node, = first.feature_path
+        empty = replace(first, feature_path=(replace(node, description=''),))
+        for pair in ((empty, second), (second, empty)):
+            self.assertEqual(node.description, LabCatalog(pair).get('task-management').feature_path[0].description)
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            LabCatalog((first, replace(second, feature_path=(replace(node, description='Other'),))))
+        for invalid in (True, 1.5, '10'):
+            with self.assertRaises(TypeError):
+                replace(first, display_order=invalid)

@@ -53,7 +53,8 @@ class ComponentAdmissionTests(unittest.TestCase):
         template = catalog.get('local-env')
         def install(*args):
             raise AssertionError('inspection must not install a component')
-        definition = replace(template, descriptor=replace(template.descriptor,
+        definition = replace(template, default_resource=None, parameter_paths={}, validate_parameters=None,
+            descriptor=replace(template.descriptor,
             mechanism_id='custom-owner', parameters=(ParameterDescriptor('capacity', 'integer',
                 'Capacity', 'Bounded offline fixture.', 3, minimum=1),)), install=install)
         catalog = catalog.extended((definition,))

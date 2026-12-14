@@ -4,7 +4,7 @@
 
 The `work-products` H component supplies attributed working files for coding,
 analysis and investigation. It uses a host-provided store and makes no model
-requests. Enable it through ordinary component configuration; the installed
+requests. Use **Agent workflow → Work products** to retain checkpoints for solo or delegated work. By default, the installed
 profile enables it. Child runtimes inherit its effective values with independent
 writers. A restricted child can read its own products; its parent can inspect all
 writers in that collaboration scope. Evidence grants remain separate.
@@ -15,6 +15,10 @@ writers in that collaboration scope. Evidence grants remain separate.
 | `list_work_products` | Page identities, revisions and content hashes without bodies |
 | `read_work_product` | Read an exact immutable revision in character pages |
 | `patch_checkpoint` | Atomically repair JSON fields in an owned revision |
+
+The standard local and SSH policies audit save and patch as
+`work_product_write` and list and read as `work_product_read`. Both operations
+use the host store. Its writer scope applies across Session recovery.
 
 Publish progress after a bounded subproblem, before changing materials or
 handing off work, and before context pressure. Include source references,

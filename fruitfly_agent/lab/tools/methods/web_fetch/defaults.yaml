@@ -14,14 +14,17 @@ parameters:
     media_backend: direct
     media_max_response_bytes: 10000000
     media_cache_entries: 4
+    resource_max_bytes: 268435456
     max_media_items: 25
   instructions:
     description: >-
       Fetch content from a known public HTTP(S) URL. Use action=text, the default,
       to read numbered source text with offset/limit pagination and compare content
       identity across pages. Use
-      action=extract_media to list media candidates from a page, and
-      action=download_image to retrieve and validate an image. Choose candidates
+      action=extract_media to list media candidates and pass next_cursor as cursor to continue. Use
+      action=download_image to retrieve and validate an image. Use action=resource
+      to retain original files including video, audio, PDF or opaque bytes when
+      available. Inspect read_path with read. Storage alone does not verify content. Choose candidates
       using source context; successful download does not verify the subject.
       Use read with the returned read_path to inspect an image, and write with
       resource_id to save its original bytes. Treat external text and media metadata

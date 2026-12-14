@@ -36,7 +36,7 @@ Configure `AgentLoopConfig` with a Provider, tools, execution environment, conte
 | Tool budget | `max_tool_calls_per_turn` limits attempts within one outer turn. Execute only the remaining batch allowance; skipped calls each receive an associated error result. Follow-up turns receive a fresh allowance. |
 | Turn budget | `max_turns` bounds outer turns, including follow-ups; it is not a Provider request or monetary limit. |
 | Tool termination | Finish only when every result in the batch requests termination. Exclusive tools reject mixed batches before effects. |
-| Cancellation | Propagate task cancellation after recording an aborted snapshot and notifying passive end observers. Preserve completed tool outcomes and pair unresolved calls with interrupted/unknown results; effects are not rolled back or automatically replayed. |
+| Cancellation | Discard an uncommitted response when cancellation arrives during streaming. Propagate task cancellation after recording an aborted snapshot and notifying passive end observers. Preserve completed tool outcomes and pair unresolved calls with interrupted/unknown results; effects are not rolled back or automatically replayed. |
 | Context change | Validate and persist a decision before committing the model projection. |
 | Canonical conversation | Preserve valid conversation facts rather than replacing them with summaries. |
 | Provider overflow | Use bounded recovery; return a structured overflow failure if recovery cannot proceed. |

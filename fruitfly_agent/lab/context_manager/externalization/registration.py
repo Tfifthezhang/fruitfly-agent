@@ -12,7 +12,8 @@ from .methods.programmatic_context.algorithm import RlmIpythonConfig, install_rl
 
 
 def definitions():
-    return (editable_parameters(_definition(
+    from .selective import definition
+    return (definition(), editable_parameters(_definition(
             "rlm-ipython",
             layer="online",
             family="context",

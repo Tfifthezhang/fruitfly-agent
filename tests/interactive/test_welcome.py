@@ -55,16 +55,24 @@ class WelcomeRenderingTest(unittest.TestCase):
         self.assertIn('FruitFlyAgent v0.1', rendered)
         self._assert_fits(rendered, 79)
 
-    def test_medium_layout_preserves_runtime_information(self):
-        rendered = self._render(60)
-        self.assertIn('◉═█═◉', rendered)
-        self.assertIn(self.status.model, rendered)
-        self._assert_fits(rendered, 59)
+    def test_portrait_card_pairs_full_fly_with_commands_above_runtime(self):
+        for columns in (56, 60, 73, 79):
+            with self.subTest(columns=columns):
+                rendered = self._render(columns)
+                header, details = rendered.split('Runtime')
+                self.assertIn('◉ ▄▄▄ ◉', header)
+                self.assertIn('F R U I T F L Y', header)
+                self.assertIn('Quick commands', header)
+                self.assertIn('/help', header)
+                values = ''.join(row.strip('│ ') for row in details.splitlines())
+                self.assertIn(self.status.model, values)
+                self.assertIn(self.status.working_directory, details)
+                self._assert_fits(rendered, columns - 1)
 
     def test_narrow_layout_is_width_safe(self):
         rendered = self._render(44)
         self.assertIn('✦ FruitFlyAgent', rendered)
-        self.assertIn('◉═█═◉', rendered)
+        self.assertIn('◉ ▄▄▄ ◉', rendered)
         self.assertIn('offline-model', rendered)
         self._assert_fits(rendered, 43)
 

@@ -155,6 +155,10 @@ Selection groups share display placement and exclusivity. Display metadata does 
 
 No Catalog-specific environment variables. Catalog itself makes no model requests; selected mechanisms declare their own effects.
 
+Use optional integer `MechanismDefinition.display_order` for menu placement.
+The configuration view falls back to installation order and breaks ties by ID.
+Dependency resolution and installation always use the runtime ordering rules.
+
 `MechanismDefinition.feature_path` declares one functional owner path for menu
 placement, mechanism discovery and optimization inventory. H/S/I is an independent
 axis describing what changes. Conflicting labels/orders for the same path fail. 

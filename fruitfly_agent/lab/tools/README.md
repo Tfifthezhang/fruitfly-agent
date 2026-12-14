@@ -38,7 +38,10 @@ Inject `builtin_tools()` into `AgentLoopConfig.tools`. IPython is added explicit
 | Bash log persistence | Attempt to save truncated output; report save failures without advertising a complete log. |
 | Truncation API | Nonnegative integer budgets; zero gives an empty body; negative, boolean, or noninteger budgets raise `ValueError`. |
 
-Reads still load entire files. Image results are limited to 10 MiB and validated
+Local and SSH text reads scan chunks to count lines or characters and retain a
+bounded output page. Custom byte-only backends can still load the complete file.
+See [resource views](media/README.md) for PDF pages, image regions and timed media.
+Image results are limited to 10 MiB and validated
 as PNG/JPEG/GIF/WebP containers; PNG dimensions are bounded to 40 megapixels.
 Container checks do not fully decode pixels. Unsupported binary files and invalid
 UTF-8 fail explicitly. BMP is rejected instead of being passed to an incompatible
@@ -49,8 +52,10 @@ image API. Path locks coordinate only this process. See [Known limitations](../A
 Use `write` with `path` and exactly one of `content` or `resource_id`. Text uses
 `content`; a granted media resource uses `resource_id` to save its original bytes
 without base64 arguments. The same file authorization, read-only resource checks,
-mutation queue and local/remote environment apply. Ungranted IDs and resources
-above 10 MiB fail before writing. Media registration/recovery remains host-owned.
+mutation queue and local/remote environment apply. Run streams granted originals
+to a staged file and checks the digest before replacement. Ungranted IDs fail.
+Embedded hosts with only the small-image byte callback retain its 10 MiB limit.
+Media registration and recovery remain host-owned.
 
 ## Add a tool
 
@@ -112,6 +117,8 @@ Offline checks: `tests.lab.test_tool_instructions`, `tests.lab.test_parameter_ca
 and `tests.workflows.test_multimodal`.
 
 ## Bound and manage shell commands
+
+Local Bash supports explicit [process routing](../../network/README.md) for both launch modes.
 
 Bash defaults to a 300-second timeout. A positive finite `timeout` overrides it.
 For long work, call Bash with `action: start`, `command` and optional
@@ -194,7 +201,7 @@ Read-only observers do not consume Bash poll results or alter process lifecycle.
 ## Fetch and retain source images
 
 [Web media acquisition](web/README.md#acquire-source-images) extends `web_fetch`
-with built-in static media extraction and validated image downloads.
+with static media extraction, validated image downloads and streamed originals.
 The shared [media resource view](media_resources.py) formats a scoped read path
-over host-injected Session grants. Read shows the image; write saves its original
-bytes. Network acquisition never writes a caller-selected file path.
+over host-injected Session grants. Inspect a selection with read or save the
+immutable original with write. Fetch never writes a caller-selected path.

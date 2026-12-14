@@ -142,7 +142,7 @@ def build_prepared_runtime(
         session.append("meta", {"kind": "authorization", **data})
     process_environment = policy.prepare_environment(environment)
     main_spec.require(streaming=True)
-    from .network import runtime_routes, select_model_route
+    from .network import process_route, runtime_routes, select_model_route
     from fruitfly_agent.network.tunnel import socket_factory
     default_route, connection_routes, service_routes = runtime_routes(config_path, profile)
 
@@ -238,6 +238,8 @@ def build_prepared_runtime(
     from fruitfly_agent.run.storage.work_products import WorkProductStore
     from fruitfly_agent.run.storage.locations import SessionLocations
     work_products = work_product_store or WorkProductStore(SessionLocations(session.path).work, store)
+    from fruitfly_agent.run.storage.task_state import TaskStateStore
+    task_path = SessionLocations(session.path).task
     from .child_runtime import ChildRuntimeFactory
     child_factory = ChildRuntimeFactory(build=build_prepared_runtime, profile=profile,
         config_path=config_path, catalog=catalog, environment=environment, cwd=cwd,
@@ -250,6 +252,7 @@ def build_prepared_runtime(
         selections=profile.mechanisms,
         context=AssemblyContext(
             workspace=cwd, work_products=work_products,
+            task_store=TaskStateStore(task_path, store, session),
             child_runtime_factory=child_factory, artifact_store=store,
             session=session,
             main_model=main.model,
@@ -261,6 +264,7 @@ def build_prepared_runtime(
             task_pack_sources=task_pack_sources,
             process_environment=process_environment,
             secret_resolver=environment.get,
+            process_route=lambda service: process_route(service_routes.get(service), environment),
             network_socket_factory=lambda service: socket_factory(service_routes.get(service, default_route)),
             network_options=lambda service: service_routes.get(service, default_route).client_options(environment),
             tool_providers=prepared,
@@ -270,13 +274,15 @@ def build_prepared_runtime(
                                    'max_tokens': spec.max_output_tokens} for name, spec in models.items()},
             media_writer=media.put,
             media_reader=media.read,
+            media_streams=media,
+            vision=models[main.profile].capabilities.vision,
             personal_documents=personal_documents or {},
             host_actions=host_actions or {},
         ),
     )
     # Apply host policy after all installers, so an installer cannot accidentally omit it.
     secured = apply_permission_policy(retain_tool_media(assembled.config, media),
-        replace(policy, readonly_paths=(*policy.readonly_paths, session.path.resolve(), session.path.parent / (session.path.name + '.subagents'))),
+        replace(policy, readonly_paths=(*policy.readonly_paths, task_path, session.path.resolve(), session.path.parent / (session.path.name + '.subagents'))),
         confirm=approvals.confirm, audit=audit, process_environment=process_environment)
     permission_identity = getattr(secured.tool_authorizer, 'identity', policy.identity)()
     external_policies = {name: rule for provider in prepared.values() for name, rule in provider.policies.items()}

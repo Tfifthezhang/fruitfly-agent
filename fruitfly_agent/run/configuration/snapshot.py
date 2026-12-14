@@ -144,7 +144,7 @@ def configuration_snapshot(draft, access: ModelAccess, *, catalog, mechanism_set
                     setup_status='Missing: ' + ', '.join(missing) if missing else 'Ready; credentials set')
                 if mechanism.enabled and missing:
                     message = (f"{mechanism.label}: missing {', '.join(missing)}. "
-                               f"Open Configure → {mechanism.category.capitalize()} → "
+                               f"Open Configure → {mechanism.feature_path[0][1] if mechanism.feature_path else mechanism.category.capitalize()} → "
                                f"{mechanism.label} → Set up…")
                     document = next((document for document in profile.component_documents
                                      if document.id == mechanism.mechanism_id), None)

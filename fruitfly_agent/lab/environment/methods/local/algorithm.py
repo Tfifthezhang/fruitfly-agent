@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+from contextlib import contextmanager
+import stat
 import os
 import shutil
 import tempfile
@@ -67,6 +69,40 @@ class LocalEnv:
             return Result.success(self._resolve(path).read_text(encoding="utf-8", errors="replace"))
         except Exception as exc:  # noqa: BLE001
             return Result.failure(f"read_text_file {path}: {exc}")
+
+    def open_binary(self, path):
+        try:
+            source = self._resolve(path)
+            if not source.is_file():
+                raise OSError("expected a regular file")
+            return Result.success(source.open("rb"))
+        except OSError as exc:
+            return Result.failure(f"open_binary {path}: {exc}")
+
+    def stage_binary(self, path):
+        return Result.success(self._stage_binary(self._resolve(path)))
+
+    @contextmanager
+    def _stage_binary(self, target):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        parent = target.parent.resolve()
+        before = target.lstat() if target.is_symlink() or target.exists() else None
+        if before and not stat.S_ISREG(before.st_mode):
+            raise OSError("expected a regular destination")
+        fd, temporary = tempfile.mkstemp(prefix=".fruitfly-", dir=parent)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                yield file
+                file.flush()
+                os.fsync(file.fileno())
+                if before:
+                    os.fchmod(file.fileno(), before.st_mode & 0o777)
+            current = target.lstat() if target.is_symlink() or target.exists() else None
+            if current != before or parent != target.parent.resolve():
+                raise OSError("destination changed during export")
+            os.replace(temporary, target)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def read_binary_file(self, path: str) -> Result[bytes]:
         try:

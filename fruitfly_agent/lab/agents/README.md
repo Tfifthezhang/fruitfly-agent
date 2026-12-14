@@ -2,6 +2,15 @@
 
 [Up: Lab](../README.md)
 
+## Configure Agent workflow
+
+In `/config`, open **Agent workflow** to select components independently.
+Task management tracks work and its dependencies. Task verification checks
+execution evidence for tracked work. Work products retains intermediate
+materials with or without delegation. Subagent delegates independent assignments.
+Only delegation needs a child agent. Use **Context → Task context** to include
+current progress in model requests.
+
 `AgentRunner` composes one independent invocation over Core `run_agent_loop`.
 Callers supply configuration, messages, tools, instructions, cancellation and
 observation callbacks. It owns no editing, assessment, adoption or scheduling policy.
@@ -40,3 +49,7 @@ results through the same observation callbacks.
 parent/child exchange and paged retrieval through the ordinary H component.
 Restricted roles assemble owner-declared `role_safe` components through the same
 Catalog installers; each invocation owns its context state.
+
+[Track an objective with task-management](task_management/README.md)
+
+[Verify execution evidence with task-verification](verification/README.md)

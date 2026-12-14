@@ -23,7 +23,7 @@ from .tool_providers import prepare_tool_providers
 from .maintenance import RetainedRuntimeService
 from .recovery import (new_session_path, check_session_manifest, record_session_manifest,
                        session_manifests)
-from .media import load_image
+from .media import attach_resource, load_image
 from fruitfly_agent.run.configuration.project_instructions import (load_project_instructions,
     decode_project_instructions, PROJECT_INSTRUCTIONS_FILENAME)
 from fruitfly_agent.lab.catalog import EXECUTION_ENVIRONMENT_CHECK, EXECUTION_ENVIRONMENT_RESPONSE, EXECUTION_WORKSPACE_RESOLVER
@@ -251,6 +251,9 @@ class RuntimePreparer:
                     task_packs=task_pack_service,
                     authorization=approvals,
                     operations=operation_service,
+                    attach_resource=lambda path: attach_resource(path, workspace=self.cwd,
+                        media=runtime.components['media-resources'], view=runtime.components['media-resource-view']),
+                    task_progress=runtime.components.get('task-progress'),
                     subagents=self.adapt_subagents(runtime.components['subagent-monitor'])
                         if self.adapt_subagents is not None and 'subagent-monitor' in runtime.components else None,
                     observation_context=context,

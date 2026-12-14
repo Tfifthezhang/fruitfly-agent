@@ -45,6 +45,8 @@ class TerminalBindings:
     retained_run: Callable | None = None
 
     discover_progress: Callable | None = None
+    attach_resource: Callable | None = None
+    task_progress: Callable | None = None
     subagents: Callable | None = None
     check_execution_environment: Callable[[], Awaitable[str]] | None = None
     change_directory: Callable[[str | None], Awaitable[str]] | None = None
@@ -71,6 +73,8 @@ class TerminalBindings:
                              if getattr(session, 'attachments_available', True) else None),
             validate_input=getattr(session, 'validate_input', None),
             operations=lambda: getattr(session, 'operations', None),
+            attach_resource=lambda: getattr(session, 'attach_resource', None),
+            task_progress=lambda: getattr(session, 'task_progress', None),
             subagents=lambda: getattr(session, 'subagents', None),
             retained_state=getattr(session, 'retained_state', None),
             retained_document=getattr(session, 'retained_document', None),

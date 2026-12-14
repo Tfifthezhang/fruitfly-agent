@@ -8,6 +8,7 @@ from fruitfly_agent.interactive.contracts.improvement import ImprovementService
 from fruitfly_agent.interactive.contracts.candidates import CandidateActivationService, CandidateService
 from fruitfly_agent.interactive.contracts.task_packs import TaskPackService
 from fruitfly_agent.interactive.contracts.operations import OperationService
+from fruitfly_agent.interactive.contracts.task_progress import TaskProgress
 from fruitfly_agent.interactive.contracts.subagents import SubagentMonitor
 from fruitfly_agent.interactive.contracts.maintenance import MaintenanceService
 from fruitfly_agent.interactive.contracts.retained_state import RetainedStateService
@@ -40,6 +41,8 @@ class RuntimeHandle:
     observation_context: ObservationContext | None = None
     maintenance: MaintenanceService | None = None
     retained_state: RetainedStateService | None = None
+    attach_resource: Callable[[str], str] | None = None
+    task_progress: TaskProgress | None = None
     subagents: SubagentMonitor | None = None
 
     execution_environment_check: Callable[[], Awaitable[str]] | None = None

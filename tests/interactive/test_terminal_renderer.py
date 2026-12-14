@@ -194,7 +194,7 @@ class TerminalRendererTests(unittest.IsolatedAsyncioTestCase):
                 offline_session().status
             )
 
-        self.assertIn("◉═█═◉", output.getvalue())
+        self.assertIn("◉ ▄▄▄ ◉", output.getvalue())
         self.assertNotIn("\x1b", output.getvalue())
 
     async def test_renderer_uses_fruit_fly_mark_and_semantic_activity_colors(

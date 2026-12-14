@@ -56,7 +56,8 @@ class HarnessProfileTest(unittest.TestCase):
     def test_round_trip_schema_is_strict_and_hash_is_deterministic(self) -> None:
         base = builtin_catalog()
         template = base.get('local-env')
-        custom = replace(template, descriptor=replace(template.descriptor, mechanism_id='custom',
+        custom = replace(template, default_resource=None, parameter_paths={}, validate_parameters=None,
+            descriptor=replace(template.descriptor, mechanism_id='custom',
             parameters=(ParameterDescriptor('limit', 'integer', 'Limit', 'Offline fixture limit.', 1),)))
         catalog = base.extended((custom,))
         config = HarnessConfig(

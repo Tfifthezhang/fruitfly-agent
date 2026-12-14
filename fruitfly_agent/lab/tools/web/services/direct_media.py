@@ -1,6 +1,9 @@
 """Public static-page media and validated image bytes over a borrowed client."""
 import asyncio
 import hashlib
+import time
+from ..common import source_id
+from ...media.detection import detect
 from urllib.parse import urlsplit, urlunsplit
 
 from fruitfly_agent.core.data_model.media import image_type
@@ -39,6 +42,50 @@ class DirectMediaFetch:
         except WebError:
             self.client.discard(response)
             raise
+
+    async def resource(self, url, streams, *, limit, signal=None):
+        """Retain original bytes on the selected media route, outside both caches."""
+        requested = normalize_url(url)
+
+        async def consume(final_url, response):
+            if response.headers.get('content-encoding', 'identity').lower() != 'identity':
+                raise WebError('unsupported_encoding', 'Original transfer requires identity encoding.')
+            length = response.headers.get('content-length')
+            if length is not None and (not length.isascii() or not length.isdecimal() or len(length) > 20):
+                raise WebError('invalid_length', 'Invalid response length.')
+            expected = int(length) if length is not None else None
+            if expected is not None and expected > limit:
+                raise WebError('response_too_large', f'Resource exceeds {limit} bytes.')
+            iterator = response.aiter_bytes(chunk_size=65536)
+            first = await anext(iterator, b'')
+            mime = detect(first)
+            size = 0
+
+            async def chunks():
+                nonlocal size
+                chunk = first
+                while chunk:
+                    if signal is not None and signal.is_set():
+                        raise asyncio.CancelledError
+                    size += len(chunk)
+                    if size > limit:
+                        raise WebError('response_too_large', f'Resource exceeds {limit} bytes.')
+                    yield chunk
+                    await asyncio.sleep(0)
+                    chunk = await anext(iterator, b'')
+                if expected is not None and size != expected:
+                    raise WebError('incomplete_response', 'Response length did not match received bytes.')
+
+            # Hash locators to avoid recording query tokens in the grant or result.
+            origin = 'web_fetch:' + source_id(requested) + ':' + source_id(final_url)
+            identity = await streams.retain(chunks(), mime, origin, limit)
+            return dict(resource_id=identity, mime=mime, size_bytes=size, retrieved_at=time.time(),
+                        source_id=source_id(requested), final_source_id=source_id(final_url),
+                        validation='stored', source_page_verified=False)
+
+        result, _ = await self.client.request('GET', requested, redirects=True, signal=signal,
+                                               consume=consume)
+        return result
 
     async def download(self, url, *, source_page_url=None, min_long_edge=0, signal=None):
         url = normalize_url(url)

@@ -69,6 +69,13 @@ models:
     max_output_tokens: 32768
 ```
 
+An explicit `routes.services.bash-tool` route supplies proxy variables to local
+shell commands, including managed starts. Omission preserves the selected
+execution policy even when the default network route is a proxy. Direct clears
+proxy variables. Environment mode requires credential-free HTTP, HTTPS or
+SOCKS5 proxy URLs with ports. SSH and injected backends receive no local
+overrides. Programs decide whether to use these settings.
+
 Use `routes.services` for `web-search-tool`, `web-fetch-tool`, `live-http`,
 `remote-env`, and `mcp.<server-name>`. SSH accepts direct routes and explicit
 HTTP(S) CONNECT or SOCKS5 proxies. MCP routes supply proxy variables to the selected

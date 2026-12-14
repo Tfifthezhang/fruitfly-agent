@@ -195,7 +195,8 @@ parameters:
       completion is an execution fact, not a task-quality judgment. Unknown usage
       remains unknown. Provide agent_id and output_offset to read full output in
       configured-size pages; follow next_output_offset. Use subagent_wait to collect
-      and acknowledge terminal results.
+      and acknowledge terminal results. Inspect the result resource for the execution
+      handoff and latest checkpoint. Check original evidence before accepting a claim.
     cancel: >-
       Request cancellation of the exact subagent execution by agent_id and run_id.
       Waits for bounded retirement and returns the observed state and cleanup status.

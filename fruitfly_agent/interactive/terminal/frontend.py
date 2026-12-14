@@ -70,6 +70,7 @@ class TerminalFrontend:
         self.line_editor = line_editor or create_line_editor(self.input, self.output)
         if command_router is not None and configuration is not None:
             raise ValueError("pass command_router or configuration, not both")
+        self._plan_event = None
         self.bindings = bindings or TerminalBindings.from_session(session)
         self._configuration_override = configuration
         self.command_router = command_router or CommandRouter()
@@ -114,6 +115,7 @@ class TerminalFrontend:
                 enable(bool(self.input.isatty()))
             self.renderer.show_welcome(self.session.status)
             await self.show_history()
+            self._show_plan()
             if self.bindings.check_execution_environment is not None:
                 environment_watch = asyncio.create_task(self._watch_execution_environment())
             return await self._run_loop()
@@ -175,6 +177,7 @@ class TerminalFrontend:
                     self.renderer.write_system('Session changed; pending attachments and unsent draft cleared.\n')
                 self._composer.clear()
                 self._composer_session = current_session
+                self._show_plan()
             if self._interrupt_exit:
                 return 0
             try:
@@ -304,8 +307,23 @@ class TerminalFrontend:
             if self._reading_authorization:
                 self._reader_interrupt.set()
         await self.renderer.render(event)
+        from fruitfly_agent.interactive.contracts.events import ToolFinished
+        if isinstance(event, (RunStarted, RunFinished, ToolFinished)):
+            self._show_plan()
         if isinstance(event, (RunStarted, RunFinished, CompactionStarted, AuthorizationResolved)):
             self._refresh_status_bar()
+
+    def _show_plan(self):
+        from fruitfly_agent.interactive.terminal.features.plan import progress_line
+        if self.bindings.task_progress:
+            try:
+                service = self.bindings.task_progress()
+                view = service.snapshot() if service else {}
+                if view.get('revision') and view['event']['event_id'] != self._plan_event:
+                    self._plan_event = view['event']['event_id']
+                    self.renderer.write_system(progress_line(view))
+            except RuntimeError:
+                self.renderer.write_system('Plan unavailable. Reopen the session.\n')
 
     def _refresh_status_bar(self) -> None:
         if self._inline_display is not None:

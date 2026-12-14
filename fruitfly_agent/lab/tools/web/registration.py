@@ -30,7 +30,7 @@ def definitions(registry: WebServiceRegistry | None = None):
     result = []
     for kind, label, description, order in (
         ("search", "Search the web", "Search public source URLs and bounded snippets through a configured service.", 25),
-        ("fetch", "Fetch web content", "Read source text, extract page media and acquire validated images.", 26),
+        ("fetch", "Fetch web content", "Read source text, discover media, validate images or retain original resources.", 26),
     ):
         params: tuple[ParameterDescriptor, ...] = common
         params += (
@@ -45,6 +45,7 @@ def definitions(registry: WebServiceRegistry | None = None):
             for name, field_type, low, high in (
                 ('media_backend', 'choice', None, None),
                 ('media_max_response_bytes', 'integer', 1, 10_000_000),
+                ('resource_max_bytes', 'integer', 1, 2**31),
                 ('media_cache_entries', 'integer', 0, 16),
                 ('max_media_items', 'integer', 1, 100)):
                 params += (ParameterDescriptor(name, field_type, name.replace('_', ' ').capitalize(),
@@ -59,7 +60,7 @@ def definitions(registry: WebServiceRegistry | None = None):
             partial(_install, kind=kind, registry=registry), default_resource=('fruitfly_agent.lab.tools.methods.web_' + kind, 'defaults.yaml'), feature_path=(TOOLS, WEB),
             parameter_paths={p.name: 'settings.' + p.name for p in params},
             network_services=lambda _parameters, _workspace, kind=kind: (f"web-{kind}-tool",),
-            implementation_id="web-" + kind + ("-v5" if kind == "fetch" else "-v3"), implementation_path="fruitfly_agent/lab/tools/methods/web_" + kind + "/algorithm.py",
+            implementation_id="web-" + kind + ("-v6" if kind == "fetch" else "-v3"), implementation_path="fruitfly_agent/lab/tools/methods/web_" + kind + "/algorithm.py",
             documentation_path="fruitfly_agent/lab/tools/web/README.md",
             input_parameters=("backend", "api_key_env"),
             validate_parameters=_validate,
@@ -110,7 +111,7 @@ def _install(state, context, parameters, *, kind, registry):
                          'cache_entries': media.media_cache_entries}
         media_client = context.own(WebClient(WebConfig(**media_options), network_options=context.network_options('web-fetch-tool')))
         kwargs = {'media_service': registry.create_media(media.media_backend, media_client),
-                  'media_resources': view, 'max_media_items': media.max_media_items}
+                  'media_resources': view, 'resource_max_bytes': media.resource_max_bytes, 'max_media_items': media.max_media_items}
         state = state.with_component('web-media-client', media_client)
         tool = create_web_fetch_tool(service=registry.create_fetch(parameters["backend"], client, key), **kwargs)
     state = replace(state, config=replace(state.config, tools=(*state.config.tools, tool)))

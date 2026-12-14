@@ -105,6 +105,24 @@ class ExtensionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("extension result", output.getvalue())
         self.assertEqual([], provider.calls)
 
+    async def test_cd_passes_one_complete_path_to_the_host(self):
+        app, provider = await self.app()
+        change = AsyncMock(return_value="current directory")
+        bindings = replace(TerminalBindings.from_session(app), change_directory=change)
+        path = "/Users/example/content_maker/technical write"
+        output = io.StringIO()
+        frontend = TerminalFrontend(
+            app, bindings=bindings, input_stream=io.StringIO(), output_stream=output,
+            line_editor=ScriptedLines("/cd", f"/cd {path}", f'/cd "{path}"',
+                                      "/cd 'two  spaces'", r"/cd technical\ write",
+                                      "/cd ../Sam's notes", "/exit"),
+        )
+        self.assertEqual(0, await frontend.run())
+        self.assertEqual([call.args[0] for call in change.await_args_list],
+                         [None, path, path, "two  spaces", "technical write", "../Sam's notes"])
+        self.assertNotIn("usage: /cd", output.getvalue())
+        self.assertEqual([], provider.calls)
+
     async def test_registry_checks_duplicates_names_and_results(self):
         registry = TerminalCommandRegistry({"custom": lambda command: CommandResult(text="first")})
         with self.assertRaisesRegex(ValueError, "already registered"):

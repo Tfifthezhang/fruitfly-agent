@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
+
+if TYPE_CHECKING:
+    from fruitfly_agent.lab.tools.media_resources import ResourceStreams
 
 from fruitfly_agent.core.config import AgentLoopConfig
 from fruitfly_agent.core.context import ContextPipeline, ContextReducer, ContextStage
@@ -50,6 +53,8 @@ class AssemblyContext:
     component_settings: Mapping[str, Any] = field(default_factory=dict)
     model_roles: Mapping[str, str] = field(default_factory=dict)
     model_metadata: Mapping[str, Any] = field(default_factory=dict)
+    media_streams: ResourceStreams | None = None
+    vision: bool = True
     media_writer: Callable[[bytes, str, str], str] | None = None
     media_reader: Callable[[str], bytes] | None = None
     resources: Any = None
@@ -60,10 +65,13 @@ class AssemblyContext:
     component_id: str = ''
     child_runtime_factory: Any = None
     work_products: Any = None
+    task_store: Any = None
     artifact_store: Any = None
     host_capabilities: frozenset[str] = frozenset()
     personal_documents: Mapping[str, str] = field(default_factory=dict)
     host_actions: Mapping[str, Any] = field(default_factory=dict)
+
+    process_route: Callable[[str], dict[str, str]] = field(default=lambda _: {}, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "workspace", self.workspace.resolve())
@@ -166,7 +174,7 @@ def assemble_lab(
     state = AssemblyState(config=base_config).with_component('readable-resources', resources)
     if context.media_reader is not None:
         from fruitfly_agent.lab.tools.media_resources import MediaResourceView
-        state = state.with_component('media-resource-view', MediaResourceView(resources, context.media_reader, context.media_writer))
+        state = state.with_component('media-resource-view', MediaResourceView(resources, context.media_reader, context.media_writer, context.media_streams))
     if catalog.bootstrap is not None:
         state = catalog.bootstrap(state, context)
         if not isinstance(state, AssemblyState):

@@ -48,7 +48,8 @@ class RuntimeManifest:
             result["data_artifacts"] = [dict(value) for value in self.data_artifacts]
         if self.tool_services:
             result['tool_services'] = [dict(value) for value in self.tool_services]
-        return result
+        # Normalize nested tuple parameters to the same arrays read back from Session.
+        return json.loads(json.dumps(result, allow_nan=False))
 
 
 def digest_manifest(payload: Mapping[str, Any]) -> str:

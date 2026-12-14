@@ -19,6 +19,7 @@ class MediaDOMParser(HTMLParser):
         self.truncated = False
         self._title = self._heading = False
         self._hidden = []
+        self._media_parent = None
         self._base_seen = False
 
     def _url(self, value):
@@ -89,21 +90,36 @@ class MediaDOMParser(HTMLParser):
             # Width and density descriptors are separate sets; preserve both.
             for _, _, variant in sorted(variants, key=lambda item: (item[0], -item[1])):
                 self._image(variant, 'srcset', attrs)
-        if tag == 'video':
-            self._image(attrs.get('poster'), 'video:poster', attrs)
-            self._asset(attrs.get('src'), 'video')
-        if tag == 'source' and attrs.get('type', '').startswith('video/'):
-            self._asset(attrs.get('src'), 'video')
-        if tag == 'a':
-            url = self._url(attrs.get('href'))
-            if url and (urlsplit(url).path.lower().endswith('.pdf') or attrs.get('type') == 'application/pdf'):
+        if tag in {'audio', 'video'}:
+            self._media_parent = tag
+            if tag == 'video':
+                self._image(attrs.get('poster'), 'video:poster', attrs)
+            self._asset(attrs.get('src'), tag)
+        if tag in {'source', 'a'}:
+            value = attrs.get('src' if tag == 'source' else 'href')
+            url = self._url(value)
+            if not url:
+                return
+            path = urlsplit(url).path.lower()
+            mime = attrs.get('type', '').lower().split(';', 1)[0]
+            if mime == 'application/pdf' or path.endswith('.pdf'):
                 self._asset(url, 'pdf')
+            elif mime.startswith('video/') or path.endswith(('.mp4', '.mov', '.webm', '.mkv')):
+                self._asset(url, 'video')
+            elif mime.startswith('audio/') or path.endswith(('.mp3', '.wav', '.flac', '.ogg', '.m4a')):
+                self._asset(url, 'audio')
+            elif tag == 'source' and self._media_parent:
+                self._asset(url, self._media_parent)
+            elif 'download' in attrs:
+                self._asset(url, 'file')
 
     def handle_endtag(self, tag):
         if self._hidden:
             if tag == self._hidden[-1]:
                 self._hidden.pop()
             return
+        if tag == self._media_parent:
+            self._media_parent = None
         if tag == 'title':
             self._title = False
         if tag in {'h1', 'h2', 'h3', 'figcaption'}:

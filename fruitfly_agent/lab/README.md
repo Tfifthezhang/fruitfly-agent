@@ -133,6 +133,13 @@ Lab has no shared environment variables and does not read ambient API keys. Host
 
 Shared model role invocation: [Agent runner](agents/README.md).
 
+Classify new components by their user-facing responsibility. Put planning,
+delegation, checkpoints and verification under **Agent workflow**, even when
+implemented as tools. Put request projections under **Context**, general
+operations under **Tools**, and execution backends under **Environment**.
+Keep runtime layers, context phases and Improvement roles independent of
+[menu classification](catalog/CONFIGURATION.md#classify-mechanisms-and-optimization-together).
+
 [Managed subagents](agents/subagent/README.md) expose one independently classified collaboration capability over
 independent Core executions. Agents owns the service and instruction candidates;
 Catalog supplies host construction contracts, not a second execution loop.

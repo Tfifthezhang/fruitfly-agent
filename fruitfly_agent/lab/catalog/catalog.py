@@ -28,7 +28,13 @@ class LabCatalog:
         self.extension_identities = tuple(dict(v) for v in extension_identities)
         items = tuple(definitions)
         from .classification import validate_tree
-        validate_tree(items)
+        from dataclasses import replace
+        nodes = validate_tree(items)
+        def inherit_help(item):
+            ids = tuple(n.id for n in item.feature_path)
+            path = tuple(nodes[ids[:i]] for i in range(1, len(ids) + 1))
+            return item if path == item.feature_path else replace(item, feature_path=path)
+        items = tuple(inherit_help(item) for item in items)
         by_id: dict[str, MechanismDefinition] = {}
         for definition in items:
             mechanism_id = definition.descriptor.mechanism_id

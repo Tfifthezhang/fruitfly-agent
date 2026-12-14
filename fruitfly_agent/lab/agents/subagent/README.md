@@ -11,7 +11,7 @@ request. Explicit execution uses the selected Provider and tools and may incur c
 ## Enable delegation and choose a model
 
 Use the ordinary [component configuration](../../../runtime_spec/COMPONENTS.md).
-The installed default profile enables the component. In `/config`, Agent collaboration exposes Subagent
+The installed default profile enables the component. In `/config`, **Agent workflow** exposes **Subagent**
 as one switch; individual control tools cannot be selected separately. Save and apply
 while idle through the normal runtime replacement path.
 
@@ -362,3 +362,12 @@ can increase Provider load and aggregate usage.
 When the parent fails with outstanding child results, its original error remains
 primary. The result additionally records `subagent_results_uncollected: true`.
 A successful parent that leaves results uncollected retains the dedicated error.
+
+## Inspect a child handoff
+
+The scoped result resource includes a `handoff` with operation IDs, error flags and
+digests from this execution only. The latest published checkpoint carries its
+producer, name, revision and artifact ID. Read that revision through the parent
+work-product tools. Child summaries and execution receipts are derived evidence.
+Inspect original sources before accepting a claim. A follow-up starts a fresh
+execution and retains its own references. No additional tool grants are inherited.

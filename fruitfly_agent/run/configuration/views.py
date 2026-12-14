@@ -9,13 +9,18 @@ from fruitfly_agent.lab.base_prompt import builtins
 from .profile import HarnessProfile
 
 
+def mechanism_display_key(definition):
+    descriptor = definition.descriptor
+    order = definition.display_order if definition.display_order is not None else descriptor.install_order
+    return tuple(node.order for node in definition.feature_path), order, descriptor.mechanism_id
+
+
 def mechanism_views(profile: HarnessProfile, catalog: LabCatalog, warnings: list[str]):
     selections = {
         item.mechanism_id: item for item in profile.mechanisms
     }
     mechanisms: list[ConfigurationMechanism] = []
-    for definition in sorted(catalog.definitions(), key=lambda item:
-            (tuple(node.order for node in item.feature_path), item.descriptor.install_order, item.descriptor.mechanism_id)):
+    for definition in sorted(catalog.definitions(), key=mechanism_display_key):
         descriptor = definition.descriptor
         category = definition.feature_path[0].id
         selection = selections.get(descriptor.mechanism_id)
@@ -48,6 +53,7 @@ def mechanism_views(profile: HarnessProfile, catalog: LabCatalog, warnings: list
             ConfigurationMechanism(
                 mechanism_id=descriptor.mechanism_id,
                 category=category,
+                category_description=definition.feature_path[0].description,
                 label=descriptor.label,
                 description=descriptor.description,
                 enabled=enabled,
@@ -78,7 +84,11 @@ def mechanism_views(profile: HarnessProfile, catalog: LabCatalog, warnings: list
             grouped_definitions.setdefault(mechanism.selection_group, []).append(mechanism)
     for group_id, options in sorted(grouped_definitions.items()):
         enabled_options = [item.mechanism_id for item in options if item.enabled]
+        # First toggle uses the original install-order preference even if the menu is reordered.
+        initial = min(options, key=lambda m: (
+            catalog.get(m.mechanism_id).descriptor.install_order, m.mechanism_id))
         selection_groups.append(ConfigurationSelectionGroup(
+            initial_option_id=initial.mechanism_id,
             group_id=group_id,
             label=options[0].selection_group_label or group_id,
             category=options[0].category,

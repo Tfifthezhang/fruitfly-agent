@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import tempfile
@@ -39,6 +40,28 @@ class GuardedEnv:
 
     def read_text_file(self, path):
         return self._call('read_text_file', path, 'read')
+
+    def open_binary(self, path):
+        if not hasattr(self.backend, 'open_binary'):
+            return Result.failure('streaming file reads unavailable')
+        return self._call('open_binary', path, 'read')
+
+    def stage_binary(self, path):
+        if not hasattr(self.backend, 'stage_binary'):
+            return Result.failure('streaming file writes unavailable')
+        target = self.authorizer.resolve(path)
+        stage = self._call('stage_binary', path, 'write')
+        if not stage.is_ok:
+            return stage
+
+        @contextmanager
+        def guarded():
+            with stage.unwrap() as file:
+                yield file
+                if self.authorizer.check(path, 'write') != target:
+                    raise PermissionError('destination changed during export')
+
+        return Result.success(guarded())
 
     def read_binary_file(self, path):
         return self._call('read_binary_file', path, 'read')
