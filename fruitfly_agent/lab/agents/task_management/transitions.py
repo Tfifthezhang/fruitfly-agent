@@ -27,6 +27,8 @@ def validate(state, settings):
     items = state['items']
     if not 1 <= len(items) <= settings['max_work_items']:
         raise ValueError('work item limit exceeded')
+    if sum(bool(i.get('response_only')) for i in items) > 1:
+        raise ValueError('only one final response is allowed')
     graph = {}
     for item in items:
         key = item['id']
@@ -39,6 +41,9 @@ def validate(state, settings):
         if item['status'] not in OPEN | CLOSED:
             raise ValueError('unknown work status')
         graph[key] = set(deps)
+    response_ids = {item['id'] for item in items if item.get('response_only')}
+    if any(deps & response_ids for deps in graph.values()):
+        raise ValueError('a final response cannot be a prerequisite')
     while graph:
         ready = {k for k, v in graph.items() if not v}
         if not ready:
@@ -65,6 +70,8 @@ def invalidate(state, roots):
                 item['check']['status'] = 'stale'
             if item['status'] not in ('pending', 'cancelled', 'superseded'):
                 item['status'] = 'needs_revision'
+            item.pop('response', None)
+            item.pop('acceptance', None)
             item['evidence'] = []
 
 
@@ -91,3 +98,10 @@ def move(state, item, target, note, evidence):
         if item['requires_check'] and item.get('check', {}).get('status') != 'passed':
             raise ValueError('an independent check is required')
     item.update(status=target, note=note)
+
+
+def find(state, key):
+    for item in state['items']:
+        if item['id'] == key:
+            return item
+    raise ValueError('unknown work item')

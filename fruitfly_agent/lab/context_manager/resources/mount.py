@@ -12,5 +12,14 @@ def mount_history(context, *, namespace='memory', artifact_subdir='reduction'):
             if context.session_path is not None else None)
     history = SessionHistory(root, session=context.session)
     if context.resources is not None:
-        history.resource_prefix = context.resources.mount(namespace, lambda path: history_view(history, path))
+        def origin(path):
+            if not path.startswith('messages/session:') or history.session is None:
+                raise ValueError('not a Session message')
+            key = path.removeprefix('messages/')
+            if not any(e.id == key for e in history.session.context_items()):
+                raise ValueError('unknown Session message')
+            return key
+
+        history.resource_prefix = context.resources.mount(
+            namespace, lambda path: history_view(history, path), origin=origin)
     return history

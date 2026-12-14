@@ -57,7 +57,7 @@ class ProgrammaticContextExternalizer:
             return replace(
                 message,
                 content=[
-                    TextBlock(text=self._text(block.text, "tool-result"))
+                    TextBlock(text=self._text(block.text, "tool-result", message.tool_call_id))
                     if isinstance(block, TextBlock)
                     else block
                     for block in message.content
@@ -75,16 +75,19 @@ class ProgrammaticContextExternalizer:
             )
         return message
 
-    def _text(self, text: str, origin: str) -> str:
+    def _text(self, text: str, origin: str, call_id: str = "") -> str:
         if len(text) < self.threshold_chars or text.startswith(
             "[External context stored by rlm-ipython]"
         ):
             return text
         artifact = self.store.put_text(text, kind="context", origin=origin)
         preview = text[: self.preview_chars].replace("\x00", "�")
+        import json
+        source = f"tool call: {json.dumps(call_id)}\n" if call_id else ""
         return (
             "[External context stored by rlm-ipython]\n"
             f"reference: {artifact.reference}\n"
+            f"{source}"
             f"characters: {artifact.characters}\n"
             f"bytes: {artifact.size_bytes}\n"
             f"preview: {preview}\n"

@@ -29,3 +29,7 @@ topic archive or semantic history search. `tests.lab.test_context_history` and
 `SessionHistory.execution_artifacts()` exports immutable context text and committed
 coverage checkpoints for trial evidence. Runtime resource scopes retire with the
 trial; later inspection reads the collected evidence copies.
+
+Mounted message views also expose the original Session ID through the registry's
+`source` operation. Resolution checks scope, mount, message key and current
+Session membership. A resource with no declared origin cannot supply an ID.

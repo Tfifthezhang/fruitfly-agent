@@ -27,7 +27,7 @@ class Selective:
             text = m.content[0].text
             if len(text) >= self.settings['threshold_chars']:
                 ref = self.history.resource_prefix + 'messages/' + entry.id
-                preview = text[:self.settings['preview_chars']] + '\n' + self.settings['usage'] + ' ' + ref
+                preview = text[:self.settings['preview_chars']] + '\n' + 'Source: ' + entry.id + '\n' + self.settings['usage'] + ' ' + ref
                 if len(preview) < len(text):
                     messages[i] = replace(m, content=[TextBlock(preview)])
         if messages == list(frame.messages) or not can_rebase_context(self.provider, frame.messages, messages):

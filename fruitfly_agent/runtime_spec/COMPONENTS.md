@@ -84,6 +84,7 @@ models:
     assessor: {inherit: executor}
     working_memory: {inherit: executor}
     context_query: {inherit: executor}
+    task_reviewer: {inherit: executor}
     context_summary: {inherit: executor}
     memory_maintenance: {inherit: executor}
 ```

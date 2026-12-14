@@ -294,6 +294,6 @@ Menu interaction owns Ctrl+C while input is lent: it cancels the interaction and
 
 Use `/plan` to list work and `/plan ID` or `/plan NUMBER` to inspect an item. Use the stable ID for changes. Use `/plan history`, `/plan checks` and `/plan blockers` for focused views. Progress lines show the saved revision and completed count. A clarification appears beside the waiting item. Reply normally.
 
-`/plan pause` records a pause and requests cooperative cancellation. `/plan continue` submits a continuation for review. While idle, `/plan cancel ID` cancels an item and `/plan reopen ID` invalidates dependent work. These controls do not undo external effects. Enable [task-management](../../lab/agents/task_management/README.md) to track objectives.
+`/plan pause` records a pause and requests cooperative cancellation. `/plan continue` submits a continuation for review. While idle, `/plan accept ID` records your acceptance of completed work. Use `/plan checks` to inspect acceptance, verification receipts and unsupported explicit claims in the last report. The command `/plan cancel ID` cancels an item and `/plan reopen ID` invalidates dependent work. These controls do not undo external effects. Enable [task-management](../../lab/agents/task_management/README.md) to track objectives.
 
 `/resource PATH` copies one explicitly selected local file into Session storage and submits a scoped reference. Only share files the model may inspect. File size uses the attachment limit. Supported views depend on the enabled tools.

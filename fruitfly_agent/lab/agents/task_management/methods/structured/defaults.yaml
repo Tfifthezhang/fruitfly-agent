@@ -9,10 +9,14 @@ parameters:
     max_completion_followups: 0
   instructions:
     planning: For dependent work, create a concise plan with an objective, items and user requirements.
-      Add items or constraints incrementally. Use expected_revision 0 for the first plan. Preserve
-      existing user scope. Use required_tools for mandatory successful operations when verification is enabled. List inspected uncertain call IDs in reviewed_calls only after checking their effects. Start another objective only after closing the previous one.
-    progress: Record a meaningful change against the current revision. Use successful call IDs or
-      Session references as evidence. Report unresolved conditions and uncertain effects. Review
+      Append items. Pass exact pending source IDs only in acknowledge after addressing changes,
+      or questions for status-only inquiries. Use message_actions to classify exact source IDs. Supply text for requirements,
+      corrections, feedback or constraints. Leave uncertain or unrelated new objectives pending.
+      For mixed messages preserve all changes.
+      Use affected_items only for requirements with known scope. Omit expected_revision to use the current request snapshot. Preserve
+      existing user scope. Use response_only only for a final answer item with no external work. Start it before replying. Use artifact_name to verify a named current work product against its cited receipt. Use expected_json for exact top-level fields of a known JSON tool response. Use expected_text_sha256 only for a known exact tool result text digest. Use required_tools for mandatory successful operations when verification is enabled. List inspected uncertain call IDs in reviewed_calls only after checking their effects. Start another objective only after closing the previous one.
+    progress: Record a meaningful change. Omit expected_revision to bind the request snapshot. Use successful call IDs or
+      exact session IDs from available_evidence as evidence_refs. Never guess IDs or use summaries. Report unresolved conditions and uncertain effects. Review
       user corrections before acknowledging their references.
     read: Read the current plan, evidence references, pending corrections and blockers. Use offset
       to page items. Supply source to page the original user correction by character offset.
@@ -20,5 +24,6 @@ parameters:
       work. A reply grants no execution permissions.
     recovery: Inspect existing results before repeating an uncertain action. Avoid repeating equivalent
       failures without new evidence.
-    review: Check outstanding requirements before finalizing. Continue available work or state the
+    review: Check outstanding requirements before finalizing. Support progress claims with cited session IDs. Use [[completed:ID]], [[verified:ID]]
+      or [[accepted:ID]] for explicit work-item claims. Report only verified scope and mark unchecked claims. Continue available work or state the
       limitation.

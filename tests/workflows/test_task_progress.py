@@ -15,13 +15,24 @@ class TaskProgressTests(unittest.IsolatedAsyncioTestCase):
         from fruitfly_agent.run import RunApplicationFactory
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         _write_catalog(root / '.fruitfly/models.yaml', {'offline': 'offline-model'})
+        if self._testMethodName == 'test_image_review':
+            from tests.support.media import write_models
+            write_models(root)
         self.provider = FauxProvider()
         registry = Mock()
         registry.create.return_value = self.provider
         factory = RunApplicationFactory(cwd=root, user_root=root / '.fruitfly-user',
-            environment={'TEST_API_KEY': 'offline-placeholder'}, provider_registry=registry)
+            environment={'TEST_API_KEY': 'offline-placeholder', 'TEST_KEY': 'offline-placeholder'}, provider_registry=registry)
         for name in ('task-management', 'task-verification', 'task-context', 'selective-externalization', 'work-products'):
             factory.configuration.set_mechanism(name, enabled=True)
+        if self._testMethodName == 'test_image_review':
+            factory.configuration.set_parameter('task-verification', 'model_review', 'true')
+            factory.configuration.set_parameter('task-verification', 'review_image_bytes', '8192')
+        if self._testMethodName == 'test_advisory_review':
+            factory.configuration.set_parameter('task-verification', 'model_review', 'true')
+            factory.configuration.set_parameter('task-verification', 'quality_prompt', 'Review independently')
+            factory.configuration.set_parameter('task-management', 'max_completion_followups', '1')
+            factory.configuration.set_parameter('task-context', 'max_context_tokens', '512')
         factory.configuration.save()
         factory.reload_configuration()
         self.app = AgentApplication(factory)
@@ -162,3 +173,167 @@ class TaskProgressTests(unittest.IsolatedAsyncioTestCase):
         await self.app.start(resume=True, session_path=self.path)
         self.assertEqual('interrupted', self.app.task_progress.snapshot()['items'][0]['status'])
         self.assertEqual(3, len(self.provider.calls))
+
+    async def test_direct_completion_with_scoped_source(self):
+        call = self.provider.respond_tool_call
+        spec = dict(objective='Write', items=[dict(id='a', description='Save', required_tools=['save_checkpoint'],
+                                                              expected_json='{"name":"report","revision":1}')])
+        call('update_plan', spec)
+        call('update_plan', dict(spec, expected_revision=1))
+        call('record_progress', dict(expected_revision=1, item_id='a', status='in_progress'))
+        call('save_checkpoint', dict(name='report', expected_revision=0, content='Text'))
+        for ref in ['resource://foreign/selective/messages/session:1', 'call_4']:
+            call('record_progress', dict(expected_revision=2, item_id='a', status='completed', evidence_refs=[ref]))
+        self.provider.respond_text('Saved')
+        await self.app.submit('Write')
+        results = [m for m in self.provider.calls[-1]['messages'] if m.role == 'toolResult']
+        self.assertTrue(results[-2].is_error)
+        self.assertIn('available_evidence', results[-2].text)
+        state = self.app.task_progress.snapshot()
+        self.assertEqual('completed', state['status'])
+        self.assertEqual('passed', state['items'][0]['check']['status'])
+        self.assertEqual(state['items'][0]['evidence'][0]['source'], state['items'][0]['check']['matched_source'])
+
+    async def test_advisory_review(self):
+        call = self.provider.respond_tool_call
+        import json
+        call('update_plan', dict(objective='Review ' * 160, items=[dict(id='r', description='Read', requires_check=True)]))
+        call('record_progress', dict(expected_revision=1, item_id='r', status='in_progress'))
+        call('save_checkpoint', dict(name='report', expected_revision=0, content='Text'))
+        self.provider.respond_text('Premature finish')
+        call('record_progress', dict(expected_revision=2, item_id='r', status='reviewing', evidence_refs=['call_3']))
+        call('verify_progress', dict(expected_revision=3, item_id='r', quality=True))
+        self.provider.respond_text('Limited evidence')
+        self.provider.respond_text('Done')
+        await self.app.submit('Review')
+        view = self.app.task_progress.snapshot()
+        self.assertEqual('reviewing', view['items'][0]['status'])
+        self.assertEqual('Limited evidence', view['items'][0]['check']['quality']['findings'])
+        self.assertFalse(self.provider.calls[-2]['tools'])
+        self.assertEqual('Review independently', self.provider.calls[-2]['system_prompt'])
+        projections = [m for request in self.provider.calls for m in request['messages']
+                       if getattr(m, 'kind', '') == 'task-context']
+        self.assertTrue(projections)
+        for message in projections:
+            self.assertLessEqual(len(message.text.encode()), 512)
+            self.assertIn('omitted', json.loads(message.text))
+        self.assertFalse(any(getattr(m, 'kind', '') == 'task-review'
+                             for request in self.provider.calls for m in request['messages']))
+        self.assertEqual(8, len(self.provider.calls))
+        await self.app.close()
+        await self.app.start(resume=True, session_path=self.path)
+        self.assertEqual(view, self.app.task_progress.snapshot())
+
+    async def test_response_only_and_explicit_acceptance(self):
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Explain', items=[
+            dict(id='answer', description='Reply', response_only=True)]))
+        call('record_progress', dict(expected_revision=1, item_id='answer', status='in_progress'))
+        self.provider.respond_text('Explanation')
+        await self.app.submit('Explain')
+        progress = self.app.task_progress
+        view = progress.snapshot()
+        self.assertEqual('completed', view['status'])
+        self.assertIn('response', view['items'][0])
+        accepted = progress.control('accept', 'answer', view['revision'])
+        self.assertEqual('accepted', accepted['items'][0]['acceptance'])
+        revised = progress.control('reopen', 'answer', accepted['revision'])
+        self.assertNotIn('response', revised['items'][0])
+
+    async def test_unmatched_text_cannot_pass_and_question_keeps_evidence(self):
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Inspect', items=[
+            dict(id='a', description='Compare', expected_text_sha256='0' * 64)]))
+        call('record_progress', dict(expected_revision=1, item_id='a', status='in_progress'))
+        call('save_checkpoint', dict(name='draft', expected_revision=0, content='Text'))
+        call('record_progress', dict(expected_revision=2, item_id='a', status='completed', evidence_refs=['call_3']))
+        self.provider.respond_text('Mismatch')
+        await self.app.submit('Compare')
+        item = self.app.task_progress.snapshot()['items'][0]
+        self.assertEqual('failed', item['check']['status'])
+        self.assertEqual('reviewing', item['status'])
+        self.provider.respond_text('Still reviewing')
+        await self.app.submit('Status?')
+        state = self.app.task_progress.snapshot()
+        call('update_plan', dict(expected_revision=state['revision'] + 1, questions=state['pending_sources'],
+                                 constraints=['Keep references'], affected_items=['a']))
+        self.provider.respond_text('Noted')
+        await self.app.submit('Keep references')
+        after = self.app.task_progress.snapshot()
+        self.assertEqual(state['pending_sources'], after['questions'])
+        self.assertEqual('stale', after['items'][0]['check']['status'])
+        self.assertEqual(1, len(after['pending_sources']))
+
+    async def test_bound_revision_and_replaced_artifact_invalidate_dependents(self):
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Save', items=[
+            dict(id='a', description='Write', artifact_name='draft'),
+            dict(id='b', description='Inspect', dependencies=['a'])]))
+        call('record_progress', dict(item_id='a', status='in_progress'))
+        call('save_checkpoint', dict(name='draft', expected_revision=0, content='First'))
+        call('record_progress', dict(item_id='a', status='completed', evidence_refs=['call_3']))
+        call('record_progress', dict(item_id='b', status='in_progress'))
+        call('save_checkpoint', dict(name='draft', expected_revision=1, content='Second'))
+        self.provider.respond_text('Recheck')
+        await self.app.submit('Write')
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(['needs_revision', 'needs_revision'], [i['status'] for i in view['items']])
+        self.assertEqual('stale', view['items'][0]['check']['status'])
+
+    async def test_report_claims_and_mixed_input(self):
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Prepare', items=[dict(id='one', description='First')]))
+        self.provider.respond_text('[[verified:one]] session:99999')
+        await self.app.submit('Prepare')
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(['verified:one'], view['last_report']['unsupported_claims'])
+        self.assertEqual(['session:99999'], view['last_report']['unbound_sources'])
+        self.provider.respond_text('Reviewing')
+        await self.app.submit('How far? Also shorten it.')
+        source = self.app.task_progress.snapshot()['pending_sources'][0]
+        call('update_plan', dict(message_actions=[dict(source=source, kind='constraint', text='Shorten')]))
+        self.provider.respond_text('Noted')
+        await self.app.submit('Continue')
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(['Shorten'], view['constraints'])
+        self.assertNotIn(source, view['pending_sources'])
+        self.assertEqual(1, len(view['pending_sources']))
+
+    async def test_image_review(self):
+        from tests.support.media import png_bytes, image
+        (self.path.parent / 'input.png').write_bytes(png_bytes())
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Review', items=[dict(id='r', description='Check', requires_check=True)]))
+        call('record_progress', dict(item_id='r', status='in_progress'))
+        call('read', dict(path='input.png'))
+        call('record_progress', dict(item_id='r', status='reviewing', evidence_refs=['call_3']))
+        call('verify_progress', dict(item_id='r', quality=True))
+        self.provider.respond_text('Reviewed fixture')
+        self.provider.respond_text('Reported')
+        await self.app.submit('Review')
+        self.assertIn(image(), self.provider.calls[-2]['messages'][0].content)
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(1, view['items'][0]['check']['quality']['image_count'])
+
+    async def test_stale_implicit_write_does_not_override_control(self):
+        from fruitfly_agent.core.data_model import AssistantMessage, ToolCallBlock
+        from fruitfly_agent.core.model_stream import AssistantMessageEventStream, StreamDone
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Inspect', items=[dict(id='r', description='Inspect')]))
+
+        def concurrent_control(ctx, *, signal):
+            async def stream():
+                progress = self.app.task_progress
+                progress.control('pause', '', 1)
+                progress.control('continue', '', 2)
+                yield StreamDone(result=AssistantMessage(stop_reason='toolUse', content=[
+                    ToolCallBlock(id='stale', name='record_progress', input=dict(item_id='r', status='in_progress'))]))
+            return AssistantMessageEventStream(stream())
+
+        self.provider.script.append(concurrent_control)
+        self.provider.respond_text('Recheck')
+        await self.app.submit('Inspect')
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(3, view['revision'])
+        result = next(m for m in reversed(self.provider.calls[-1]['messages']) if m.role == 'toolResult')
+        self.assertIn('revision_conflict', result.text)

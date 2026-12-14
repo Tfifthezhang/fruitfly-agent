@@ -23,3 +23,6 @@ The design adapts external input and symbolic inspection from Zhang et al.,
 [Recursive Language Models](https://arxiv.org/abs/2512.24601v3), Section 2.
 Unrestricted recursion, unlimited output and paper benchmark gains are not
 implemented. Offline checks: `tests.lab.test_rlm`, `tests.lab.test_parameter_candidates`.
+
+Tool-result previews carry the original tool call ID. The artifact reference
+locates offloaded text. Use the call ID to identify the original operation.

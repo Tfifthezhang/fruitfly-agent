@@ -51,7 +51,7 @@ def bind_commands(registry, *, bindings, configuration, status, cancel,
         from fruitfly_agent.interactive.terminal.features.plan import plan_handler
         registry.register('plan', plan_handler(bindings.task_progress, bindings.busy, cancel),
             summary='inspect or control work on the current objective',
-            usage='/plan [ID|history|checks|blockers|pause|continue|cancel ID|reopen ID]', help_group='inspect-knowledge')
+            usage='/plan [ID|history|checks|blockers|pause|continue|cancel ID|reopen ID|accept ID]', help_group='inspect-knowledge')
     if bindings.subagents is not None or bindings.operations is not None:
         registry.register('tasks', tasks_handler(bindings.subagents, bindings.operations),
             summary='inspect subagents and background operations',

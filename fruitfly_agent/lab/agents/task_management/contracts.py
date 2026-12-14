@@ -22,3 +22,14 @@ class ProgressActions:
     snapshot: Callable[[], dict]
     history: Callable[..., list[dict]]
     control: Callable[[str, str, int], dict]
+
+
+@dataclass(frozen=True)
+class ReviewPort:
+    bind: Callable
+    check: Callable
+    active: Callable[[], bool]
+    materials: Callable
+    text: Callable
+    bind_revision: Callable
+    advance_revision: Callable

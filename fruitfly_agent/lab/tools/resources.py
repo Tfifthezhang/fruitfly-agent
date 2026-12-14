@@ -16,14 +16,17 @@ class ResourceRegistry:
         import hashlib
         self.scope = hashlib.sha256(scope.encode()).hexdigest() if scope else uuid4().hex
         self.providers = {}
+        self.origins = {}
         self.checks = {}
         self.closed = False
 
-    def mount(self, name, reader, *, check=None):
+    def mount(self, name, reader, *, check=None, origin=None):
         if self.closed or name in self.providers or not name or '/' in name:
             raise ValueError('invalid or duplicate resource mount')
         prefix = f'{PREFIX}{self.scope}/{name}/'
         self.providers[name] = reader
+        if origin is not None:
+            self.origins[name] = origin
         if check is not None:
             self.checks[name] = check
         return prefix
@@ -40,6 +43,12 @@ class ResourceRegistry:
         if parts[0] not in self.providers:
             raise ValueError('resource owner is unavailable')
         return parts[0], '/'.join(parts[1:])
+
+    def source(self, reference):
+        name, key = self._resolve(reference)
+        if name not in self.origins:
+            raise ValueError('resource has no Session origin')
+        return self.origins[name](key)
 
     def check(self, reference):
         name, key = self._resolve(reference)
@@ -58,6 +67,7 @@ class ResourceRegistry:
     def close(self):
         self.closed = True
         self.providers.clear()
+        self.origins.clear()
         self.checks.clear()
 
     async def aclose(self):

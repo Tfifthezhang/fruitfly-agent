@@ -159,6 +159,7 @@ Unknown fields and configuration version markers are rejected.
 | Select local or remote tools | [Environment](fruitfly_agent/lab/environment/README.md) · [SSH](fruitfly_agent/lab/environment/methods/remote/README.md) |
 | Configure web access and resource acquisition | [Web tools](fruitfly_agent/lab/tools/web/README.md) · [Example](examples/configuration/web-media.example.yaml) |
 | Configure Agent workflow | [Task management, verification, work products and delegation](fruitfly_agent/lab/agents/README.md#configure-agent-workflow) |
+| Verify work and opt into text review | [Task verification](fruitfly_agent/lab/agents/verification/README.md) |
 | Delegate work and inspect child limits | [Subagents](fruitfly_agent/lab/agents/subagent/README.md) |
 | Set per-turn limits | [Execution policy](fruitfly_agent/runtime_spec/README.md#record-host-execution-conditions) |
 

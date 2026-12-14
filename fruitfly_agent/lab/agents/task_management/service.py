@@ -1,63 +1,30 @@
 """Single writer for objective revisions. The canonical Session owns operation facts."""
 import json
 from copy import deepcopy
-from hashlib import sha256
+from ..evidence import SessionIndex, digest
 from uuid import uuid4
 from fruitfly_agent.core.data_model import message_from_dict
 from .contracts import TaskStateStore
-from .transitions import CLOSED, check_text, invalidate, move, validate
-
-
-def digest(data):
-    return sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
-def find(state, key):
-    for item in state['items']:
-        if item['id'] == key:
-            return item
-    raise ValueError('unknown work item')
+from .reconciliation import reconcile_inputs
+from .planning import apply_changes
+from .transitions import find, CLOSED, check_text, invalidate, move, validate
 
 
 class TaskService:
-    def __init__(self, store: TaskStateStore, session, settings):
+    def __init__(self, store: TaskStateStore, session, settings, resources=None):
         if store is None or session is None:
             raise ValueError('task management requires a durable host store and Session')
         self.store, self.session, self.settings = store, session, settings
         self.state = store.read() or {'revision': 0}
         self.poisoned = False
-        self._offset = 0
-        self._users, self._results, self._pending = {}, {}, {}
-        self._uncertain = set()
-        self.check_available = False
+        self.index = SessionIndex(session, resources)
+        self.facts = self.index.facts
+        self.verifier = None
+        self.request_revision = None
         self.recovered = bool(self.state['revision'])
         if self.recovered:
             validate(self.state, settings)
             self.validate_recovery(())
-
-    def facts(self):
-        # Session entries are append-only. Retain only identifiers and digests.
-        users, results, pending = self._users, self._results, self._pending
-        uncertain = self._uncertain
-        internal = {'update_plan', 'get_plan', 'verify_progress', 'record_progress', 'request_user_input'}
-        entries = self.session.read_all()
-        for entry in entries[self._offset:]:
-            if entry.type != 'message':
-                continue
-            source = f'session:{entry.id}'
-            m = message_from_dict(entry.payload['message'])
-            if m.role == 'user':
-                users[source] = digest(m.to_dict())
-            elif m.role == 'assistant':
-                pending.update((c.id, c.name) for c in m.tool_calls)
-            elif m.role == 'toolResult':
-                name = pending.pop(m.tool_call_id, None)
-                if m.is_error and 'Do not automatically replay' in m.text:
-                    uncertain.add(source)
-                if name and name not in internal:
-                    results[source] = (m.tool_call_id, m.is_error, digest(m.to_dict()), name)
-        self._offset = len(entries)
-        return users.copy(), results, uncertain | pending.keys()
 
     def source_page(self, source, offset):
         if source not in self.state.get('sources', {}):
@@ -79,6 +46,8 @@ class TaskService:
         if any(users.get(k) != v for k, v in self.state['sources'].items()):
             raise ValueError('task user source mismatch')
         for item in self.state['items']:
+            if item.get('response'):
+                self.index.validate_response(item['response'])
             for ref in item['evidence']:
                 if results.get(ref['source']) != (ref['call'], False, ref['digest'], ref['tool']):
                     raise ValueError('task evidence mismatch')
@@ -99,6 +68,18 @@ class TaskService:
     def history(self, limit=20):
         n = self.state['revision']
         return [self.store.read(i)['event'] for i in range(max(1, n-limit+1), n+1)]
+
+    def bind_revision(self, args):
+        # Only the request hook and successful writes within this batch may advance this cursor.
+        if self.request_revision is None:
+            return args
+        if args.get('expected_revision', self.request_revision) != self.request_revision:
+            raise ValueError('revision conflict with request snapshot')
+        return dict(args, expected_revision=self.request_revision)
+
+    def advance_revision(self, view):
+        if self.request_revision is not None:
+            self.request_revision = view['revision']
 
     def begin(self, expected, *, user=False):
         state = self.snapshot()
@@ -149,23 +130,20 @@ class TaskService:
             return
         users, _, pending = self.facts()
         state = self.snapshot()
-        new = [k for k in users if k not in state['sources']]
-        changed = False
-        if new and state['status'] not in ('completed', 'cancelled', 'partial'):
-            state['pending_sources'].extend(new)
-            state['sources'].update(users)
-            changed = True
-        if self.recovered or pending:
-            unknown = sorted((set(state['unknown']) | set(pending)) - set(state['reviewed_calls']))
-            if unknown != state['unknown'] or state != self.state:
-                state['unknown'] = unknown
-                changed = True
-            self.recovered = False
+        changed = reconcile_inputs(state, self.state, users, pending, self.recovered)
+        self.recovered = False
+        if self.verifier and not state.get('paused'):
+            for item in state['items']:
+                if item.get('artifact_name') and item['status'] == 'completed':
+                    fresh = self.verifier(deepcopy(item), tuple(state['requirements']), tuple(state['constraints']))
+                    if fresh['status'] != 'passed' or fresh.get('artifact') != item['check'].get('artifact'):
+                        invalidate(state, [item['id']])
+                        changed = True
         if changed:
             self.publish(state, 'review_required')
 
     def plan(self, args):
-        state = self.begin(args['expected_revision'])
+        state = self.begin(args.get('expected_revision', 0))
         users, _, _ = self.facts()
         if not users:
             raise ValueError('a user objective is required')
@@ -176,35 +154,11 @@ class TaskService:
             state = dict(id=uuid4().hex, revision=state['revision'], sources=users,
                          objective=check_text(args.get('objective')), items=[], constraints=[],
                          requirements=[], pending_sources=[], unknown=[], reviewed_calls=[], paused=False)
-        elif 'objective' in args:
+        elif 'objective' in args and args['objective'].strip() != state['objective']:
             raise ValueError('preserve the objective, append updated requirements instead')
-        for field in ('constraints', 'requirements'):
-            for text in args.get(field, []):
-                text = check_text(text)
-                if text not in state[field]:
-                    state[field].append(text)
-                    invalidate(state, [i['id'] for i in state['items']])
-        for spec in args.get('items', []):
-            required = spec.get('required_tools', [])
-            if len(required) > 16 or len(set(required)) != len(required):
-                raise ValueError('provide up to 16 distinct required tools')
-            for name in required:
-                check_text(name, 128)
-            requires_check = bool(required) or spec.get('requires_check', False)
-            if requires_check and not self.check_available:
-                raise ValueError('enable a verification tool before requiring checks')
-            state['items'].append(dict(id=spec['id'], description=check_text(spec['description']),
-                dependencies=spec.get('dependencies', []), requires_check=requires_check, required_tools=required,
-                status='pending', evidence=[], note=''))
-        for key in args.get('reviewed_calls', []):
-            if key not in state['unknown']:
-                raise ValueError('unknown interrupted operation')
-            state['unknown'].remove(key)
-            state['reviewed_calls'].append(key)
-        for key in args.get('acknowledge', []):
-            if key not in state['pending_sources']:
-                raise ValueError('unknown correction')
-            state['pending_sources'].remove(key)
+        apply_changes(state, args, [] if create else self.state['items'], self.verifier is not None)
+        if state == self.state:
+            return self.snapshot()
         return self.publish(state, 'plan_created' if create else 'plan_revised')
 
     def progress(self, args):
@@ -212,19 +166,27 @@ class TaskService:
         if args['status'] == 'completed' and (state['pending_sources'] or state['unknown']):
             raise ValueError('review outstanding corrections and uncertain effects first')
         item = find(state, args['item_id'])
-        _, results, _ = self.facts()
-        evidence = []
-        for key in args.get('evidence_refs', []):
-            matches = [(k, row) for k, row in results.items() if key in (k, row[0])]
-            if len(matches) != 1 or matches[0][1][1]:
-                raise ValueError('cite an unambiguous successful Session result')
-            source, (call, _, identity, name) = matches[0]
-            evidence.append(dict(source=source, call=call, digest=identity, tool=name))
+        if item.get('response_only') and args['status'] == 'in_progress' and any(
+                other['id'] != item['id'] and other['status'] not in CLOSED for other in state['items']):
+            raise ValueError('finish other work before the final response')
+        if item.get('response_only') and (args.get('evidence_refs') or args['status'] in ('completed', 'reviewing')):
+            raise ValueError('a response item closes on a committed final answer')
+        evidence = [self.index.resolve(k) for k in args.get('evidence_refs', [])]
         note = check_text(args['note']) if args.get('note') else ''
+        if args['status'] == 'completed' and item['requires_check'] and (
+                item.get('artifact_name') or item.get('check', {}).get('status') != 'passed' or evidence and evidence != item['evidence']):
+            if not self.verifier:
+                raise ValueError('verification unavailable')
+            move(state, item, 'reviewing', note, evidence)
+            self._verify(state, item)
+            if item['check']['status'] != 'passed':
+                return self.publish(state, 'verification_updated', item['id'])
         move(state, item, args['status'], note, evidence)
         item.pop('request_kind', None)
         if args.get('request_kind'):
             item['request_kind'] = args['request_kind']
+            if args['request_kind'] == 'review':
+                item['acceptance'] = 'pending'
         return self.publish(state, 'item_' + args['status'], item['id'])
 
     def control(self, action, item_id, expected):
@@ -236,20 +198,81 @@ class TaskService:
             for item in state['items']:
                 if state['paused'] and item['status'] == 'in_progress':
                     item['status'] = 'interrupted'
+        elif action == 'accept':
+            item = find(state, item_id)
+            if item['status'] != 'completed' or state['pending_sources'] or state['unknown']:
+                raise ValueError('resolve outstanding work before acceptance')
+            item['acceptance'] = 'accepted'
         elif action in ('cancel', 'reopen'):
             item = find(state, item_id)
             invalidate(state, [item_id])
+            if action == 'reopen':
+                item['acceptance'] = 'revision_requested'
             item['status'] = 'cancelled' if action == 'cancel' else 'needs_revision'
         else:
             raise ValueError('unknown task operation')
         return self.publish(state, action, item_id)
 
-    def check(self, args, provider):
+    def bind(self, verifier):
+        if self.verifier is not None:
+            raise ValueError('duplicate verification capability')
+        self.verifier = verifier
+
+    def _verify(self, state, item):
+        self.validate_recovery(())
+        prior = item.get('check', {})
+        item['check'] = self.verifier(deepcopy(item), tuple(state['requirements']), tuple(state['constraints']))
+        if prior.get('status') != 'stale' and 'quality' in prior:
+            item['check']['quality'] = prior['quality']
+
+    def review_input(self, args, include_images=False):
         state = self.begin(args['expected_revision'])
         item = find(state, args['item_id'])
         if item['status'] != 'reviewing':
             raise ValueError('submit work for review first')
         self.validate_recovery(())
-        receipt = provider(deepcopy(item), tuple(state['requirements']), tuple(state['constraints']))
-        item['check'] = receipt
+        results = {}
+        images = []
+        for record in item['evidence']:
+            message = self.index.message(record)
+            results[record['source']] = message.text
+            if include_images:
+                images.extend((record['source'], block.to_dict()) for block in message.content
+                              if block.type == 'image')
+        return dict(objective=state['objective'], requirements=state['requirements'],
+                    constraints=state['constraints'], item=item['description'],
+                    results=results, images=images)
+
+    def check(self, args, quality=None):
+        state = self.begin(args['expected_revision'])
+        item = find(state, args['item_id'])
+        if item['status'] != 'reviewing':
+            raise ValueError('submit work for review first')
+        self._verify(state, item)
+        if quality is not None:
+            item['check']['quality'] = quality
         return self.publish(state, 'verification_updated', item['id'])
+
+    def finish_response(self):
+        if self.state.get('status') != 'active':
+            return
+        state = self.snapshot()
+        active = [i for i in state['items'] if i['status'] not in CLOSED]
+        if len(active) != 1 or not active[0].get('response_only') or active[0]['status'] != 'in_progress':
+            return
+        last = next((e for e in reversed(self.session.read_all()) if e.type == 'message'), None)
+        if last and (record := self.index.response(last)):
+            item = active[0]
+            item.update(response=record, status='completed')
+            self.publish(state, 'response_recorded', item['id'])
+
+    def record_audit(self, report):
+        state = self.snapshot()
+        if state.get('paused'):
+            return
+        if not (report['unsupported_claims'] or report['unbound_sources']) and 'last_report' not in state:
+            return
+        if report == state.get('last_report'):
+            return
+        state['last_report'] = report
+        self.publish(state, 'report_reviewed')

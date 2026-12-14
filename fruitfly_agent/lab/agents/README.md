@@ -53,3 +53,5 @@ Catalog installers; each invocation owns its context state.
 [Track an objective with task-management](task_management/README.md)
 
 [Verify execution evidence with task-verification](verification/README.md)
+
+[Resolve execution evidence](evidence/README.md)

@@ -472,3 +472,12 @@ process options outside tool arguments for synchronous and managed commands.
 ## Configure optional progress capabilities
 
 [Task management](../agents/task_management/README.md) owns the H tools and state transitions. [Verification](../agents/verification/README.md) and [focused context](../context_manager/augmentation/task_context/README.md) require that owner. [Selective externalization](../context_manager/externalization/methods/selective/README.md) requires the read tool and occupies the externalization group. Each uses its registered defaults, workspace references and the shared candidate materializer.
+
+## Bind task capabilities
+
+[Task management](../agents/task_management/README.md) supplies a read projection and
+a single review binding. [Verification](../agents/verification/README.md) declares
+the conditional `task_reviewer` model role. Only `models.roles` selects its alias.
+[Task context](../context_manager/augmentation/task_context/README.md) and verification
+each require management and work independently of each other. Resource provenance
+comes from the mounted owner. A mount does not grant completion authority.
