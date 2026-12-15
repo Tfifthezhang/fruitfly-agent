@@ -481,3 +481,7 @@ the conditional `task_reviewer` model role. Only `models.roles` selects its alia
 [Task context](../context_manager/augmentation/task_context/README.md) and verification
 each require management and work independently of each other. Resource provenance
 comes from the mounted owner. A mount does not grant completion authority.
+
+## Configure progress reminders
+
+[Task management](../agents/task_management/README.md) uses `settings.progress_reminder_interval` to count successful non-management tool results between progress reminders (default 12). [Task context](../context_manager/augmentation/task_context/README.md) can be selected independently. It adds no message without a task source. Task management can deliver reminders without task context.

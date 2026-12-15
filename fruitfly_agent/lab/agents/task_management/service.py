@@ -151,7 +151,7 @@ class TaskService:
         if create:
             if state['revision'] and state['status'] not in ('completed', 'cancelled', 'partial'):
                 raise ValueError('finish or cancel the previous objective first')
-            state = dict(id=uuid4().hex, revision=state['revision'], sources=users,
+            state = dict(id=uuid4().hex, progress_after=len(self.session.read_all()), revision=state['revision'], sources=users,
                          objective=check_text(args.get('objective')), items=[], constraints=[],
                          requirements=[], pending_sources=[], unknown=[], reviewed_calls=[], paused=False)
         elif 'objective' in args and args['objective'].strip() != state['objective']:
@@ -181,7 +181,12 @@ class TaskService:
             self._verify(state, item)
             if item['check']['status'] != 'passed':
                 return self.publish(state, 'verification_updated', item['id'])
+        position = len(self.session.read_all())
+        if args['status'] == 'in_progress' and (
+                item['status'] not in ('interrupted', 'in_progress') or 'started_after' not in item):
+            item['started_after'] = position
         move(state, item, args['status'], note, evidence)
+        state['progress_after'] = position
         item.pop('request_kind', None)
         if args.get('request_kind'):
             item['request_kind'] = args['request_kind']

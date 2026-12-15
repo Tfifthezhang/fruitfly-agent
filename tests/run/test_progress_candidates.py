@@ -96,6 +96,21 @@ class ProgressCandidateTests(unittest.IsolatedAsyncioTestCase):
                 host_commands(['../bin/example'])
             start.assert_not_called()
 
+    async def test_context_without_task_source_is_idle(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        fixture = AssemblyWorkspace(root)
+        profile = HarnessProfile('test', str(fixture.model_path), 'offline',
+                                 (MechanismSelection('local-env'), MechanismSelection('task-context')))
+        with Session(root / 'idle.jsonl') as session:
+            runtime = fixture.assemble(profile, session, catalog=builtin_catalog())
+            self.assertNotIn('task-progress', runtime.components)
+            pipeline = runtime.components.get('context-pipeline')
+            if pipeline:
+                frame = ContextFrame('', (UserMessage('Hello'),), (), 'fake', 256)
+                for stage in pipeline.prepare_stages:
+                    frame = stage.mechanism.transform(frame) or frame
+                self.assertEqual(1, len(frame.messages))
+
     async def test_independent_task_components_and_scoped_evidence(self):
         from itertools import product
         from fruitfly_agent.core.data_model import AssistantMessage, ToolCallBlock

@@ -6,7 +6,6 @@ Select **Context → Context augmentation → Task context** (`task-context`) wi
 
 Run `.venv/bin/python -m unittest tests.workflows.test_task_progress` offline.
 
-The task owner supplies an independent focus view. The renderer replaces periodic
-task reminders, keeps whole fields within the byte budget and marks omissions
+The task owner supplies an independent focus view. Without a task source the stage adds no message. The renderer prioritizes the current item, review guidance and observed references before other plan details. It folds the standalone reminder into the projection when the guidance fits. Oversized custom guidance retains the standalone reminder. The projection keeps whole fields within the byte budget and marks omissions
 for `get_plan`. Available evidence identifies candidates. Submitted evidence
 identifies results already associated with work. Neither list authorizes action.

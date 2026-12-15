@@ -21,6 +21,11 @@ class SessionIndex:
         rows = self.facts()[1]
         return [dict(source=k, tool=row[3]) for k, row in rows.items() if not row[1]][-limit:]
 
+    def observed(self, after, limit):
+        rows = [dict(source=k, tool=row[3]) for k, row in self.facts()[1].items()
+                if not row[1] and int(k.split(':')[1]) > after]
+        return len(rows), rows[-limit:][::-1]
+
     def resolve(self, key):
         if key.startswith('resource://'):
             if self.resources is None:

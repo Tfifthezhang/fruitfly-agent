@@ -27,7 +27,6 @@ def definition():
     owner = define_mechanism('task-context', layer='online',
         family='context', context_phase='augmentation', label='Task context',
         description='Include the current objective, constraints, unfinished work, and recent evidence in model requests using a bounded context budget.', order=49,
-        requires=frozenset({'task-management'}),
         install=install, feature_path=(CONTEXT, AUGMENTATION,), parameters=params, parameter_paths=paths,
         default_resource=RESOURCE, effects=MechanismEffects(tools=(), writes_files=False),
         implementation_path='fruitfly_agent/lab/context_manager/augmentation/task_context/methods/focused/algorithm.py',

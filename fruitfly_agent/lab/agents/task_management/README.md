@@ -72,3 +72,9 @@ citations against attached evidence and user sources. Inspect discrepancies
 through `/plan checks`. When enabled, the bounded follow-up can request a
 correction. The check does not interpret arbitrary prose, prove citation
 relevance, or suppress streamed replies. Outstanding items remain visible.
+
+## Reconcile progress with recent work
+
+The structured method counts successful non-management tool results since plan creation or the latest progress write. Each new interval triggers one review, even if a batch crosses multiple intervals. An interrupted item takes priority on recovery. Inspect existing effects and use `record_progress` to resume or report a blocker. Reminders never replay tools or change completion status.
+
+The Session position at item start survives interruption. Observed results after that position may include concurrent work. Inspect them before submitting evidence. Older items without a start position use general recent references. The optional focus view carries the same review guidance as the standalone reminder.

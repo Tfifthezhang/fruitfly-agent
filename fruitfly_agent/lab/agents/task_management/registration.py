@@ -16,7 +16,7 @@ def definition():
         'max_dependencies': ('Dependencies per item',
             'Maximum number of prerequisite items for each work item.'),
         'progress_reminder_interval': ('Progress reminder interval',
-            'Number of model requests between progress reminders.'),
+            'Successful non-management tool results between progress reminders.'),
         'max_completion_followups': ('Completion follow-ups',
             'Maximum additional reminders when the agent attempts to finish with active work. Zero disables them.'),
         'planning': ('Planning instructions',

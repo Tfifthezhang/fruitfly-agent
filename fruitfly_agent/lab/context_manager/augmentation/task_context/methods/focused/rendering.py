@@ -13,23 +13,28 @@ def render(view, settings):
     def fits():
         return len(encode().encode()) <= budget
 
-    for key, value in [('objective', view['objective']), ('usage', settings['usage'])]:
+    for key in ('current_task', 'review', 'observed_evidence', 'pending_sources', 'unknown',
+                'objective', 'constraints', 'requirements', 'items', 'available_evidence',
+                'submitted_evidence', 'last_report', 'usage'):
+        value = settings['usage'] if key == 'usage' else view.get(key)
+        if value is None:
+            continue
+        if isinstance(value, list):
+            for index, entry in enumerate(value):
+                if key == 'items' and index >= settings['max_visible_items']:
+                    omitted = True
+                    break
+                out.setdefault(key, []).append(entry)
+                if not fits():
+                    out[key].pop()
+                    if not out[key]:
+                        del out[key]
+                    omitted = True
+            continue
         out[key] = value
         if not fits():
             del out[key]
             omitted = True
-    for key in ('pending_sources', 'unknown', 'constraints', 'requirements', 'items',
-                'last_report', 'available_evidence', 'submitted_evidence'):
-        for index, value in enumerate(view[key]):
-            if key == 'items' and index >= settings['max_visible_items']:
-                omitted = True
-                break
-            out.setdefault(key, []).append(value)
-            if not fits():
-                out[key].pop()
-                if not out[key]:
-                    del out[key]
-                omitted = True
     if not omitted:
         del out['omitted']
     return encode()

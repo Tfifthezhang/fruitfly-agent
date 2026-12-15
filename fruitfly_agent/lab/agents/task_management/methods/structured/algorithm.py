@@ -7,7 +7,7 @@ from fruitfly_agent.core.data_model import CustomMessage
 from fruitfly_agent.core.extensions.hooks import HookRegistry, BEFORE_RUN, BEFORE_REQUEST, BEFORE_RUN_END
 from ...contracts import ProgressActions, ReviewPort
 from ...service import TaskService
-from ...views import focus_view
+from ...views import current_work, focus_view
 from .tools import tools
 from .completion import audit
 
@@ -16,19 +16,21 @@ def install(state, context, parameters):
     service = TaskService(context.task_store, context.session, parameters, context.resources)
     config = state.config
     hooks = config.hooks.clone() if config.hooks else HookRegistry(session=context.session)
-    steps = followups = 0
+    review = last_notice = None
+    followups = 0
 
     def start(event):
-        nonlocal steps, followups
-        steps = followups = 0
+        nonlocal followups, review
+        followups = 0
+        review = None
         service.reconcile()
         return event
 
     def prepare(event):
-        nonlocal steps
+        nonlocal last_notice, review
         service.index.excluded.update(t.name for t in event.tools if t.permission and
                                       t.permission.operation in ('task_state_read', 'task_state_write'))
-        steps += 1
+        review = None
         service.reconcile()
         view = service.snapshot()
         service.request_revision = view['revision']
@@ -39,10 +41,20 @@ def install(state, context, parameters):
         results = [m for m in event.messages if m.role == 'toolResult']
         if len(results) >= 2 and all(m.is_error for m in results[-2:]):
             event.messages = [*event.messages, CustomMessage('failure-feedback', parameters['recovery'])]
-        if view.get('status') in ('active', 'review_required', 'blocked') and (
-                steps == 1 or steps % parameters['progress_reminder_interval'] == 0):
-            event.messages = [*event.messages, CustomMessage('task-review', parameters['review'] +
-                ' ' + json.dumps({k: view[k] for k in ('revision', 'status', 'pending_sources', 'unknown')}))]
+        if view.get('status') in ('active', 'review_required', 'blocked'):
+            position = view.get('progress_after', 0)
+            count, _ = service.index.observed(position, 1)
+            item = current_work(view)
+            interrupted = item and item['status'] == 'interrupted'
+            marker = (view['id'], position, item['id'] if interrupted else None,
+                      count // parameters['progress_reminder_interval'])
+            if marker != last_notice and (marker[-1] or interrupted):
+                review = parameters['recovery' if interrupted else 'progress']
+                summary = focus_view(service, 5, review)
+                payload = {k: summary[k] for k in ('revision', 'status', 'current_task', 'review',
+                    'pending_sources', 'unknown', 'observed_evidence', 'available_evidence') if k in summary}
+                event.messages = [*event.messages, CustomMessage('task-review', json.dumps(payload))]
+                last_notice = marker
         return event
 
     async def follow(ctx):
@@ -89,9 +101,9 @@ def install(state, context, parameters):
     config_out = replace(config, hooks=hooks, tools=(*config.tools, *tools(service, parameters)),
                          get_follow_up_messages=follow)
     actions = ProgressActions(service.snapshot, service.history, service.control)
-    review = ReviewPort(service.bind, service.check, lambda: bool(service.snapshot()['revision']),
+    review_port = ReviewPort(service.bind, service.check, lambda: bool(service.snapshot()['revision']),
                         service.review_input, service.index.text, service.bind_revision, service.advance_revision)
     return (replace(state, config=config_out).with_component('task-progress', actions)
-            .with_component('task-focus', lambda limit: focus_view(service, limit))
-            .with_component('task-review', review)
+            .with_component('task-focus', lambda limit: focus_view(service, limit, review))
+            .with_component('task-review', review_port)
             .with_component('task-validation', service))

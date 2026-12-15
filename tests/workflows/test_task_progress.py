@@ -33,12 +33,74 @@ class TaskProgressTests(unittest.IsolatedAsyncioTestCase):
             factory.configuration.set_parameter('task-verification', 'quality_prompt', 'Review independently')
             factory.configuration.set_parameter('task-management', 'max_completion_followups', '1')
             factory.configuration.set_parameter('task-context', 'max_context_tokens', '512')
+        if self._testMethodName == 'test_standalone_interruption':
+            factory.configuration.set_mechanism('task-context', enabled=False)
+        if self._testMethodName == 'test_evidence_reminders':
+            factory.configuration.set_parameter('task-management', 'progress_reminder_interval', '2')
+            factory.configuration.set_parameter('task-context', 'max_context_tokens', '512')
         factory.configuration.save()
         factory.reload_configuration()
         self.app = AgentApplication(factory)
         self.addAsyncCleanup(self.app.close)
         self.path = root / 'tracked.jsonl'
         await self.app.start(session_path=self.path)
+
+    async def test_standalone_interruption(self):
+        import json
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Prepare', items=[dict(id='draft', description='Write')]))
+        call('record_progress', dict(item_id='draft', status='in_progress'))
+        call('save_checkpoint', dict(name='one', expected_revision=0, content='draft'))
+        self.provider.respond_fatal('connection reset')
+        await self.app.submit('Prepare')
+        self.assertEqual('interrupted', self.app.task_progress.snapshot()['items'][0]['status'])
+        self.provider.respond_text('Inspecting')
+        await self.app.submit('Continue')
+        messages = self.provider.calls[-1]['messages']
+        self.assertFalse(any(getattr(m, 'kind', '') == 'task-context' for m in messages))
+        review, = [json.loads(m.text) for m in messages if getattr(m, 'kind', '') == 'task-review']
+        self.assertEqual('interrupted', review['current_task']['status'])
+        self.assertEqual(['save_checkpoint'], [r['tool'] for r in review['observed_evidence']])
+        self.assertEqual('interrupted', self.app.task_progress.snapshot()['items'][0]['status'])
+
+    async def test_evidence_reminders(self):
+        import json
+
+        def projection(index):
+            messages = self.provider.calls[index]['messages']
+            self.assertFalse(any(getattr(m, 'kind', '') == 'task-review' for m in messages))
+            return json.loads(next(m.text for m in messages if getattr(m, 'kind', '') == 'task-context'))
+
+        call = self.provider.respond_tool_call
+        def save(name):
+            call('save_checkpoint', dict(name=name, expected_revision=0, content='draft'))
+
+        save('before')
+        call('update_plan', dict(objective='Prepare', items=[dict(id='draft', description='Write')]))
+        call('record_progress', dict(item_id='draft', status='in_progress'))
+        save('one')
+        save('one')
+        save('two')
+        call('get_plan', {})
+        call('record_progress', dict(item_id='draft', status='in_progress', note='Checked'))
+        save('three')
+        self.provider.respond_text('Still working')
+        await self.app.submit('Prepare')
+        self.assertNotIn('review', projection(5))
+        self.assertIn('record_progress', projection(6)['review'])
+        self.assertEqual(2, len(projection(6)['observed_evidence']))
+        self.assertNotIn('review', projection(7))
+        self.assertNotIn('review', projection(9))
+        await self.app.close()
+        await self.app.start(resume=True, session_path=self.path)
+        self.provider.respond_text('Inspecting')
+        await self.app.submit('Continue')
+        resumed = projection(-1)
+        self.assertEqual('interrupted', resumed['current_task']['status'])
+        self.assertIn('record_progress', resumed['review'])
+        self.assertTrue(resumed['observed_evidence'])
+        self.assertLessEqual(len(resumed['observed_evidence']), 3)
+        self.assertEqual([], self.app.task_progress.snapshot()['items'][0]['evidence'])
 
     async def test_review_and_resume(self):
         call = self.provider.respond_tool_call

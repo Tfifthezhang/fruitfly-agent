@@ -13,3 +13,5 @@ Recovery checks original digests. Final responses have a separate receipt and
 cannot satisfy a tool requirement.
 
 Run `.venv/bin/python -m unittest tests.run.test_progress_candidates tests.workflows.test_task_progress` offline.
+
+Use `SessionIndex.observed(after, limit)` to count successful, eligible tool results after an exclusive Session entry position and retrieve recent references newest first. This query establishes timing only. It does not establish relevance or validate a task outcome.
