@@ -15,7 +15,10 @@ class ResearchArgumentTests(unittest.TestCase):
             (['--position', '2'], 'position'), (['--position', '0'], 'position'),
             (['bundle.json'], 'inputs'), (['--study', 'test'], 'research.id'),
         ]:
-            with self.subTest(options=options), patch.object(step.ResearchContext, 'resolve') as resolve:
+            with self.subTest(options=options), patch.object(
+                step.ResearchContext, 'resolve',
+                side_effect=AssertionError('Overrides must be rejected before resolving the research document'),
+            ) as resolve:
                 args = parser().parse_args(['improvement', 'group', *options])
                 with self.assertRaisesRegex(ValueError, field):
                     asyncio.run(step.dispatch(args, Path.cwd()))
