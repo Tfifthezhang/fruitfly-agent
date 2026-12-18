@@ -54,7 +54,7 @@ Harness call budgets do not count individual adapter retry attempts or guarantee
 | [anthropic.py](anthropic.py), [anthropic_codec.py](anthropic_codec.py) | Messages requests and codec |
 | [openai.py](openai.py), [openai_codec.py](openai_codec.py) | Responses requests and codec |
 | [chat_completions.py](chat_completions.py), [chat_codec.py](chat_codec.py) | Chat Completions requests and codec |
-| [media.py](media.py) | Fresh-input validation and explicit nonvision history/tool projections |
+| [media.py](media.py) | Fresh-input validation and history projections. [Chat encoding](media_encoding.py) receives verified in-memory content. Mixed Chat requests allow 32 MiB of raw media and a serialized ceiling of that Base64 size plus 1 MiB for framing and other fields. Direct Chat construction accepts `media_capabilities` and a Session-scoped `resolve_media` callback. MP4 video uses endpoint-specific `video_url`. MP4 audio requires audio data URLs. These paths operate on prepared messages and do not imply gateway support. |
 | [replay.py](replay.py) | Exact ordered continuation, response/context binding and safe rebuild boundaries |
 | [error_classification.py](error_classification.py) | Shared error categories |
 | [transport.py](transport.py) | Validated deadlines, signal-aware waits, retry hints/jitter, and cleanup |

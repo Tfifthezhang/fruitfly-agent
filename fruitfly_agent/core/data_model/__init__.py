@@ -15,6 +15,7 @@ from .messages import (
     ContentBlock,
     CustomMessage,
     ImageBlock,
+    AudioBlock, VideoBlock, InputBlock, MediaBlock,
     StopReason,
     TextBlock,
     ThinkingBlock,
@@ -26,6 +27,7 @@ from .messages import (
     encode_image_bytes,
     message_from_dict,
 )
+from .media_capabilities import InlineMediaSource, ResourceMediaSource, MediaSource, MediaMetadata, MediaCapabilities
 from .context import ContextDecision, ContextItem, ContextSnapshot, ContextTrigger, ContextActivity, ContextActivitySink
 from .runtime import (
     AgentLoopContext,
@@ -38,6 +40,8 @@ __all__ = [
     "ThinkingBlock",
     "ToolCallBlock",
     "ImageBlock",
+    "AudioBlock", "VideoBlock", "InputBlock", "MediaBlock",
+    "InlineMediaSource", "ResourceMediaSource", "MediaSource", "MediaMetadata", "MediaCapabilities",
     "ContentBlock",
     "block_from_dict",
     "StopReason",

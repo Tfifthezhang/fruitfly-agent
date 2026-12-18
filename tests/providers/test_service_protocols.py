@@ -90,7 +90,7 @@ class ServiceProtocolTests(unittest.IsolatedAsyncioTestCase):
         for service, protocols in MATRIX.items():
             for protocol in protocols:
                 with self.subTest(service=service, protocol=protocol):
-                    spec = replace(spec_for(service, protocol), capabilities=replace(spec_for(service, protocol).capabilities, vision=True))
+                    spec = replace(spec_for(service, protocol), capabilities=replace(spec_for(service, protocol).capabilities, input_modalities=("text", "image")))
                     if protocol == 'messages':
                         original = [NS(type='thinking', thinking='Inspect.', signature='signed' if service == 'anthropic' else ''),
                             NS(type='tool_use', id='a', name='count', input={}),

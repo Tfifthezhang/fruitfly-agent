@@ -38,6 +38,8 @@ class TaskProgressTests(unittest.IsolatedAsyncioTestCase):
         if self._testMethodName == 'test_evidence_reminders':
             factory.configuration.set_parameter('task-management', 'progress_reminder_interval', '2')
             factory.configuration.set_parameter('task-context', 'max_context_tokens', '512')
+        if self._testMethodName == 'test_plan_id_contract_with_custom_instructions':
+            factory.configuration.set_parameter('task-management', 'planning', 'Custom planning')
         factory.configuration.save()
         factory.reload_configuration()
         self.app = AgentApplication(factory)
@@ -59,6 +61,7 @@ class TaskProgressTests(unittest.IsolatedAsyncioTestCase):
         messages = self.provider.calls[-1]['messages']
         self.assertFalse(any(getattr(m, 'kind', '') == 'task-context' for m in messages))
         review, = [json.loads(m.text) for m in messages if getattr(m, 'kind', '') == 'task-review']
+        self.assertEqual(self.app.task_progress.snapshot()['pending_sources'], review['pending_sources'])
         self.assertEqual('interrupted', review['current_task']['status'])
         self.assertEqual(['save_checkpoint'], [r['tool'] for r in review['observed_evidence']])
         self.assertEqual('interrupted', self.app.task_progress.snapshot()['items'][0]['status'])
@@ -399,3 +402,316 @@ class TaskProgressTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(3, view['revision'])
         result = next(m for m in reversed(self.provider.calls[-1]['messages']) if m.role == 'toolResult')
         self.assertIn('revision_conflict', result.text)
+
+    async def test_plan_validation_and_corrected_retry(self):
+        import json
+        call = self.provider.respond_tool_call
+
+        def plan(prefix):
+            return dict(objective='检查资料', items=[
+                dict(id=f'{prefix}{n}', description='核验', dependencies=[f'{prefix}{n-1}'] if n > 1 else [])
+                for n in range(1, 7)])
+
+        def task(key, *deps):
+            return dict(id=key, description='Inspect', dependencies=list(deps))
+
+        cases = [
+            (plan(''), 'invalid_item_id'),
+            ({}, 'missing_objective'),
+            (dict(objective='Review'), 'missing_items'),
+            (dict(items=[task('a'), task('a')]), 'duplicate_item'),
+            (dict(items=[task('a' * 49)]), 'invalid_item_id'),
+            (dict(items=[task('a', 'b')]), 'unknown_dependency'),
+            (dict(items=[task('a', 'a', 'a')]), 'duplicate_dependency'),
+            (dict(items=[task('a', 'b'), task('b', 'a')]), 'dependency_cycle'),
+            (dict(items=[dict(id='a', description=' ')]), 'invalid_task_text'),
+        ]
+        for args, _ in cases:
+            call('update_plan', dict({'objective': 'Review'}, **args) if args else {})
+        call('update_plan', plan('t'))
+        call('record_progress', dict(item_id='t1', status='in_progress'))
+        self.provider.respond_text('Started')
+        await self.app.submit('Review')
+        results = [m for m in self.provider.calls[-1]['messages'] if m.role == 'toolResult']
+        self.assertEqual(len(cases) + 2, len(results))
+        for result, (_, code) in zip(results, cases):
+            self.assertTrue(result.is_error)
+            detail = json.loads(result.text.removeprefix('ValueError: '))
+            self.assertEqual(code, detail['code'])
+            self.assertEqual(0, detail['current_revision'])
+            self.assertFalse(detail['plan_exists'])
+            self.assertTrue(detail['hint'])
+        self.assertIn('items[0].id', results[0].text)
+        self.assertIn('t1', results[0].text)
+        self.assertIn('missing_fields', results[1].text)
+        self.assertIn('record_progress', json.loads(results[-2].text)['available_plan_tools'])
+        feedback = next(m for m in self.provider.calls[2]['messages']
+                        if getattr(m, 'kind', '') == 'failure-feedback')
+        self.assertIn('"get_plan_available": false', feedback.text)
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(2, view['revision'])
+        self.assertEqual('in_progress', view['items'][0]['status'])
+        self.assertEqual(['t5'], view['items'][5]['dependencies'])
+
+    async def test_plan_id_contract_with_custom_instructions(self):
+        key = 'a' * 48
+        self.provider.respond_tool_call('update_plan', dict(objective='Review',
+            items=[dict(id=key, description='Inspect')]))
+        self.provider.respond_text(f'[[completed:{key}]]')
+        replies = iter(self.provider.script[:])
+        self.provider.script.clear()
+        captured = []
+
+        def inspect_tools(ctx, *, signal):
+            captured.append(ctx.tools)
+            from fruitfly_agent.core.model_stream import AssistantMessageEventStream, StreamDone
+            async def stream():
+                yield StreamDone(result=next(replies))
+            return AssistantMessageEventStream(stream())
+
+        self.provider.script.extend([inspect_tools, inspect_tools])
+        await self.app.submit('Review')
+        self.assertEqual([True, False], [next(t.hide_from_model for t in tools
+            if t.name == 'record_progress') for tools in captured])
+        tool = next(t for t in captured[0] if t.name == 'update_plan')
+        self.assertEqual('Custom planning', tool.description)
+        spec = tool.parameters['properties']['items']['items']
+        self.assertIn('ASCII letter', spec['properties']['id']['description'])
+        view = self.app.task_progress.snapshot()
+        self.assertEqual(['completed:' + key], view['last_report']['unsupported_claims'])
+
+    def scripted_write(self, name, build, snapshots):
+        from fruitfly_agent.core.data_model import AssistantMessage, ToolCallBlock
+        from fruitfly_agent.core.model_stream import AssistantMessageEventStream, StreamDone
+
+        def respond(ctx, *, signal):
+            async def stream():
+                view = self.app.task_progress.snapshot()
+                snapshots.append(view)
+                block = ToolCallBlock(id=f'write_{len(self.provider.calls)}', name=name, input=build(view))
+                yield StreamDone(result=AssistantMessage(stop_reason='toolUse', content=[block]))
+            return AssistantMessageEventStream(stream())
+        self.provider.script.append(respond)
+
+    def last_results(self, count):
+        import json
+        results = [m for m in self.provider.calls[-1]['messages'] if m.role == 'toolResult']
+        return [json.loads(m.text.removeprefix('ValueError: ')) for m in results[-count:]]
+
+    async def test_crop_recovery(self):
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Assets', items=[
+            dict(id=k, description=k) for k in ('inspect', 'crop', 'report')]))
+        call('record_progress', dict(item_id='inspect', status='in_progress'))
+        call('save_checkpoint', dict(name='inspection', content='ok', expected_revision=0))
+        ref = self.provider.script[-1].tool_calls[0].id
+        call('record_progress', dict(item_id='inspect', status='completed', evidence_refs=[ref]))
+        call('record_progress', dict(item_id='crop', status='in_progress'))
+        self.provider.respond_fatal()
+        await self.app.submit('Prepare assets')
+        self.provider.respond_fatal()
+        await self.app.submit('Assets and report only')
+        states = []
+
+        def change(view):
+            first, second = view['pending_sources']
+            return dict(message_actions=[dict(source=first, kind='constraint', text='Assets and report only'),
+                                         dict(source=second, kind='confirmation')], affected_items=['report'])
+
+        self.scripted_write('record_progress', lambda v: dict(item_id='crop', status='completed'), states)
+        self.scripted_write('update_plan', lambda v: dict(change(v),
+            reviewed_calls=[v['items'][0]['evidence'][0]['source']]), states)
+        self.scripted_write('update_plan', change, states)
+        self.scripted_write('record_progress', lambda v: dict(item_id='crop', status='in_progress'), states)
+        call('save_checkpoint', dict(name='crop', content='prepared', expected_revision=0))
+        # Use the unique Session reference even if the scripted Provider reuses a call ID.
+        def finish(view):
+            return dict(item_id='crop', status='completed',
+                        evidence_refs=[self.last_results(1)[0]['available_evidence'][-1]['source']])
+        call('get_plan', {})
+        self.scripted_write('record_progress', finish, states)
+        self.provider.respond_text('Prepared')
+        await self.app.submit('Continue')
+        before, failed, rejected, revised, running = states
+        self.assertEqual(before, failed)
+        self.assertEqual(before, rejected)
+        self.assertEqual([], before['unknown'])
+        self.assertEqual('interrupted', before['items'][1]['status'])
+        blocked, invalid, saved = self.last_results(7)[:3]
+        self.assertEqual('interrupted', blocked['status'])
+        self.assertIn('in_progress', blocked['transitions'])
+        self.assertEqual([], blocked['dependencies'])
+        self.assertEqual('pending_user_messages', blocked['code'])
+        self.assertEqual('invalid_reviewed_call', invalid['code'])
+        self.assertIn('omit', invalid['hint'].lower())
+        self.assertEqual('reviewed_calls[0]', invalid['field'])
+        self.assertEqual(before['pending_sources'], invalid['pending_sources'])
+        self.assertEqual([], saved['unknown'])
+        self.assertEqual([], revised['pending_sources'])
+        self.assertEqual(before['revision'] + 1, revised['revision'])
+        self.assertEqual(['Assets and report only'], revised['constraints'])
+        self.assertEqual('interrupted', revised['items'][1]['status'])
+        self.assertEqual('in_progress', running['items'][1]['status'])
+        items = self.app.task_progress.snapshot()['items']
+        self.assertEqual(before['items'][0], items[0])
+        self.assertEqual('completed', items[1]['status'])
+        self.assertTrue(items[1]['evidence'])
+
+    async def test_steering_review(self):
+        import json
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Prepare', items=[dict(id='draft', description='Write')]))
+        call('record_progress', dict(item_id='draft', status='in_progress'))
+        self.provider.respond_text('Started')
+        await self.app.submit('Prepare')
+        for n in range(1, 3):
+            call('get_plan', {})
+            self.provider.respond_text('Inspecting')
+            await self.app.submit('Status?')
+            first, second = [json.loads(next(m.text for m in req['messages']
+                if getattr(m, 'kind', '') in ('task-context', 'task-review'))) for req in self.provider.calls[-2:]]
+            self.assertEqual('in_progress', first['current_task']['status'])
+            self.assertEqual(n, len(first['pending_sources']))
+            self.assertIn('review', first)
+            self.assertNotIn('review', second)
+
+    async def test_operation_membership(self):
+        from fruitfly_agent.core.data_model import AssistantMessage, ToolCallBlock, ToolResultMessage, TextBlock, UserMessage
+        from fruitfly_agent.lab.agents.task_management.service import TaskService
+        with Session(self.path.parent / 'effects.jsonl') as session:
+            def append(message):
+                session.append('message', {'message': message.to_dict()})
+            append(UserMessage('Inspect'))
+            service = TaskService(Mock(read=Mock(return_value=None)), session,
+                                  dict(max_work_items=5, max_dependencies=2))
+            service.plan(dict(objective='Inspect', items=[dict(id='a', description='Inspect')]))
+            append(AssistantMessage(stop_reason='toolUse', content=[
+                ToolCallBlock(id=k, name='read', input={}) for k in ('lost', 'raw')]))
+            append(ToolResultMessage(tool_call_id='lost', is_error=True,
+                                     content=[TextBlock('Do not automatically replay')]))
+            service.reconcile()
+            ids = service.snapshot()['unknown']
+            self.assertCountEqual(['raw', f'session:{session.read_all()[-1].id}'], ids)
+            for code in ('unreviewed_operations', 'pending_user_messages'):
+                before = service.snapshot()
+                with self.assertRaises(ValueError) as error:
+                    service.progress(dict(expected_revision=before['revision'], item_id='a', status='completed'))
+                self.assertEqual(code, error.exception.detail['code'])
+                self.assertIn('reviewed_calls', error.exception.detail['hint'])
+                self.assertEqual(before, service.snapshot())
+                if not before['pending_sources']:
+                    append(UserMessage('Continue'))
+                    service.reconcile()
+            action = dict(source=before['pending_sources'][0], kind='confirmation')
+            for args, field in [(dict(reviewed_calls=ids * 2), 'reviewed_calls[2]'),
+                                (dict(message_actions=[action]*2), 'message_actions[1].source')]:
+                with self.assertRaises(ValueError) as error:
+                    service.plan(dict(expected_revision=before['revision'], **args))
+                self.assertEqual(field, error.exception.detail['field'])
+                self.assertEqual(before, service.snapshot())
+            after = service.plan(dict(expected_revision=before['revision'], reviewed_calls=ids,
+                                      message_actions=[action]))
+            self.assertEqual([], after['unknown'])
+            self.assertEqual(ids, after['reviewed_calls'])
+
+    async def test_withdraw_assembly(self):
+        call = self.provider.respond_tool_call
+        call('update_plan', dict(objective='Deliver', constraints=['Skip assembly'], items=[
+            dict(id='inspect', description='Inspect'), dict(id='credits', description='Credit'),
+            dict(id='assemble', description='Assemble', dependencies=['inspect']),
+            dict(id='report', description='Report', dependencies=['assemble', 'credits', 'inspect'])]))
+        call('record_progress', dict(item_id='inspect', status='in_progress'))
+        call('save_checkpoint', dict(name='inspection', content='checked', expected_revision=0))
+        ref = self.provider.script[-1].tool_calls[0].id
+        call('record_progress', dict(item_id='inspect', status='completed', evidence_refs=[ref]))
+        self.provider.respond_text('Inspected')
+        await self.app.submit('Prepare')
+        states = []
+        def change(view):
+            return dict(affected_items=['assemble'], message_actions=[dict(source=view['pending_sources'][0],
+                kind='constraint', text='Skip assembly', cancel_item='assemble', keep_dependents=['report'])])
+        self.scripted_write('update_plan', change, states)
+        self.scripted_write('record_progress', lambda v: dict(item_id='report', status='in_progress'), states)
+        for key in ('credits', 'report'):
+            call('record_progress', dict(item_id=key, status='in_progress'))
+            call('save_checkpoint', dict(name=key, content=key, expected_revision=0))
+            call('get_plan', {})
+            self.scripted_write('record_progress', lambda v, k=key: dict(item_id=k, status='completed',
+                evidence_refs=[self.last_results(1)[0]['available_evidence'][-1]['source']]), states)
+        self.provider.respond_text('Reported')
+        await self.app.submit('Skip assembly')
+        before, after = states[:2]
+        self.assertEqual(before['revision'] + 1, after['revision'])
+        self.assertEqual(before['items'][0], after['items'][0])
+        self.assertEqual([], after['pending_sources'])
+        self.assertEqual('cancelled', after['items'][2]['status'])
+        self.assertEqual(['inspect', 'credits'], after['items'][3]['dependencies'])
+        saved, early = self.last_results(10)[:2]
+        self.assertEqual(['report'], saved['keep_dependents'])
+        self.assertEqual('unmet_dependency', early['code'])
+        final = self.app.task_progress.snapshot()
+        self.assertEqual('partial', final['status'])
+        await self.app.close()
+        await self.app.start(resume=True, session_path=self.path)
+        self.assertEqual(final, self.app.task_progress.snapshot())
+
+    async def test_scope_transaction_guards(self):
+        from fruitfly_agent.core.data_model import UserMessage
+        from fruitfly_agent.lab.agents.task_management.service import TaskService
+        with Session(self.path.parent / 'scope.jsonl') as session:
+            store = Mock(read=Mock(return_value=None))
+            service = TaskService(store, session, dict(max_work_items=8, max_dependencies=2))
+            session.append('message', {'message': UserMessage('Prepare').to_dict()})
+            service.plan(dict(objective='Prepare', items=[
+                dict(id=k, description=k, dependencies=deps) for k, deps in
+                [('a', []), ('b', []), ('c', []), ('step', ['a', 'b']), ('out', ['step', 'c'])]]))
+            session.append('message', {'message': UserMessage('Skip step').to_dict()})
+            service.reconcile()
+            base = service.snapshot()
+            action = dict(source=base['pending_sources'][0], kind='constraint', text='Skip step',
+                          cancel_item='step', keep_dependents=['out'])
+            args = dict(expected_revision=base['revision'], message_actions=[action], affected_items=['step'])
+            store.commit.reset_mock()
+
+            def reject(code, change=None, **extra):
+                before = service.snapshot()
+                with self.subTest(code=code, change=change, extra=extra), self.assertRaises(ValueError) as err:
+                    service.plan({**args, 'message_actions': [dict(action, **(change or {}))], **extra})
+                self.assertIn(code, str(getattr(err.exception, 'detail', err.exception)))
+                self.assertEqual(before, service.snapshot())
+                store.commit.assert_not_called()
+
+            reject('dependency_limit_exceeded')
+            reject('revision conflict', expected_revision=0)
+            reject('unknown_user_source', dict(source=next(iter(base['sources']))))
+            for keep in ([], ['out', 'a'], ['out', 'out']):
+                reject('dependent_review_required', dict(keep_dependents=keep))
+            for change in (dict(kind='confirmation'), dict(text=' ')):
+                reject('invalid_scope_change', change)
+            for extra in (dict(affected_items=[]), dict(items=[]), dict(acknowledge=[]),
+                          dict(new_objective=True), dict(message_actions=[action, action])):
+                reject('invalid_scope_change', **extra)
+            service.state['unknown'] = ['raw']
+            reject('unreviewed_operations')
+            service.state['unknown'] = []
+            for patch in [dict(status=s) for s in ('completed', 'reviewing', 'waiting_for_user',
+                                                    'cancelled', 'superseded')] + [
+                    dict(requires_check=True), dict(response_only=True)]:
+                service.state['items'][3] = dict(base['items'][3], **patch)
+                reject('invalid_scope_change')
+            service.state['items'][3] = base['items'][3].copy()
+            service.state['items'][4]['status'] = 'completed'
+            reject('invalid_scope_change')
+            service.state['items'][4]['status'] = 'pending'
+            paused = service.control('pause', '', base['revision'])
+            store.commit.reset_mock()
+            reject('paused', expected_revision=paused['revision'])
+            resumed = service.control('continue', '', paused['revision'])
+            store.commit.reset_mock()
+            reject('revision conflict')
+            leaf = dict(action, cancel_item='out')
+            del leaf['keep_dependents']
+            result = service.plan(dict(expected_revision=resumed['revision'], affected_items=['out'],
+                                       message_actions=[leaf]))
+            self.assertEqual('cancelled', result['items'][4]['status'])
+            store.commit.assert_called_once()

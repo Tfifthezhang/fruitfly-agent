@@ -10,7 +10,7 @@ from typing import Any, Literal
 class ConversationBlock:
     """Immutable display content; never contains image bytes or tool arguments."""
 
-    kind: Literal["text", "image", "thinking", "tool_call"]
+    kind: Literal["text", "image", "audio", "video", "thinking", "tool_call"]
     text: str = ""
 
 

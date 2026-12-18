@@ -8,19 +8,26 @@ parameters:
     progress_reminder_interval: 12
     max_completion_followups: 0
   instructions:
-    planning: For dependent work, create a concise plan with an objective, items and user requirements.
-      Append items. Pass exact pending source IDs only in acknowledge after addressing changes,
+    planning: >-
+      Example creation: {"objective":"Review files","items":[{"id":"t1","description":"Read specs"},{"id":"t2","description":"Check files","dependencies":["t1"]}]}.
+      For dependent work, create a concise plan with an objective, items and user requirements.
+      After creation, check the updated tool list on the next request. record_progress becomes available then. To start work, call it with the item's item_id and status in_progress.
+      For failed update_plan validation, follow the error hint. If no plan exists, correct the fields and resubmit the full objective and items with matching dependencies. If a plan exists, inspect get_plan before revising, especially after a revision conflict.
+      Append items. Prefer message_actions for pending_sources. Use acknowledge only after addressing changes,
       or questions for status-only inquiries. Use message_actions to classify exact source IDs. Supply text for requirements,
       corrections, feedback or constraints. Leave uncertain or unrelated new objectives pending.
-      For mixed messages preserve all changes.
+      For mixed messages preserve all changes. If unclear, ask and leave pending.
+      Only for explicit withdrawal of an existing step, submit one constraint with cancel_item,
+      affected_items containing just that ID and keep_dependents listing every retained open direct dependent.
+      Resolve unknown operations separately first. Cancellation changes tracking only.
       Use affected_items only for requirements with known scope. Omit expected_revision to use the current request snapshot. Preserve
-      existing user scope. Use response_only only for a final answer item with no external work. Start it before replying. Use artifact_name to verify a named current work product against its cited receipt. Use expected_json for exact top-level fields of a known JSON tool response. Use expected_text_sha256 only for a known exact tool result text digest. Use required_tools for mandatory successful operations when verification is enabled. List inspected uncertain call IDs in reviewed_calls only after checking their effects. Start another objective only after closing the previous one.
-    progress: Inspect results and use record_progress for meaningful changes. Cite successful call or session IDs in evidence_refs. Review corrections and uncertain effects first. Omit expected_revision to use this snapshot.
+      existing user scope. Use response_only only for a final answer item with no external work. Start it before replying. Use artifact_name to verify a named current work product against its cited receipt. Use expected_json for exact top-level fields of a known JSON tool response. Use expected_text_sha256 only for a known exact tool result text digest. Use required_tools for mandatory successful operations when verification is enabled. Only review IDs from unknown after checking effects. Omit reviewed_calls when empty. Start another objective only after closing the previous one.
+    progress: Inspect pending sources via get_plan. Use update_plan before retrying completion. Omit reviewed_calls unless checking unknown IDs. Cite successful results in record_progress.
     read: Read the current plan, evidence references, pending corrections and blockers. Use offset
       to page items. Supply source to page the original user correction by character offset.
     request: Ask for one necessary clarification, decision, resource or review. Continue other independent
       work. A reply grants no execution permissions.
-    recovery: Inspect existing effects before retrying. For interrupted work use record_progress to resume in_progress or explain a blocker. Never replay uncertain actions blindly.
+    recovery: Inspect effects. Resume interrupted work via record_progress in_progress. Inspect pending sources and update_plan before completion. Omit reviewed_calls unless checking unknown IDs.
     review: Check outstanding requirements before finalizing. Support progress claims with cited session IDs. Use [[completed:ID]], [[verified:ID]]
       or [[accepted:ID]] for explicit work-item claims. Report only verified scope and mark unchecked claims. Continue available work or state the
       limitation.

@@ -8,6 +8,8 @@ from pathlib import Path
 import tempfile
 from dataclasses import dataclass, field
 
+from fruitfly_agent.core.data_model.messages import AudioBlock, VideoBlock, MediaBlock
+from fruitfly_agent.core.data_model import ResourceMediaSource
 from fruitfly_agent.core.data_model import TextBlock, ToolCallBlock, ImageBlock, CustomMessage
 
 
@@ -33,6 +35,10 @@ def public_message(message):
         if isinstance(block, TextBlock): parts.append(block.text)
         elif isinstance(block, ToolCallBlock):
             parts.append('tool call ' + block.id + ' ' + block.name + ' ' + json.dumps(block.input, ensure_ascii=False))
+        elif isinstance(block, MediaBlock) and isinstance(block.source, ResourceMediaSource):
+            parts.append(f"[{block.type} omitted from text history, resource {block.source.resource_id}]")
+        elif isinstance(block, VideoBlock): parts.append('[Video omitted from text history]')
+        elif isinstance(block, AudioBlock): parts.append('[Audio clip omitted from text history]')
         elif isinstance(block, ImageBlock): parts.append('[Image ' + block.media_type + '; inspect the original image before inferring its contents]')
     label = message.role + (' ' + message.tool_call_id + ' error=' + str(message.is_error) if hasattr(message, 'tool_call_id') else '')
     return label + ': ' + '\n'.join(parts)

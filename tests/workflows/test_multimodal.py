@@ -30,6 +30,72 @@ class MultimodalTests(unittest.IsolatedAsyncioTestCase):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(Path, 'home', return_value=home))
 
+    async def test_read_audio_window_reaches_chat_and_survives_session_recovery(self):
+        import base64
+        import wave
+        from dataclasses import replace
+        from fruitfly_agent.providers.registry import default_registry, load_model_specs
+        from tests.support.provider_streams import view
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        write_models(root, vision=False)
+        catalog = root / '.fruitfly/models.yaml'
+        catalog.write_text(catalog.read_text().replace('[text]', '[text, audio]'))
+        with wave.open(str(root / 'sample.wav'), 'wb') as file:
+            file.setparams((1, 2, 8000, 0, "NONE", ""))
+            file.writeframes(bytes(4000) + b'AB' * 2000 + bytes(8000))
+        provider = FauxProvider()
+        provider.respond_tool_call('read', dict(path='sample.wav', start=0.25, end=0.5))
+        provider.respond_text('done')
+        factory = RunApplicationFactory(cwd=root, user_root=root / '.fruitfly-user', environment={},
+            provider_registry=Mock(create=Mock(return_value=provider)))
+        app = AgentApplication(factory)
+        await app.start()
+        try:
+            path = Path(app.status.session_path)
+            result = await app.submit('transcribe')
+            self.assertFalse(result.is_error)
+            original = next(m for m in provider.calls[-1]['messages'] if m.role == 'toolResult')
+        finally:
+            await app.close()
+        with Session(path) as session:
+            history = session.messages()
+        restored = next(m for m in history if m.role == 'toolResult')
+        self.assertEqual(original, restored)
+        clip = restored.content[-1]
+        self.assertEqual(clip.type, 'audio')
+        with wave.open(io.BytesIO(base64.b64decode(clip.data)), 'rb') as audio:
+            self.assertEqual(audio.readframes(8000), b'AB' * 2000)
+
+        spec = load_model_specs(catalog)['offline']
+        for data_url in (True, False):
+            chosen = replace(spec, media={"audio": {"encoding": "data_url" if data_url else "input_audio"}})
+            with patch('openai.AsyncOpenAI'):
+                adapter = default_registry().create(chosen, {'TEST_KEY': 'offline-placeholder'})
+            current = replace(view(), messages=history)
+            request = adapter._prepare_payload(current)[0]
+            observation = request['messages'][-2]
+            self.assertEqual(observation['role'], 'user')
+            self.assertIn(restored.tool_call_id, observation['content'][0]['text'])
+            part = observation['content'][-1]
+            self.assertEqual(part['type'], 'input_audio')
+            expected = dict(data='data:audio/wav;base64,' + clip.data) if data_url else dict(data=clip.data, format='wav')
+            self.assertEqual(part['input_audio'], expected)
+            measurement = await MeasurementService().measure(current, adapter)
+            self.assertIn('audio-estimate', measurement.uncertain)
+            self.assertEqual(clip.metadata.duration_seconds, 0.25)
+            projected = adapter.input_estimation_messages(current)
+            without_clip = [replace(m, content=[b for b in m.content if b.type != 'audio'])
+                            if isinstance(m, UserMessage) and isinstance(m.content, list) else m for m in projected]
+            baseline = MeasurementService().estimate(replace(current, messages=without_clip))
+            self.assertEqual(measurement.input_tokens - baseline, 30)
+            legacy = type(clip)(clip.data)
+            old_history = [replace(m, content=[legacy if b == clip else b for b in m.content])
+                           if m is restored else m for m in history]
+            old = await MeasurementService().measure(replace(current, messages=old_history), adapter)
+            self.assertGreater(old.input_tokens, 1000)
+            self.assertNotEqual(old.request_id, measurement.request_id)
+
     async def test_attach_send_save_and_resume_use_frozen_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -10,12 +10,30 @@ from fruitfly_agent.providers.chat_codec import convert_to_chat
 from fruitfly_agent.providers.openai_codec import convert_to_openai
 from fruitfly_agent.providers.anthropic_codec import convert_to_anthropic
 from fruitfly_agent.providers.chat_completions import ChatCompletionsProvider
-from fruitfly_agent.providers.media import project_images
+from fruitfly_agent.providers.media import project_media
 from tests.support.provider_streams import SDKStream, view
 from tests.support.media import image
 
 
 class MediaCodecTests(unittest.TestCase):
+    def test_unsupported_or_corrupt_audio_is_explicitly_omitted_on_replay(self):
+        from fruitfly_agent.core.data_model.messages import AudioBlock
+        history = [ToolResultMessage('a', [AudioBlock('invalid!')])]
+        for vision in (True, False, None):
+            for audio in (True, False):
+                result = project_media(history, vision, audio=audio)
+                self.assertIn('Audio was not supplied', result[0].text)
+                self.assertNotIn('invalid!', result[0].text)
+        self.assertEqual(history[0].content[0].data, 'invalid!')
+
+    def test_audio_configuration_requires_matching_protocol_and_capability(self):
+        from fruitfly_agent.providers.specs import ModelSpec
+        fields = dict(model='fixture', sdk='openai', context_window=16000)
+        for protocol, caps in [('responses', dict(audio=True)), ('chat-completions', dict(audio_data_url=True)),
+                               ('chat-completions', dict(audio='true'))]:
+            with self.assertRaises(ValueError):
+                ModelSpec.from_dict('fixture', dict(fields, protocol=protocol, capabilities=caps))
+
     def history(self):
         return [UserMessage('inspect'), AssistantMessage([ToolCallBlock('a', 'capture', {}), ToolCallBlock('b', 'read', {})]),
                 ToolResultMessage('a', [TextBlock('before'), image(), TextBlock('after'), image()]),
@@ -45,19 +63,19 @@ class MediaCodecTests(unittest.TestCase):
     def test_nonvision_projection_keeps_history_and_explicitly_reports_unavailable_images(self):
         history = [UserMessage([TextBlock('original'), image()]), *self.history()[1:]]
         before = copy.deepcopy(history)
-        projected = project_images(history, False)
+        projected = project_media(history, False)
         for encode in (convert_to_chat, convert_to_openai, convert_to_anthropic):
             wire = str(encode(projected))
             self.assertIn('cannot view images', wire)
             self.assertNotIn(image().data, wire)
         self.assertEqual(history, before)
-        self.assertEqual(project_images(history, True), before)
+        self.assertEqual(project_media(history, True), before)
 
     def test_invalid_tool_images_are_explicit_observations_instead_of_poisoning_future_requests(self):
         bad = ImageBlock('invalid-base64!', 'image/png')
         history = [UserMessage('inspect'), AssistantMessage([ToolCallBlock('a', 'capture', {})]),
                    ToolResultMessage('a', [TextBlock('capture completed'), bad])]
-        projected = project_images(history, True)
+        projected = project_media(history, True)
         for encode in (convert_to_chat, convert_to_openai, convert_to_anthropic):
             wire = str(encode(projected))
             self.assertIn('was not supplied', wire)

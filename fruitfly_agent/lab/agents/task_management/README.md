@@ -38,6 +38,27 @@ For example, an objective can contain `draft` and a dependent `review`. After a 
 
 Run `.venv/bin/python -m unittest tests.workflows.test_task_progress tests.run.test_progress_candidates` offline.
 
+## Correct a rejected plan
+
+Create a plan with a nonblank objective and at least one item. Each item needs a unique ID and a nonblank description. Text fields allow up to 1200 characters. Start IDs with an ASCII letter and use only ASCII letters, digits, underscores and hyphens after it. The limit is 48 characters. Use the same IDs in dependencies.
+
+```json
+{"objective":"Review files","items":[{"id":"t1","description":"Read specs"},{"id":"t2","description":"Inspect files","dependencies":["t1"]}]}
+```
+
+For structured validation failures, inspect `code`, `field`, `hint`, `plan_exists` and `current_revision`. A rejected validation leaves the revision unchanged.
+
+| Code | Correction |
+| --- | --- |
+| `invalid_item_id` | Rename the item and update references. |
+| `duplicate_item` | Check the indicated conflict before assigning a new ID. |
+| `missing_objective`, `missing_items` | Provide all creation fields listed in `missing_fields`. |
+| `invalid_task_text` | Supply nonblank text within the indicated limit without NUL. |
+| `unknown_dependency`, `duplicate_dependency`, `dependency_cycle` | Correct the reference, remove repeated IDs or break the reported cycle. |
+| `item_limit_exceeded`, `dependency_limit_exceeded` | Reduce the count to the configured limit. |
+
+Successful updates list the tools exposed on the next request in `available_plan_tools`. At revision zero, resubmit the corrected plan. The model can use `get_plan` only after creation. Inspect the current plan after a revision conflict. Check uncertain effects before retrying.
+
 ## Reconcile progress
 
 Use `get_plan(item_id=...)` for one item. Select relevant references from
@@ -78,3 +99,36 @@ relevance, or suppress streamed replies. Outstanding items remain visible.
 The structured method counts successful non-management tool results since plan creation or the latest progress write. Each new interval triggers one review, even if a batch crosses multiple intervals. An interrupted item takes priority on recovery. Inspect existing effects and use `record_progress` to resume or report a blocker. Reminders never replay tools or change completion status.
 
 The Session position at item start survives interruption. Observed results after that position may include concurrent work. Inspect them before submitting evidence. Older items without a start position use general recent references. The optional focus view carries the same review guidance as the standalone reminder.
+
+## Handle new messages before completion
+
+A change to the nonempty set of pending messages or uncertain operations triggers one review on the next request, even below the evidence interval. Simultaneous reminders share one projection. Standalone lists show up to five entries. Inspect the full state with `get_plan` and page message text with `get_plan(source=...)`. Ordinary steering leaves running work in progress.
+
+| Blocker | Repair |
+| --- | --- |
+| `pending_user_messages` | Classify each inspected source once through `update_plan.message_actions`. Also check `unknown`. |
+| `unreviewed_operations`, `invalid_reviewed_call` | Inspect existing effects. List only checked members of `unknown` once in `reviewed_calls`. Omit it when empty. |
+| `unknown_user_source` | Refresh the plan and use each pending ID through only one input path. |
+| `invalid_transition`, `missing_evidence` | Check status and prerequisites. Start pending or interrupted work before completion and cite relevant successful results in `evidence_refs`. |
+
+For example, a failed run interrupts cropping. Two messages limit delivery and confirm continuation. With no uncertain operations, submitting a successful result in `reviewed_calls` rejects the entire write. If only the report changes, submit the following update. Replace all sample references with current IDs.
+
+```json
+{"message_actions":[{"source":"session:21","kind":"constraint","text":"Deliver prepared assets and a report only."},{"source":"session:34","kind":"confirmation"}],"affected_items":["report"]}
+```
+
+One revision clears both messages and preserves independent inspection evidence. No assembly item exists. Keep cropping, inspect effects, resume with `record_progress` if interrupted and cite a successful crop result to finish. If the affected roots are unknown, omit them for conservative invalidation. A Session ID can identify a message, uncertain effect or result. Check membership before using it.
+
+## Withdraw one explicit step
+
+Only use this update when the user clearly withdraws an existing step. Ask about unclear intent and leave the source pending. Resolve uncertain operations separately first.
+
+```json
+{"message_actions":[{"source":"session:42","kind":"constraint","text":"Skip assembly and deliver the inspection report.","cancel_item":"assemble","keep_dependents":["report"]}],"affected_items":["assemble"]}
+```
+
+If assembly needs inspection and the report needs assembly and credits, the report now needs inspection and credits. The transaction invalidates results on the original branch, records cancellation and substitutes prerequisites in order without duplicates. Unrelated evidence survives. Completing all remaining items leaves a mixed plan `partial`.
+
+Use one constraint with nonblank text and exactly the target in `affected_items`. Only distinct questions or confirmations may accompany it, plus an optional revision. List all open direct dependents once. For a leaf omit `keep_dependents` or pass an empty list. On `dependent_review_required`, inspect `expected_dependents` and confirm each still makes sense. Only pending or needs-revision dependents can move. Completed direct dependents prevent withdrawal.
+
+On `invalid_scope_change`, check the indicated field. Closed, reviewing, waiting-for-user, response-only and verification-required targets are protected. Graph limits still apply. Validation failures preserve the entire committed snapshot. The runtime checks structure and references. It cannot establish intent from prose, stop running processes or undo file operations.

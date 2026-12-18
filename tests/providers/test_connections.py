@@ -93,6 +93,11 @@ class ConnectionTests(unittest.TestCase):
         self.assertIsNone(rows[0]['context_window'])
         self.assertFalse(rows[0]['capabilities']['tools'])
         self.assertNotIn('access_token', json.dumps(rows))
+        self.assertFalse('audio' in rows[0]['capabilities']['input_modalities'])
+        for modality in ('audio', 'audio/wav'):
+            rows = parse_models({'data': [{'id': 'fixture', 'modalities': {'input': [modality]}}]})
+            self.assertTrue('audio' in rows[0]['capabilities']['input_modalities'])
+            self.assertFalse('image' in rows[0]['capabilities']['input_modalities'])
 
 
     def test_frozen_provider_imports_and_service_resources_load_without_checkout(self):

@@ -101,7 +101,7 @@ Independent experiment phase times are declared in experiment files.
 | [resolution.py](resolution.py) | Workspace/profile discovery and model catalog resolution |
 | [views.py](views.py) | Mechanism and prompt menu projections |
 | [model_setup.py](model_setup.py) | Stage models and credentials through profile callbacks |
-| [model_catalog.py](model_catalog.py) | Preserve catalog text and values while ordering model fields like setup, with transport last |
+| [model_catalog.py](model_catalog.py) | Order model fields with transport last. `media_conversion_report(text)` returns an offline diff of legacy capability flags and proposed encodings without writing files. Verify endpoint support before applying changes. |
 | [mechanism_setup.py](mechanism_setup.py) | Project registered forms, check setup readiness, stage parameters and enable selections |
 | [credentials.py](credentials.py) | Shared secret draft, variable validation and comment-preserving secret-file payloads |
 | [persistence.py](persistence.py) | Atomic byte writes for configuration operations |

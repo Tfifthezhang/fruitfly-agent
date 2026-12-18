@@ -31,7 +31,7 @@ The default `settings.model_review` is false. Enabling it exposes `quality` on
 requirements, constraints and cited tool result text to `models.roles.task_reviewer`
 and may incur charges. This role inherits the executor unless explicitly bound.
 Only cite content the reviewer may receive. No tools, file reads or parent conversation are supplied.
-Image forwarding is disabled by default. Set a positive `settings.review_image_bytes`
+Only authorized inline images can be forwarded. Audio and video are excluded from advisory review. Image forwarding is disabled by default. Set a positive `settings.review_image_bytes`
 to allow image blocks from cited tool results, measured in total base64 bytes.
 The execution model must receive images and the reviewer must support vision.
 Over-budget materials yield an unavailable advisory result. Check `image_count`

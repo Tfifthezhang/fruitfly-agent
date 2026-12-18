@@ -23,7 +23,7 @@ from .tool_providers import prepare_tool_providers
 from .maintenance import RetainedRuntimeService
 from .recovery import (new_session_path, check_session_manifest, record_session_manifest,
                        session_manifests)
-from .media import attach_resource, load_image
+from .media import attach_resource, load_attachment
 from fruitfly_agent.run.configuration.project_instructions import (load_project_instructions,
     decode_project_instructions, PROJECT_INSTRUCTIONS_FILENAME)
 from fruitfly_agent.lab.catalog import EXECUTION_ENVIRONMENT_CHECK, EXECUTION_ENVIRONMENT_RESPONSE, EXECUTION_WORKSPACE_RESOLVER
@@ -199,9 +199,12 @@ class RuntimePreparer:
                     tool_categories=tool_categories,
                     execution_environment=self.describe_environment(runtime),
                     tool_services=(lambda: self.describe_services(runtime)) if self.describe_services is not None else None,
-                    load_attachment=lambda path: load_image(path, workspace=self.cwd),
+                    load_attachment=lambda path: load_attachment(path, workspace=self.cwd,
+                        capabilities=runtime.components['media-capabilities'],
+                        attachment=runtime.components['attachment-reader']),
+                    media_capabilities=runtime.components['media-capabilities'],
                     register_media=runtime.components['media-resources'].put,
-                    vision=runtime.manifest.models['main']['capabilities']['vision'],
+                    vision='image' in runtime.manifest.models['main']['capabilities']['input_modalities'],
                 )
                 context = replace(context, model_activity=interaction.emit_model_activity)
                 operations = runtime.components.get('managed-operations')

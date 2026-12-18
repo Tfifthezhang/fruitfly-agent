@@ -23,9 +23,9 @@ Tool-result images count just like user images. Replay state is included in
 request identity and marked uncertain in heuristic results.
 
 Providers may expose `input_estimation_messages(view)` for the actual portable
-media projection. Chat encoding and measurement share the same attributed image
+media projection. Chat encoding and measurement share the same attributed media
 observation projection, including its extra text and framing. Transparent budget
-wrappers forward this port. Estimates remain heuristic; image token counts are
+wrappers forward this port. Estimates remain heuristic; image and audio token counts are
 model-specific and protocol overhead remains uncertain.
 
 `provider_count=false` is the offline default. When enabled, native OpenAI

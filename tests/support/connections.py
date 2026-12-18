@@ -21,7 +21,7 @@ def account_record(account='account-a', integration='chatgpt', **changes):
 def seed_directory(service, integration='opencode-go', account='account-a', *, count=1, fetched_at=None):
     models = tuple({'id': f'model-{i}', 'name': f'Model {i}', 'context_window': 8192,
         'max_output_tokens': 2048, 'capabilities': {'tools': True, 'streaming': True,
-            'reasoning': False, 'vision': False, 'parallel_tool_calls': False}} for i in range(count))
+            'reasoning': False, 'input_modalities': ['text'], 'parallel_tool_calls': False}} for i in range(count))
     snapshot = CatalogSnapshot(models, fetched_at if fetched_at is not None else time.time(), 'revision-a')
     service.cache.write(service.scope(integration, account), snapshot, complete=True)
     return snapshot

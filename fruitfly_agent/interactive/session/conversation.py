@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 
 from fruitfly_agent.core.data_model import (
-    AgentMessage, AssistantMessage, ImageBlock, TextBlock, ThinkingBlock,
+    AgentMessage, AssistantMessage, MediaBlock, TextBlock, ThinkingBlock,
     ToolCallBlock, ToolResultMessage, UserMessage,
 )
 
@@ -28,8 +28,8 @@ def conversation_snapshot(messages: Iterable[AgentMessage]) -> tuple[Conversatio
                         blocks[-1] = ConversationBlock("text", blocks[-1].text + block.text)
                     else:
                         blocks.append(ConversationBlock("text", block.text))
-                elif isinstance(block, ImageBlock):
-                    blocks.append(ConversationBlock("image", block.media_type))
+                elif isinstance(block, MediaBlock):
+                    blocks.append(ConversationBlock(block.type, block.media_type))
                 elif isinstance(block, ThinkingBlock):
                     blocks.append(ConversationBlock("thinking"))
                 elif isinstance(block, ToolCallBlock):

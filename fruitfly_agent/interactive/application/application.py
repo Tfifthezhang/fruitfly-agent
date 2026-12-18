@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from fruitfly_agent.core.observation import (ObservationContext, OperationScope, bind_observation, current_observation, operation, start_operation)
-from fruitfly_agent.core.data_model import AgentLoopResult, ImageBlock
+from fruitfly_agent.core.data_model import AgentLoopResult, MediaBlock
 from fruitfly_agent.core.data_model.media import UserContent, normalize_input
 
 from fruitfly_agent.interactive.contracts.configuration import ConfigurationController
@@ -272,7 +272,7 @@ class AgentApplication:
         session = self._require_handle().session
         return bool(getattr(session, 'attachments_available', callable(getattr(session, 'load_attachment', None))))
 
-    def load_attachment(self, path: str) -> ImageBlock:
+    def load_attachment(self, path: str) -> MediaBlock:
         return self._require_handle().session.load_attachment(path)
 
     async def submit(self, prompt: UserContent) -> AgentLoopResult:

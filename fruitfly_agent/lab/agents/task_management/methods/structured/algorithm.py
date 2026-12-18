@@ -8,7 +8,7 @@ from fruitfly_agent.core.extensions.hooks import HookRegistry, BEFORE_RUN, BEFOR
 from ...contracts import ProgressActions, ReviewPort
 from ...service import TaskService
 from ...views import current_work, focus_view
-from .tools import tools
+from .tools import PLAN_TOOLS, tools
 from .completion import audit
 
 
@@ -16,7 +16,7 @@ def install(state, context, parameters):
     service = TaskService(context.task_store, context.session, parameters, context.resources)
     config = state.config
     hooks = config.hooks.clone() if config.hooks else HookRegistry(session=context.session)
-    review = last_notice = None
+    review = last_notice = last_pending = None
     followups = 0
 
     def start(event):
@@ -27,7 +27,7 @@ def install(state, context, parameters):
         return event
 
     def prepare(event):
-        nonlocal last_notice, review
+        nonlocal last_notice, review, last_pending
         service.index.excluded.update(t.name for t in event.tools if t.permission and
                                       t.permission.operation in ('task_state_read', 'task_state_write'))
         review = None
@@ -36,11 +36,19 @@ def install(state, context, parameters):
         service.request_revision = view['revision']
         event.messages = [m for m in event.messages if not (
             isinstance(m, CustomMessage) and m.kind in ('task-review', 'failure-feedback'))]
-        event.tools = tuple(replace(t, hide_from_model=not view['revision']) if t.name in {
-            'get_plan', 'record_progress', 'request_user_input'} else t for t in event.tools)
+        event.tools = tuple(replace(t, hide_from_model=not view['revision']) if t.name in PLAN_TOOLS else t for t in event.tools)
         results = [m for m in event.messages if m.role == 'toolResult']
         if len(results) >= 2 and all(m.is_error for m in results[-2:]):
-            event.messages = [*event.messages, CustomMessage('failure-feedback', parameters['recovery'])]
+            feedback = parameters['recovery']
+            if any(block.type == 'toolCall' and block.id == results[-1].tool_call_id
+                   and block.name == 'update_plan' for message in event.messages
+                   if message.role == 'assistant' for block in message.content):
+                feedback += ' ' + json.dumps(dict(plan_exists=bool(view['revision']),
+                    current_revision=view['revision'], get_plan_available=bool(view['revision'])))
+            event.messages = [*event.messages, CustomMessage('failure-feedback', feedback)]
+        pending = (view.get('id'), frozenset(view.get('pending_sources', ())), frozenset(view.get('unknown', ())))
+        if not any(pending[1:]):
+            last_pending = None
         if view.get('status') in ('active', 'review_required', 'blocked'):
             position = view.get('progress_after', 0)
             count, _ = service.index.observed(position, 1)
@@ -48,11 +56,18 @@ def install(state, context, parameters):
             interrupted = item and item['status'] == 'interrupted'
             marker = (view['id'], position, item['id'] if interrupted else None,
                       count // parameters['progress_reminder_interval'])
-            if marker != last_notice and (marker[-1] or interrupted):
+            changed = any(pending[1:]) and pending != last_pending
+            if changed or (marker != last_notice and (marker[-1] or interrupted)):
+                if changed:
+                    last_pending = pending
                 review = parameters['recovery' if interrupted else 'progress']
-                summary = focus_view(service, 5, review)
+                summary = focus_view(service, 6, review)
                 payload = {k: summary[k] for k in ('revision', 'status', 'current_task', 'review',
                     'pending_sources', 'unknown', 'observed_evidence', 'available_evidence') if k in summary}
+                for key, value in list(payload.items()):
+                    if isinstance(value, list) and len(value) > 5:
+                        payload[key] = value[:5]
+                        payload['omitted'] = 'Use get_plan'
                 event.messages = [*event.messages, CustomMessage('task-review', json.dumps(payload))]
                 last_notice = marker
         return event

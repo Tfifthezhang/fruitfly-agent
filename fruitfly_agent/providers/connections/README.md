@@ -74,7 +74,7 @@ models:
     capabilities:
       tools: true
       streaming: true
-      vision: false
+      input_modalities: [text]
       reasoning: false
 ```
 

@@ -55,7 +55,8 @@ Review the [first session guide](GETTING_STARTED.md) before approving commands.
 | Check remaining input capacity | `/context` |
 | Start fresh or continue saved work | `/new` or `/resume` |
 | Inspect delegated work | `/tasks` and [Subagents](fruitfly_agent/lab/agents/subagent/README.md) |
-| Attach images to a vision model | [Image input](fruitfly_agent/run/README.md#submit-images) |
+| Read audio with a compatible Chat model | [Audio input](fruitfly_agent/providers/PROVIDER_GUIDE.md#send-audio-from-file-reads) |
+| Attach local images, audio and video | [Media input](fruitfly_agent/run/README.md#submit-images) |
 | Choose the tool environment | [SSH](fruitfly_agent/lab/environment/methods/remote/README.md) · [MCP tools](fruitfly_agent/lab/mcp/README.md) |
 | Add knowledge, memory or Skills | [Context manager](fruitfly_agent/lab/context_manager/README.md) |
 

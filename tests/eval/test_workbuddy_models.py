@@ -29,7 +29,7 @@ class WorkBuddyModelTests(unittest.TestCase):
             go = {'connections': {'personal': {'integration': 'opencode-go', 'credential': {'env': 'GO_FIXTURE_KEY'}}},
                   'models': {'go': {'connection': 'personal', 'model': 'offline-go-fixture',
                       'context_window': 16000, 'max_output_tokens': 1024,
-                      'capabilities': {'tools': True, 'streaming': True, 'vision': False, 'reasoning': False}}}}
+                      'capabilities': {'tools': True, 'streaming': True, 'input_modalities': ['text'], 'reasoning': False}}}}
             catalog = root / '.fruitfly/models.yaml'
             authored = yaml.safe_load(catalog.read_text())
             authored['models'].update(go['models'])

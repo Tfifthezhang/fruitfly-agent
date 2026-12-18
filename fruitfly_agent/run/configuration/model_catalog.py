@@ -94,3 +94,46 @@ def order_model_catalog(text: str) -> str:
     if not unchanged:
         raise ValueError('model field ordering changed catalog values')
     return result
+
+
+def media_conversion_report(text: str) -> str:
+    """Return an offline unified diff limited to capabilities and media. Never write."""
+    from copy import deepcopy
+    from difflib import unified_diff
+    from fruitfly_agent.providers.specs import ModelCapabilities
+
+    order_model_catalog(text)
+    document = yaml.safe_load(text)
+    if not isinstance(document, dict) or not isinstance(document.get("models"), dict):
+        raise ValueError("expected a model catalog")
+    report = []
+    for alias, entry in document["models"].items():
+        old = entry.get("capabilities", {})
+        legacy = {"vision", "audio", "video", "audio_data_url"}
+        if not isinstance(old, dict) or old.keys() - legacy - ModelCapabilities.__dataclass_fields__.keys():
+            raise ValueError("unknown catalog capability")
+        if not legacy.intersection(old):
+            continue
+        if "input_modalities" in old or "media" in entry:
+            raise ValueError("conflicting media declarations")
+        if any(type(old[k]) is not bool for k in legacy.intersection(old)):
+            raise ValueError("legacy media flags must be booleans")
+        if old.get("audio_data_url") and not old.get("audio"):
+            raise ValueError("data URL encoding requires audio")
+        new = deepcopy(old)
+        modes = ["text"]
+        for key, kind in (("vision", "image"), ("audio", "audio"), ("video", "video")):
+            if new.pop(key, False):
+                modes.append(kind)
+        data_url = new.pop("audio_data_url", False)
+        new["input_modalities"] = modes
+        ModelCapabilities(**new)
+        proposed = {"capabilities": new}
+        if data_url:
+            proposed["media"] = {"audio": {"encoding": "data_url"}}
+        if "video" in modes:
+            proposed.setdefault("media", {})["video"] = {"encoding": "video_url"}
+        before = yaml.safe_dump({"capabilities": old}, sort_keys=False).splitlines(True)
+        after = yaml.safe_dump(proposed, sort_keys=False).splitlines(True)
+        report.extend(unified_diff(before, after, f"{alias}/current", f"{alias}/proposed"))
+    return "".join(report)

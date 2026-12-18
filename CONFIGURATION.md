@@ -24,7 +24,7 @@ not discover model settings or secrets there.
 | Daily path | Purpose |
 |---|---|
 | `~/.fruitfly/config.yaml` | Selected profile, model roles and component references |
-| `~/.fruitfly/models.yaml` | Named models, endpoints, declared capabilities and credential variable names |
+| `~/.fruitfly/models.yaml` | Named models, endpoints, declared capabilities including [Chat audio and video input](fruitfly_agent/providers/PROVIDER_GUIDE.md#send-audio-from-file-reads) and credential variable names |
 | `~/.fruitfly/secrets.env` | Secret values for models, SSH and tools |
 | `~/.fruitfly/default-config.yaml` | Source for **Restore default configuration** |
 | `~/.fruitfly/projects/<project-id>/` | Project-specific sessions, artifacts and runtime state |

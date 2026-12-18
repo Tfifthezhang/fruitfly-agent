@@ -10,9 +10,10 @@ import struct
 import zlib
 from typing import TypeAlias
 
-from .messages import ImageBlock, TextBlock
+from .messages import ImageBlock, TextBlock, InputBlock, AudioBlock, VideoBlock
+from .media_capabilities import InlineMediaSource
 
-UserContent: TypeAlias = str | list[TextBlock | ImageBlock]
+UserContent: TypeAlias = str | list[InputBlock]
 MAX_IMAGES = 8
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_MEDIA_BYTES = 32 * 1024 * 1024
@@ -39,8 +40,8 @@ def normalize_input(content: UserContent, *, vision: bool | None = None) -> User
         if not content.strip():
             raise ValueError('prompt must not be empty')
         return content.strip()
-    if not isinstance(content, list) or any(not isinstance(b, (TextBlock, ImageBlock)) for b in content):
-        raise ValueError('input must be text or a list of text/image blocks')
+    if not isinstance(content, list) or any(not isinstance(b, InputBlock) for b in content):
+        raise ValueError('input must be text or a list of input blocks')
     images = [b for b in content if isinstance(b, ImageBlock)]
     if images and vision is False:
         raise ValueError('the active model does not declare image input support; choose a vision model')
@@ -54,7 +55,14 @@ def normalize_input(content: UserContent, *, vision: bool | None = None) -> User
         total_bytes += len(data)
     if total_bytes > MAX_MEDIA_BYTES:
         raise ValueError('combined images exceed the 32 MiB input limit')
-    if not images and not any(b.text.strip() for b in content if isinstance(b, TextBlock)):
+    timed = [b for b in content if isinstance(b, (AudioBlock, VideoBlock))]
+    for b in timed:
+        if not isinstance(b.source, InlineMediaSource) or b.metadata.duration_seconds is None:
+            raise ValueError("timed attachments require bounded inline content and duration")
+        total_bytes += b.metadata.size_bytes
+    if total_bytes > MAX_MEDIA_BYTES:
+        raise ValueError("combined media exceed the 32 MiB input limit")
+    if not timed and not images and not any(b.text.strip() for b in content if isinstance(b, TextBlock)):
         raise ValueError('prompt must not be empty')
     return list(content)
 

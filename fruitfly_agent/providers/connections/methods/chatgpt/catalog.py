@@ -16,5 +16,5 @@ def parse_models(value: Any) -> list[dict[str, Any]]:
             'context_window': row.get('context_window'),
             'max_output_tokens': row.get('max_output_tokens'),
             'capabilities': {'tools': True, 'streaming': True,
-                'reasoning': True, 'vision': 'image' in row.get('input_modalities', [])}})
+                'reasoning': True, 'input_modalities': ['text', 'image'] if 'image' in row.get('input_modalities', []) else ['text']}})
     return result

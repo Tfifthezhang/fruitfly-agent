@@ -145,11 +145,24 @@ class ResourceStreamsTests(unittest.IsolatedAsyncioTestCase):
         async with denied.authorize(request) as decision:
             self.assertFalse(decision.allowed)
 
+        from fruitfly_agent.core.data_model import MediaCapabilities
+        native = create_read_tool(self.media.put, media=self.view,
+            media_capabilities=MediaCapabilities(["text", "audio"], audio_types=["audio/wav"]))
+        with wave.open(str(folder / "audio.wav"), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", ""))
+            wav.writeframes(b"AB"*100)
+        self.env, _ = backend.with_permissions(policy, confirm=None)
+        with self.assertRaises(PermissionError):
+            await self.call(native, path="audio.wav")
+        self.assertFalse(self.media.grants)
+
         async def approve(prompt, signal):
             self.assertIn("remote original", prompt.summary)
             return "once"
 
         self.env, allowed = backend.with_permissions(policy, confirm=approve)
+        observed = await self.call(native, path="audio.wav")
+        self.assertEqual(observed.content[-1].type, "audio")
         async with allowed.authorize(request) as decision:
             self.assertTrue(decision.allowed)
             result = await self.call(self.read, path="src", view="resource")

@@ -205,7 +205,7 @@ See [model relay](../../providers/gateway/README.md). No Eval import is required
 The existing media reader/writer callbacks supply Session-granted storage to Lab.
 Generic assembly mounts a media resource view independently of web enablement,
 so recovered resources remain readable when the web-fetch tool is disabled.
-Run injects an optional streaming port and executor vision support. This lets
+Run injects an optional streaming port and executor media capabilities. This lets
 tools retain originals larger than the image input limit and return bounded
 observations. See [resource views](../../lab/tools/media/README.md).
 Fetch requires both callbacks before construction; no HTTP occurs during setup.

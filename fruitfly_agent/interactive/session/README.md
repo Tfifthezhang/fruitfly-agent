@@ -30,9 +30,9 @@ Durable message storage belongs to [Core Session](../../core/session/README.md).
 
 No new environment variables or model training. Submission invokes the injected Core loop/Provider and can have model/tool effects; offline checks use substitutes.
 
-`submit` and `steer` accept `UserContent` (text or a list of text/image blocks).
+`submit` and `steer` accept `UserContent` (text or a list of text, image, audio and video blocks).
 Preflight copies and validates fresh inputs before persistence. Run can inject
-`vision`, `load_attachment` and `register_media`; Session owns no filesystem
+`media_capabilities`, `load_attachment` and `register_media`; Session owns no filesystem
 attachment reader. Registration occurs as a user message is committed. Restored
 images remain ordinary canonical facts; Provider projections own compatibility.
 

@@ -177,7 +177,7 @@ def _ipython_tool_parameters() -> tuple[ParameterDescriptor, ...]:
 def _install_read_tool(state: AssemblyState, context: AssemblyContext, parameters: Mapping[str, Any]) -> AssemblyState:
     return _append_tool(state, create_read_tool(
         context.media_writer, resources=context.resources, media=state.components.get('media-resource-view'),
-        vision=context.vision, **parameters))
+        media_capabilities=context.media_capabilities, **parameters))
 
 def _install_bash_tool(state: AssemblyState, context: AssemblyContext, parameters: Mapping[str, Any]) -> AssemblyState:
     from fruitfly_agent.lab.tools.commands import CommandManager

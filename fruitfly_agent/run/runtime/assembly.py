@@ -193,6 +193,9 @@ def build_prepared_runtime(
         elif binding_key == 'main':
             resolved_model_specs[binding_key]['model_role'] = 'executor'
         provider = registry.create(spec, environment)
+        bind_media = getattr(provider, "bind_media", None)
+        if callable(bind_media):
+            bind_media(media.resolve)
         bind_session = getattr(provider, 'bind_session', None)
         if bind_session is not None and session is not None:
             bind_session(hashlib.sha256(str(session.path.resolve()).encode()).hexdigest())
@@ -275,7 +278,7 @@ def build_prepared_runtime(
             media_writer=media.put,
             media_reader=media.read,
             media_streams=media,
-            vision=models[main.profile].capabilities.vision,
+            media_capabilities=main_spec.media_capabilities,
             personal_documents=personal_documents or {},
             host_actions=host_actions or {},
         ),
@@ -382,7 +385,7 @@ def build_prepared_runtime(
         run_loop=(assembled.components['agent-execution-scope'].run_loop if 'agent-execution-scope' in assembled.components else None),
         mechanism_ids=optional_ids,
         component_ids=assembled.mechanism_ids,
-        components={**providers, **assembled.components, 'media-resources': media,
+        components={**providers, **assembled.components, 'media-resources': media, 'media-capabilities': main_spec.media_capabilities,
                     **{f"owned:{i}": value for i, value in enumerate(resource_sink or ())}},
         model_profile=selected_model_profile,
         manifest=manifest,

@@ -207,6 +207,22 @@ class ModelConnectionTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await handle.close()
 
+    def test_subscription_limit_update_keeps_explicit_audio_encoding(self):
+        self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
+        self.factory.configuration.save()
+        catalog = self.root / '.fruitfly/models.yaml'
+        doc = yaml.safe_load(catalog.read_text())
+        doc['models']['daily']['capabilities'].update(input_modalities=['text', 'audio'])
+        doc['models']['daily']['media'] = {'audio': {'encoding': 'data_url'}}
+        catalog.write_text(yaml.safe_dump(doc))
+        self.factory.reload_configuration()
+        self.factory.configuration.model_setup.connections.stage(
+            'opencode-go', 'account-a', 'model-0', 'daily', 4096, 1024)
+        self.factory.configuration.save()
+        spec = load_model_specs(catalog)['daily']
+        self.assertEqual(spec.context_window, 4096)
+        self.assertTrue(spec.capabilities.audio and spec.media["audio"]["encoding"] == "data_url")
+
     def test_second_model_reuses_connection_and_explicit_limit_update_preserves_authored_options(self):
         self.connections.stage('opencode-go', 'account-a', 'model-0', 'daily')
         self.factory.configuration.save()

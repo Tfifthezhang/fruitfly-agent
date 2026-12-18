@@ -43,8 +43,9 @@ the complete tool-result batch. Run freezes local attachments and retains grante
 media resources; file tools use the selected local or SSH environment. See
 [image submission](run/README.md#submit-images) and
 [resource views](lab/tools/media/README.md). Timed file reads can return still
-frames or audio sample counts. Native audio/video model input, native media
-output generation and realtime media remain unsupported.
+frames or [audio clips](providers/PROVIDER_GUIDE.md#send-audio-from-file-reads)
+for compatible Chat models. Native video input, media generation and realtime
+media remain unsupported.
 
 Core checks [input capacity](lab/context_manager/budget/README.md) after
 request transformations, including when no reducer runs. A reducer may project

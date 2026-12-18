@@ -7,10 +7,12 @@ as quarter tokens. Round each text estimate up to a whole token.
 from __future__ import annotations
 
 import json
+from .media import IMAGE_TOKENS, timed_tokens
 import math
 import re
 from typing import Callable
 
+from fruitfly_agent.core.data_model.messages import AudioBlock, VideoBlock
 from fruitfly_agent.core.data_model import (
     AgentMessage,
     AssistantMessage,
@@ -75,9 +77,6 @@ def resolve_token_estimator(name: str) -> Callable[[str], int]:
     raise ValueError(f"unknown token estimator {name!r}; available: {available}")
 
 
-IMAGE_TOKENS = 1200  # Fixed estimate; actual image token usage is model-specific.
-
-
 def estimate_message_tokens(
     message: AgentMessage,
     estimate_text: Callable[[str], int] = estimate_tokens,
@@ -89,6 +88,8 @@ def estimate_message_tokens(
         for block in message.content:
             if isinstance(block, TextBlock):
                 total += estimate_text(block.text)
+            elif isinstance(block, (AudioBlock, VideoBlock)):
+                total += timed_tokens(block)
             elif isinstance(block, ImageBlock):
                 total += IMAGE_TOKENS
         return total
@@ -106,7 +107,7 @@ def estimate_message_tokens(
         return total
     if isinstance(message, ToolResultMessage):
         return sum(estimate_text(b.text) if isinstance(b, TextBlock) else IMAGE_TOKENS
-                   if isinstance(b, ImageBlock) else 0 for b in message.content)
+                   if isinstance(b, ImageBlock) else timed_tokens(b) for b in message.content)
     if isinstance(message, CustomMessage):
         return estimate_text(message.text)
     return 0

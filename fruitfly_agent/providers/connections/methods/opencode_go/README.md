@@ -14,6 +14,11 @@ the Session identity; independent runtime construction gets an isolated fallback
 Every model currently uses Go's Chat Completions-compatible route. No native
 Gemini protocol or model-name dispatch is added.
 
+Directory results recognize image, audio and video inputs declared in `modalities.input`. Existing aliases
+keep explicit modality and encoding choices when limits change. Check the gateway's accepted
+[Chat audio encoding](../../../PROVIDER_GUIDE.md#send-audio-from-file-reads)
+before enabling it. A directory entry alone cannot verify forwarding.
+
 Cost and `opencode.allowance` are separate service receipts. Only declared finite,
 nonnegative monetary fields and known billing-source labels are retained. Token
 occupancy continues to use Chat's native prompt count; billed cache tokens do not

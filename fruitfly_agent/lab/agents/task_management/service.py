@@ -6,8 +6,8 @@ from uuid import uuid4
 from fruitfly_agent.core.data_model import message_from_dict
 from .contracts import TaskStateStore
 from .reconciliation import reconcile_inputs
-from .planning import apply_changes
-from .transitions import find, CLOSED, check_text, invalidate, move, validate
+from .planning import apply_changes, scope_action
+from .transitions import find, CLOSED, check_text, invalidate, move, validate, TaskValidationError
 
 
 class TaskService:
@@ -147,16 +147,22 @@ class TaskService:
         users, _, _ = self.facts()
         if not users:
             raise ValueError('a user objective is required')
+        scope = scope_action(state, args)
         create = not state['revision'] or args.get('new_objective')
         if create:
             if state['revision'] and state['status'] not in ('completed', 'cancelled', 'partial'):
                 raise ValueError('finish or cancel the previous objective first')
+            missing = [k for k in ('objective', 'items') if not args.get(k)]
+            if missing:
+                raise TaskValidationError('missing_' + missing[0], missing[0],
+                    'Creating a plan requires an objective and at least one item.',
+                    'Submit objective and items with id and description.', missing_fields=missing)
             state = dict(id=uuid4().hex, progress_after=len(self.session.read_all()), revision=state['revision'], sources=users,
-                         objective=check_text(args.get('objective')), items=[], constraints=[],
+                         objective=check_text(args['objective'], field='objective'), items=[], constraints=[],
                          requirements=[], pending_sources=[], unknown=[], reviewed_calls=[], paused=False)
         elif 'objective' in args and args['objective'].strip() != state['objective']:
             raise ValueError('preserve the objective, append updated requirements instead')
-        apply_changes(state, args, [] if create else self.state['items'], self.verifier is not None)
+        apply_changes(state, args, [] if create else self.state['items'], self.verifier is not None, scope)
         if state == self.state:
             return self.snapshot()
         return self.publish(state, 'plan_created' if create else 'plan_revised')
@@ -164,7 +170,14 @@ class TaskService:
     def progress(self, args):
         state = self.begin(args['expected_revision'])
         if args['status'] == 'completed' and (state['pending_sources'] or state['unknown']):
-            raise ValueError('review outstanding corrections and uncertain effects first')
+            pending = state['pending_sources']
+            hints = []
+            if pending:
+                hints.append('Inspect pending_sources with get_plan and classify via update_plan.message_actions.')
+            if state['unknown']:
+                hints.append('Inspect effects and submit only checked unknown IDs in update_plan.reviewed_calls.')
+            raise TaskValidationError('pending_user_messages' if pending else 'unreviewed_operations',
+                                      'status', 'Completion requires review.', ' '.join(hints))
         item = find(state, args['item_id'])
         if item.get('response_only') and args['status'] == 'in_progress' and any(
                 other['id'] != item['id'] and other['status'] not in CLOSED for other in state['items']):

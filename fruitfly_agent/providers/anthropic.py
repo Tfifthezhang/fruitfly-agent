@@ -38,7 +38,7 @@ from fruitfly_agent.core.model_stream import (
 )
 
 from .anthropic_codec import convert_to_anthropic
-from .media import MediaInput, project_images
+from .media import MediaInput, project_media
 from .replay import ReplayBinding, wire_value
 from .request_options import validate_request_options
 from .services import service_definition
@@ -129,7 +129,7 @@ class AnthropicProvider(MediaInput):
     input_count_supported = False
 
     def input_estimation_messages(self, view: ProviderView) -> list[AgentMessage]:
-        return project_images(view.messages, self.vision)
+        return project_media(view.messages, self.vision, resolve=self.resolve_media, measure=True)
 
     def input_measurement_scope(self) -> str:
         import json
@@ -176,7 +176,7 @@ class AnthropicProvider(MediaInput):
         tools = [t.to_schema() for t in view.tools if not t.hide_from_model]
         effective = replace(view, model=view.model or self.model)
         service_definition(self._replay.service, self.protocol).validate(self.protocol, effective.model, self.request_options)
-        prefix = convert_to_anthropic(project_images(view.messages, self.vision), replay=self._replay.reader(effective, tools))
+        prefix = convert_to_anthropic(project_media(view.messages, self.vision, resolve=self.resolve_media), replay=self._replay.reader(effective, tools))
         request: dict[str, Any] = {
             "model": view.model or self.model,
             "system": view.system_prompt,

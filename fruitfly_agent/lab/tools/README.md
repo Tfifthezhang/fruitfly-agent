@@ -13,7 +13,7 @@ incompatible with the SSH selection.
 | File | Factory / responsibility |
 |---|---|
 | [builtin.py](builtin.py) | `builtin_tools()` collects the file and shell tools. |
-| [read.py](methods/read/algorithm.py) | `create_read_tool`: text pagination and image reading |
+| [read.py](methods/read/algorithm.py) | `create_read_tool`: text pagination, image reading and bounded audio clips |
 | [bash.py](methods/bash/algorithm.py) | `create_bash_tool`: commands and live output |
 | [edit.py](methods/edit/algorithm.py) | `create_edit_tool`: unique, non-overlapping text replacement |
 | [write.py](methods/write/algorithm.py) | `create_write_tool`: file writes |
@@ -40,7 +40,7 @@ Inject `builtin_tools()` into `AgentLoopConfig.tools`. IPython is added explicit
 
 Local and SSH text reads scan chunks to count lines or characters and retain a
 bounded output page. Custom byte-only backends can still load the complete file.
-See [resource views](media/README.md) for PDF pages, image regions and timed media.
+See [resource views](media/README.md) for image regions and timed media.
 Image results are limited to 10 MiB and validated
 as PNG/JPEG/GIF/WebP containers; PNG dimensions are bounded to 40 megapixels.
 Container checks do not fully decode pixels. Unsupported binary files and invalid

@@ -103,7 +103,7 @@ models:
     capabilities:
       tools: true
       parallel_tool_calls: true
-      vision: true
+      input_modalities: [text, image]
       reasoning: true
       streaming: true
     parameters:
@@ -170,9 +170,53 @@ Protocol references: [OpenAI Responses](https://developers.openai.com/api/docs/g
 [Qwen Responses](https://platform.qianwenai.com/docs/api-reference/chat/openai-responses),
 [Qwen Messages](https://platform.qianwenai.com/docs/api-reference/chat/anthropic).
 
+## Send audio from file reads
+
+Set `capabilities.input_modalities: [text, audio]` on a model using `protocol: chat-completions`
+only when the endpoint accepts audio. Omitted modalities default to text only.
+Choose the encoding required by the endpoint.
+
+| Catalog encoding | Chat `input_audio` fields |
+|---|---|
+| `media.audio.encoding: input_audio` (default) | Base64 `data` and `format: wav` ([Chat reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)) |
+| `media.audio.encoding: data_url` | `data` with a `data:audio/wav;base64,` prefix ([MiMo reference](https://mimo.mi.com/docs/en-US/quick-start/usage-guide/multimodal-understanding/audio-understanding)) |
+
+A proxy may differ from the upstream service. No model-name inference or
+automatic retry with another encoding occurs. Audio input is independent
+of vision. Chat sends clips after the complete tool batch with call attribution.
+Unsupported models receive an explicit omission notice when replaying a clip.
+The original [timed read](../lab/tools/media/README.md) stays in the Session.
+Request history can resend clips and incur further cost.
+
+For compatible Chat endpoints only, add `video` to the list and set
+`media.video.encoding` to `video_url`. The [MiMo video guide](https://mimo.mi.com/docs/en-US/quick-start/usage-guide/multimodal-understanding/video-understanding)
+describes this extension. Verify proxy forwarding separately. Model aliases and URLs below are placeholders.
+Real calls can send media and incur service charges.
+
+```yaml
+models:
+  media-example:
+    service: generic
+    sdk: openai
+    protocol: chat-completions
+    model: example-model
+    base_url: https://example.invalid/v1
+    api_key_env: EXAMPLE_API_KEY
+    context_window: 128000
+    max_output_tokens: 8192
+    capabilities:
+      input_modalities: [text, image, audio, video]
+    media:
+      audio: {encoding: data_url}
+      video: {encoding: video_url}
+```
+
+A directory
+listing does not establish support for a specific wire encoding.
+
 ## Send images
 
-Catalog-created Providers use `capabilities.vision`. Fresh image submissions to a
+Catalog-created Providers check for `image` in `capabilities.input_modalities`. Fresh image submissions to a
 nonvision model fail before message persistence. Existing historical images and
 image tool results are projected as explicit unavailable-image notices for a
 nonvision model; original Session facts remain intact. Direct adapter construction
@@ -288,7 +332,7 @@ to setup without invoking factories. Inject an extended registry into
 Custom protocol factories
 own additional parameter validation. Reuse bounded transport and the Core stream;
 Core, terminal and Eval do not dispatch on vendors. Gemini native Interactions,
-audio/video/Realtime and background/server-session recovery have no adapter here.
+audio output, native video, Realtime and background/server-session recovery have no adapter here.
 The generic continuation envelope can retain protocol state when such adapters are
 implemented; its presence does not establish support.
 

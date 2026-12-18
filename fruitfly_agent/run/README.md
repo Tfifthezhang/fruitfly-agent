@@ -65,7 +65,7 @@ Runtime replacement within the same conversation reuses the captured source.
 
 ## Submit images
 
-The selected model must declare `capabilities.vision: true`. Image submission
+The selected model must declare `capabilities.input_modalities: [text, image]`. Image submission
 invokes the configured model and may incur charges. These commands use placeholder
 paths to existing PNG/JPEG/GIF/WebP files:
 
@@ -80,8 +80,18 @@ Image-only input is a single task, not interactive startup. Paths resolve from
 `--cwd` on the local host, independent of SSH tool execution. Each image is read
 with a 10 MiB bound and container checks; full pixel decoding is not performed.
 PNG dimensions are limited to 40 megapixels. At most eight images and 32 MiB may
-be submitted together. BMP, audio/video and implicit format conversion are not
-supported. In chat use [composer image input](../interactive/terminal/README.md#attach-local-images).
+be submitted together. Use `--attach` for local media. Each option keeps its position in the attachment list.
+`--image` accepts images only. This example uses placeholder paths and sends
+content to the configured endpoint, which may incur charges.
+
+```bash
+fruitfly-agent --attach meeting.m4a --image chart.png --attach demo.mp4 "Compare these files"
+```
+
+Declare each input in the [model catalog](../providers/PROVIDER_GUIDE.md#send-audio-from-file-reads).
+The optional media extra is required for MP4 and compressed audio. Use
+[timed reads](../lab/tools/media/README.md) for long recordings. In chat use
+[composer input](../interactive/terminal/README.md#attach-local-images).
 
 Run stores selected images and image tool outputs as immutable resources in
 `.fruitfly/artifacts/`, with Session grants recording their IDs, origin, type and

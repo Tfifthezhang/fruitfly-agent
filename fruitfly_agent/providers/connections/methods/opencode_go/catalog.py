@@ -17,7 +17,8 @@ def parse_models(value: Any) -> list[dict[str, Any]]:
         def supported(name: str) -> bool:
             flag = caps.get(name, {})
             return flag.get('supported') is True if isinstance(flag, dict) else flag is True
-        modalities = row.get('modalities', {}).get('input', [])
+        advertised = row.get('modalities')
+        modalities = advertised.get('input', []) if isinstance(advertised, dict) else []
         reasoning = caps.get('reasoning')
         declared = reasoning.get('effort') if isinstance(reasoning, dict) else None
         efforts = tuple(dict.fromkeys(value for value in declared if isinstance(value, str)
@@ -29,7 +30,8 @@ def parse_models(value: Any) -> list[dict[str, Any]]:
             **({'options': {'reasoning_effort': list(efforts)}} if efforts and supported('reasoning') else {}),
             'capabilities': {'tools': supported('tools'), 'streaming': True,
                 'reasoning': supported('reasoning'),
-                'vision': any(str(m).startswith('image') for m in modalities)}})
+                'input_modalities': ['text'] + [kind for kind in ('image', 'audio', 'video')
+                    if isinstance(modalities, list) and any(isinstance(m, str) and m.split('/')[0] == kind for m in modalities)]}})
     return result
 
 

@@ -9,7 +9,7 @@ def detect(prefix: bytes) -> str:
     if image:
         return image
     if data.startswith(b'%PDF-'):
-        return 'application/pdf'
+        return 'application/octet-stream'
     if data.startswith(b'RIFF') and data[8:12] == b'WAVE':
         return 'audio/wav'
     if data[4:8] == b'ftyp':

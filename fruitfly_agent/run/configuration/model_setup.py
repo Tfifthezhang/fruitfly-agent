@@ -65,7 +65,7 @@ class RunModelSetup:
         )
         defaults = ModelCapabilities()
         fields += tuple(ConfigurationParameter(f"capabilities.{name}", name, description, "bool",
-            getattr(defaults, name), choices=(True,) if required else (False, True))
+            getattr(defaults, name, False), choices=(True,) if required else (False, True))
             for name, description, required in CAPABILITY_OPTIONS)
         return fields + (ConfigurationParameter('parameters', 'parameters',
             'Edit optional API options as one JSON object. Blank uses service defaults; '

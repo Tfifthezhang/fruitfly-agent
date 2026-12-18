@@ -1,6 +1,11 @@
 """Session-granted immutable media over the ordinary artifact store."""
 from __future__ import annotations
 
+import hashlib
+from contextlib import contextmanager
+from tempfile import TemporaryFile
+
+from fruitfly_agent.core.data_model import MediaBlock, ResourceMediaSource
 from fruitfly_agent.core.extensions.protocols import SessionLike
 from .artifacts import DataArtifactStore, DataArtifactRef
 
@@ -48,3 +53,52 @@ class SessionMedia:
     def read(self, resource_id: str) -> bytes:
         self.size(resource_id)
         return self.store.read_bytes(resource_id)
+
+    @contextmanager
+    def stage(self, block: MediaBlock, raw: bytes, origin: str):
+        """Freeze authorized bytes until acceptance. Closing discards uncommitted data."""
+        if not isinstance(block.source, ResourceMediaSource) or block.metadata is None:
+            raise ValueError("staging requires a resource reference")
+        if not isinstance(origin, str) or not origin.strip():
+            raise ValueError("missing media origin")
+        if (len(raw) != block.metadata.size_bytes
+                or "sha256:" + hashlib.sha256(raw).hexdigest() != block.source.resource_id):
+            raise ValueError("staged media differs from reference")
+        size, identity = block.metadata.size_bytes, block.source.resource_id
+        with TemporaryFile() as stream:
+            stream.write(raw)
+            del raw
+
+            def commit():
+                stream.seek(0)
+                data = stream.read(size + 1)
+                if "sha256:" + hashlib.sha256(data).hexdigest() != identity:
+                    raise ValueError("staged media integrity failure")
+                return self.put(data, block.media_type, origin)
+
+            yield commit
+
+    def resolve(self, block: MediaBlock, *, limit: int) -> bytes:
+        """Resolve only a granted reference with matching size, type and digest."""
+        if not isinstance(block.source, ResourceMediaSource) or block.metadata is None:
+            raise ValueError("expected a media reference")
+        identity = block.source.resource_id
+        size = self.size(identity)
+        if size != block.metadata.size_bytes or self.grants[identity].media_type != block.media_type:
+            raise ValueError("media reference differs from grant")
+        if type(limit) is not int or size > limit:
+            raise ValueError("media exceeds resolution limit")
+        with self.open(identity) as stream:
+            data = stream.read(size + 1)
+        if len(data) != size or "sha256:" + hashlib.sha256(data).hexdigest() != identity:
+            raise ValueError("media integrity failure")
+        return data
+
+    def accept_from(self, parent: SessionMedia, resource_id: str) -> str:
+        """Accept one host-selected artifact from a granted parent Session."""
+        parent.size(resource_id)
+        if parent.session is self.session or parent.store is not self.store:
+            raise ValueError("delegation requires a separate Session on the shared artifact store")
+        ref = parent.grants[resource_id]
+        self.store.verify(ref)
+        return self._grant(ref, "delegated-media")

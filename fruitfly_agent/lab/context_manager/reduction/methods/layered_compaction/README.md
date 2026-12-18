@@ -11,7 +11,7 @@ is resolved in this mode.
 
 | Stage | Trigger and behavior |
 |---|---|
-| Preview old results | Eligible long text tool results become head/tail previews with an original-message URI; preserve status and call/result pairing. Recent groups stay intact unless an oversized request requires previews. Image results retain their original content. |
+| Preview old results | Eligible long text tool results become head/tail previews with an original-message URI; preserve status and call/result pairing. Recent groups stay intact unless an oversized request requires previews. Image and audio results retain their original content. |
 | Archive history | At the shared budget's `trigger_ratio`, aim for its `target_ratio`. Keep the first user task, three latest user inputs and recent complete groups; replace earlier history with an immutable manifest and readback instructions. |
 | Summarize evidence | Hybrid mode only: one bounded request over supplied evidence. Oversized entries become explicit source references; the representation ledger distinguishes supplied text, previews and references. |
 | Commit | Propose only a smaller fitting request. Core checks final measurement, pairing, replay permission, revision and cancellation before durable commit. |
@@ -104,3 +104,7 @@ the active projection. There is no semantic retrieval or background memory job.
 Use [defaults.yaml](defaults.yaml) for this method. See the
 [shared optimization rules](../../README.md#optimize-policy) for grants,
 frozen values and protected fields.
+
+Older tool groups with scoped media read paths can replace binary observations
+with attributed reread notices. Recent groups and original Session entries
+retain their media. A content digest alone gives no authority to read bytes.

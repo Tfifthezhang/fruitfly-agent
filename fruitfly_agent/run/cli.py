@@ -93,11 +93,11 @@ async def run_cli(args: argparse.Namespace) -> int:
     cwd = Path(args.cwd).resolve() if args.cwd else Path.cwd().resolve()
     application: AgentApplication | None = None
     try:
-        images = getattr(args, 'image', None) or []
-        single_task = bool(args.task or images)
+        attachments = getattr(args, 'attachments', None) or [('--image', p) for p in (getattr(args, 'image', None) or [])]
+        single_task = bool(args.task or attachments)
         configure = getattr(args, 'configure', False)
         if configure and single_task:
-            raise ValueError('--configure requires interactive mode; omit the task and --image')
+            raise ValueError('--configure requires interactive mode; omit the task, --attach and --image')
         if args.approve_tools and (not single_task or args.resume):
             raise ValueError("--approve-tools requires a new non-interactive task")
         unrestricted = getattr(args, "unrestricted", False)
@@ -146,9 +146,13 @@ async def run_cli(args: argparse.Namespace) -> int:
             )
         if single_task:
             content: UserContent = args.task
-            if images:
+            if attachments:
                 content = [TextBlock(args.task)] if args.task else []
-                content.extend(application.load_attachment(path) for path in images)
+                for option, path in attachments:
+                    block = application.load_attachment(path)
+                    if option == "--image" and block.type != "image":
+                        raise ValueError("--image requires an image file")
+                    content.append(block)
             application.validate_input(content)
             renderer = TerminalRenderer(sys.stdout)
             event_stream = None
@@ -429,7 +433,7 @@ def create_parser() -> argparse.ArgumentParser:
         "task",
         nargs="?",
         default="",
-        help="task to run; omit task and --image to enter interactive mode",
+        help="task to run; omit task, --attach and --image to enter interactive mode",
     )
     parser.add_argument(
         "--resume",
@@ -443,7 +447,14 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--unrestricted", action="store_true",
                         help="disable application tool permission checks for a fresh task in an externally isolated environment")
     parser.add_argument("--cwd", default=None, help="working directory")
-    parser.add_argument('--image', action='append', default=[], metavar='PATH',
+    class AttachmentAction(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            namespace.attachments = [*namespace.attachments, (option_string, values)]
+
+    parser.set_defaults(attachments=[])
+    parser.add_argument('--attach', action=AttachmentAction, metavar='PATH',
+                        help='attach local media in argument order, repeat for multiple files')
+    parser.add_argument('--image', action=AttachmentAction, metavar='PATH',
                         help='attach a local PNG/JPEG/GIF/WebP image; repeat for multiple images; paths resolve from --cwd')
     parser.add_argument(
         "--session",

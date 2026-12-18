@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fruitfly_agent.core.data_model import MediaCapabilities
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping
@@ -54,7 +55,7 @@ class AssemblyContext:
     model_roles: Mapping[str, str] = field(default_factory=dict)
     model_metadata: Mapping[str, Any] = field(default_factory=dict)
     media_streams: ResourceStreams | None = None
-    vision: bool = True
+    media_capabilities: MediaCapabilities | None = None
     media_writer: Callable[[bytes, str, str], str] | None = None
     media_reader: Callable[[str], bytes] | None = None
     resources: Any = None
@@ -173,6 +174,8 @@ def assemble_lab(
         for item in resolved for key in item.definition.execution_fields})
     state = AssemblyState(config=base_config).with_component('readable-resources', resources)
     if context.media_reader is not None:
+        from fruitfly_agent.lab.tools.media import attachment
+        state = state.with_component('attachment-reader', attachment)
         from fruitfly_agent.lab.tools.media_resources import MediaResourceView
         state = state.with_component('media-resource-view', MediaResourceView(resources, context.media_reader, context.media_writer, context.media_streams))
     if catalog.bootstrap is not None:

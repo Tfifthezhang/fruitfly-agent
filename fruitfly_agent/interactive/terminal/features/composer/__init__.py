@@ -6,7 +6,7 @@ import re
 import shlex
 from typing import Callable
 
-from fruitfly_agent.interactive.contracts.inputs import ImageAttachment, UserContent, TextBlock, image_input, normalize_input
+from fruitfly_agent.interactive.contracts.inputs import ImageAttachment, MediaAttachment, UserContent, TextBlock, image_input, normalize_input
 
 
 @dataclass
@@ -14,11 +14,11 @@ class ImageItem:
     start: int
     end: int
     label: str
-    image: ImageAttachment
+    image: MediaAttachment
 
 
 class Composer:
-    def __init__(self, loader: Callable[[str], ImageAttachment] | None,
+    def __init__(self, loader: Callable[[str], MediaAttachment] | None,
                  clipboard: Callable[[], ImageAttachment | None] | None = None) -> None:
         self.loader = loader
         self.clipboard = clipboard
@@ -69,11 +69,11 @@ class Composer:
         self.items = kept
         self.text = text
 
-    def _insert(self, start: int, end: int, image: ImageAttachment, label: str) -> tuple[str, int]:
+    def _insert(self, start: int, end: int, image: MediaAttachment, label: str) -> tuple[str, int]:
         normalize_input([*(v.image for v in self.items), image])
         self.serial += 1
         short = ''.join(c for c in label.rsplit('/', 1)[-1] if c.isprintable())[:40]
-        token = f'[Image #{self.serial}] ({short})'
+        token = f'[{image.type.capitalize()} #{self.serial}] ({short})'
         self._sync(self.text[:start] + token + self.text[end:])
         self.items.append(ImageItem(start, start + len(token), label, image))
         self.items.sort(key=lambda v: v.start)
@@ -120,7 +120,7 @@ class Composer:
 
     @staticmethod
     def _image_path(path: str) -> bool:
-        return path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp'))
+        return path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.m4a', '.mp3', '.wav', '.flac', '.mp4'))
 
     def paste(self, text: str, cursor: int, payload: str) -> tuple[str, int]:
         self._sync(text)
@@ -159,7 +159,7 @@ class Composer:
             notice, self.notice = self.notice, ''
             raise ValueError(notice)
         # Markers only denote images when backed by actual selected items.
-        content: list[TextBlock | ImageAttachment] = []
+        content: list[TextBlock | MediaAttachment] = []
         cursor = 0
         for item in self.items:
             if item.start > cursor:

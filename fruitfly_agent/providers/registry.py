@@ -213,7 +213,9 @@ def default_registry(*,
         http_client=http_client_factory(spec) if http_client_factory else None,
         api_key=key, model=spec.model, base_url=spec.provider.base_url,
         max_output_tokens=spec.max_output_tokens, service=spec.service,
-        vision=spec.capabilities.vision,
+        vision=spec.capabilities.vision, audio=spec.capabilities.audio,
+        media_capabilities=spec.media_capabilities,
+        audio_data_url=spec.media.get("audio", {}).get("encoding") == "data_url",
         parallel_tool_calls=spec.capabilities.parallel_tool_calls,
         **spec.transport, **spec.parameters), default=True)
     return registry

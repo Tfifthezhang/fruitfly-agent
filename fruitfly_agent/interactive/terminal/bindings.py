@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Protocol
-from fruitfly_agent.interactive.contracts.inputs import ImageAttachment, UserContent
+from fruitfly_agent.interactive.contracts.inputs import ImageAttachment, MediaAttachment, UserContent
 
 from fruitfly_agent.interactive.contracts.events import EventSink
 from fruitfly_agent.interactive.contracts.models import InteractiveStatus
@@ -35,7 +35,7 @@ class TerminalBindings:
     authorization: Callable
     enable_authorization: Callable | None
     apply_configuration: Callable[[], Awaitable[None]] | None = None
-    load_attachment: Callable[[str], ImageAttachment] | None = None
+    load_attachment: Callable[[str], MediaAttachment] | None = None
     clipboard_image: Callable[[], ImageAttachment | None] | None = None
     validate_input: Callable[[UserContent], UserContent] | None = None
     operations: Callable | None = None

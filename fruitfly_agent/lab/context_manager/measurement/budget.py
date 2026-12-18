@@ -9,6 +9,7 @@ import math
 import hashlib
 
 from fruitfly_agent.core.context.budget import InputMeasurement, request_identity
+from fruitfly_agent.core.data_model.messages import AudioBlock, VideoBlock
 from fruitfly_agent.core.data_model import ImageBlock
 from fruitfly_agent.core.errors import FatalError
 from fruitfly_agent.core.context.tasks import bounded_call
@@ -126,9 +127,15 @@ class MeasurementService:
         self.raw[identity] = (key, raw)
         while len(self.raw) > 256: self.raw.pop(next(iter(self.raw)))
         uncertain = {'protocol-framing'}
-        if any(isinstance(b, ImageBlock) for m in view.messages
+        if any(isinstance(b, ImageBlock) for m in estimation_view.messages
                if not isinstance(getattr(m, 'content', None), str) for b in getattr(m, 'content', ())):
             uncertain.add('image-estimate')
+        if any(isinstance(b, AudioBlock) for m in estimation_view.messages
+               if not isinstance(getattr(m, 'content', None), str) for b in getattr(m, 'content', ())):
+            uncertain.add('audio-estimate')
+        if any(isinstance(b, VideoBlock) for m in estimation_view.messages
+               if not isinstance(getattr(m, 'content', None), str) for b in getattr(m, 'content', ())):
+            uncertain.add('video-estimate')
         if key[-1]: uncertain.add('opaque-continuation')
         margin = max(self.config.margin_tokens, math.ceil(value * self.config.margin_ratio))
         return InputMeasurement(value, self.config.token_estimator, 'heuristic', identity, output, margin, tuple(sorted(uncertain)))

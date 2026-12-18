@@ -8,7 +8,7 @@ Persist immutable text, candidate records, and readable outputs. Storage validat
 |---|---|
 | [sessions.py](sessions.py): `SessionLeases` | Share one exclusive Session writer during serialized runtime replacement |
 | [artifacts.py](artifacts.py): `DataArtifactStore` | Store and verify immutable text and binary bytes under SHA-256 identities |
-| [media.py](media.py): `SessionMedia` | Session-granted media resources, recorded origin/size/type and recovery hash validation |
+| [media.py](media.py): `SessionMedia` | `stage` freezes authorized bytes until its commit callback runs. Closing the context releases temporary data. `resolve` checks Session grants, MIME, size, byte limit and SHA-256. Recovery verifies recorded artifacts. A host may call `child.accept_from(parent, resource_id)` for a single verified artifact on the shared store. This does not copy other grants. |
 | [prompts.py](prompts.py): `resolve_base_prompt` | Resolve built-in or stored prompt contents without assembly |
 | [candidates.py](candidates.py): `CandidateRecord`, `CandidateStore` | Create, read, update, replace, and delete records |
 | [improvement_runs.py](improvement_runs.py): `ImprovementRunStore` | Atomic experiment summaries and verified journal reads, scoped to configuration/profile |

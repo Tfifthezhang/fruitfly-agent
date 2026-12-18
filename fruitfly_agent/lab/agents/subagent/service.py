@@ -7,7 +7,8 @@ import json
 import math
 import time
 from uuid import uuid4
-from fruitfly_agent.core.data_model import AssistantMessage, CustomMessage, ToolResultMessage
+from collections.abc import Sequence
+from fruitfly_agent.core.data_model import AgentMessage, AssistantMessage, CustomMessage, ToolResultMessage
 from fruitfly_agent.core.extensions.hooks import BEFORE_REQUEST, HookRegistry
 from fruitfly_agent.core.loop import run_agent_loop
 from fruitfly_agent.core.errors import FatalError
@@ -278,7 +279,7 @@ class SubagentService:
                     error = 'cleanup_failed'
             row = self.store.rows[run_id]
             summary = ''
-            current_messages = ()
+            current_messages: Sequence[AgentMessage] = ()
             if result is not None:
                 current_messages = result.canonical_messages[runtime.initial_messages:] if runtime else ()
                 summary = next((m.text for m in reversed(current_messages) if isinstance(m, AssistantMessage)), '')

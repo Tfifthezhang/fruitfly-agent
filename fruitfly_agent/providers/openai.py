@@ -31,7 +31,7 @@ from fruitfly_agent.core.model_stream import (
     ToolCallStart,
 )
 from .openai_codec import convert_to_openai
-from .media import MediaInput, project_images
+from .media import MediaInput, project_media
 from .replay import ReplayBinding, wire_value
 from .request_options import validate_request_options
 from .services import service_definition
@@ -182,7 +182,7 @@ class OpenAIProvider(MediaInput):
             request.pop('store')
         effective = replace(view, model=view.model or self.model)
         self._service.validate(self.protocol, effective.model, self.request_options)
-        prefix = convert_to_openai(project_images(view.messages, self.vision), replay=self._replay.reader(effective, tools))
+        prefix = convert_to_openai(project_media(view.messages, self.vision, resolve=self.resolve_media), replay=self._replay.reader(effective, tools))
         request['input'] = prefix
 
         if self.request_policy is not None:
@@ -195,7 +195,7 @@ class OpenAIProvider(MediaInput):
         return supports_count(self)
 
     def input_estimation_messages(self, view: ProviderView) -> list[AgentMessage]:
-        return project_images(view.messages, self.vision)
+        return project_media(view.messages, self.vision, resolve=self.resolve_media, measure=True)
 
     def effective_output_limit(self, view: ProviderView) -> int:
         return min(self.max_output_tokens, view.max_tokens) if view.max_tokens > 0 else self.max_output_tokens

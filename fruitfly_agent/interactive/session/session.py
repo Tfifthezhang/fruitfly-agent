@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Callable
 
 from fruitfly_agent.core.config import AgentLoopConfig
-from fruitfly_agent.core.data_model import AgentLoopResult, AgentMessage, UserMessage, ImageBlock, TextBlock
+from fruitfly_agent.core.data_model import AgentLoopResult, AgentMessage, UserMessage, ImageBlock, TextBlock, InputBlock, MediaBlock, MediaCapabilities, ResourceMediaSource
+import base64
 from fruitfly_agent.core.data_model.media import UserContent, normalize_input, input_label, image_bytes
 from fruitfly_agent.core.context import ContextPipeline
 from fruitfly_agent.core.extensions.protocols import SessionLike
@@ -57,14 +58,16 @@ class InteractiveSession:
         event_sink: EventSink | None = None,
         run_loop: RunLoop = run_agent_loop,
         trace_capacity: int = 200,
-        load_attachment: Callable[[str], ImageBlock] | None = None,
+        load_attachment: Callable[[str], MediaBlock] | None = None,
         register_media: Callable[[bytes, str, str], str] | None = None,
         vision: bool | None = None,
+        media_capabilities: MediaCapabilities | None = None,
     ) -> None:
         self._messages = list(messages)
         self._load_attachment = load_attachment
         self._register_media = register_media
         self._vision = vision
+        self._media_capabilities = media_capabilities
         self._run_loop = run_loop
         self._working_directory = str(Path(working_directory).resolve())
         self._session_path = str(session_path)
@@ -165,6 +168,10 @@ class InteractiveSession:
 
     def validate_input(self, prompt: UserContent) -> UserContent:
         prompt = normalize_input(prompt, vision=self._vision)
+        if isinstance(prompt, list) and self._media_capabilities is not None:
+            for block in prompt:
+                if isinstance(block, MediaBlock) and not self._media_capabilities.accepts(block.media_type):
+                    raise ValueError("active model cannot receive this media")
         validate = getattr(self._config.provider, 'validate_input', None)
         if callable(validate):
             validate(prompt)
@@ -174,7 +181,7 @@ class InteractiveSession:
     def attachments_available(self) -> bool:
         return self._load_attachment is not None
 
-    def load_attachment(self, path: str) -> ImageBlock:
+    def load_attachment(self, path: str) -> MediaBlock:
         if self._load_attachment is None:
             raise ValueError('this host does not provide a local attachment reader')
         image = self._load_attachment(path)
@@ -183,8 +190,13 @@ class InteractiveSession:
 
     def _user_message(self, prompt: UserContent) -> UserMessage:
         if self._register_media is not None and isinstance(prompt, list):
-            blocks: list[TextBlock | ImageBlock] = []
+            blocks: list[InputBlock] = []
             for block in prompt:
+                if isinstance(block, MediaBlock) and not isinstance(block, ImageBlock):
+                    raw = base64.b64decode(block.data, validate=True)
+                    identity = self._register_media(raw, block.media_type, "user-attachment")
+                    blocks.append(type(block)(source=ResourceMediaSource(identity), media_type=block.media_type, metadata=block.metadata))
+                    continue
                 blocks.append(block)
                 if isinstance(block, ImageBlock):
                     resource = self._register_media(image_bytes(block), block.media_type, 'user-attachment')

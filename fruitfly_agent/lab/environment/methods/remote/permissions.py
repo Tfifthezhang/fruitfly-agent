@@ -52,6 +52,15 @@ class GuardedSshEnv(GuardedEnv):
         super().__init__(backend, authorizer)
         self.cwd = backend.cwd
 
+    async def authorize_original(self, call_id, path, signal):
+        """Apply the existing retention policy after content inspection identifies media."""
+        from fruitfly_agent.core.tool_runtime.authorization import AuthorizationRequest, ToolPermission
+        request = AuthorizationRequest(call_id, "read", {"path": path, "view": "resource"},
+                                       ToolPermission("read", ("path",)))
+        async with self.authorizer.authorize(request, signal=signal) as decision:
+            if not decision.allowed:
+                raise PermissionError(decision.reason)
+
     def _temp(self, prefix, suffix=None):
         try:
             self.authorizer.check(self.cwd + '/.fruitfly/tmp', 'write')

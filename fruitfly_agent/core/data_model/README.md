@@ -14,6 +14,8 @@ Shared message, context, and runtime values. This module performs no I/O and imp
 
 | Rule | Meaning |
 |---|---|
+| [media_capabilities.py](media_capabilities.py) | Immutable MIME sets, input limits, metadata, inline Base64 and SHA-256 resource references. A reference grants no access. |
+| Mixed records | User and tool messages preserve ordered text, images, audio and video. Structured blocks require a source and matching metadata. Legacy flat image and audio records remain readable. Fresh timed attachments require bounded inline content and duration. Session grants are checked by the host. |
 | Message serialization | Used by [Session](../session/README.md); field changes require compatibility tests. |
 | Context decisions | Proposals committed by Core, not by algorithms. |
 | Optional cancellation signal | Run-local `asyncio.Event`, default `None`; not persisted or restored. |

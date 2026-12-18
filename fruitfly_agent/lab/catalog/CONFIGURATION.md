@@ -19,6 +19,7 @@ algorithm-specific parsing to Run, the terminal or Eval.
 | Completed assessment and comparison | [Assessment](../improvement/assessment/README.md) owns measured and model-based methods. |
 | Task execution | Execution registry |
 | Model protocol | Providers |
+| Media reads | Run supplies the executor's [input capabilities](../../providers/PROVIDER_GUIDE.md#send-audio-from-file-reads) through `AssemblyContext.media_capabilities`. Tool instructions cannot grant it. |
 
 These implementations keep their own execution interfaces. Shared configuration
 declarations provide discovery, validation and composition, not one universal
@@ -471,7 +472,11 @@ process options outside tool arguments for synchronous and managed commands.
 
 ## Configure optional progress capabilities
 
+See [message review](../agents/task_management/README.md#handle-new-messages-before-completion) and [single-step withdrawal](../agents/task_management/README.md#withdraw-one-explicit-step) for the existing task-management tools. Pending changes trigger review independently of the evidence interval.
+
 [Task management](../agents/task_management/README.md) owns the H tools and state transitions. [Verification](../agents/verification/README.md) and [focused context](../context_manager/augmentation/task_context/README.md) require that owner. [Selective externalization](../context_manager/externalization/methods/selective/README.md) requires the read tool and occupies the externalization group. Each uses its registered defaults, workspace references and the shared candidate materializer.
+
+The editable planning instructions guide retries. Custom instructions preserve the [item ID and dependency rules](../agents/task_management/README.md#correct-a-rejected-plan) in the tool schema and runtime validator.
 
 ## Bind task capabilities
 

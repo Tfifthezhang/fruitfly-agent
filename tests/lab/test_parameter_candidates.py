@@ -298,6 +298,7 @@ class ParameterCandidateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_read_candidate_changes_observed_frames_in_isolated_mounts(self):
         from contextlib import nullcontext
+        from fruitfly_agent.core.data_model import MediaCapabilities
         from enum import IntFlag
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -331,7 +332,7 @@ class ParameterCandidateTests(unittest.IsolatedAsyncioTestCase):
                 (root / "clip").write_bytes(bytes(4) + b"ftypisom" + bytes(32))
                 result = assemble_lab(AgentLoopConfig(FauxProvider()), catalog=catalog,
                     selections=load_system_config(path).select().mechanisms,
-                    context=AssemblyContext(root, None, "", lambda *a: None, vision=False))
+                    context=AssemblyContext(root, None, "", lambda *a: None, media_capabilities=MediaCapabilities()))
                 tool = next(t for t in result.config.tools if t.name == "read")
                 with patch("fruitfly_agent.lab.tools.media.previews._open_container",
                            return_value=nullcontext(container)):

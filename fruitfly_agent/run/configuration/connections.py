@@ -224,9 +224,10 @@ class RunModelConnections:
             authored = yaml.safe_load(path.read_text()).get('models', {}).get(alias)
             if authored is not None:
                 changes = {key: entry[key] for key in ('context_window', 'max_output_tokens', 'capabilities')}
-                previous_parallel = authored.get('capabilities', {}).get('parallel_tool_calls')
-                if previous_parallel is not None:
-                    changes['capabilities']['parallel_tool_calls'] = previous_parallel
+                previous = authored.get('capabilities', {})
+                for name in ('parallel_tool_calls', 'input_modalities'):
+                    if name in previous:
+                        changes['capabilities'][name] = previous[name]
                 if parameters is not None:
                     previous_options = authored.get('parameters', {})
                     changes['parameters'] = {

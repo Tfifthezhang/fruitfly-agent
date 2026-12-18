@@ -33,7 +33,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-media = ["Pillow>=11", "av>=14", "pypdfium2>=4.30"]
+media = ["Pillow>=11", "av>=14"]
 gepa = ["gepa==0.1.4"]
 mcp = [
     "mcp==2.3.0",

@@ -19,7 +19,7 @@ decision before Run saves or applies the draft.
 
 ## Attach local images
 
-Use paste or a local file with a vision-capable model.
+Paste a clipboard image or select local images, audio and video using `@path` with a compatible model.
 See [image input and limits](COMMANDS.md#attach-local-images).
 
 ## Switch models and start fresh

@@ -9,7 +9,8 @@ from __future__ import annotations
 import base64
 from copy import deepcopy
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from .media_capabilities import MediaSource, InlineMediaSource, ResourceMediaSource, MediaMetadata, check_mime
 from typing import Any, Literal
 
 # ---------------------------------------------------------------------------
@@ -64,23 +65,83 @@ class ToolCallBlock:
 
 
 @dataclass(frozen=True)
-class ImageBlock:
-    data: str  # base64-encoded image bytes
-    media_type: str
-    type: str = "image"
+class _Media:
+    data: str = field(default="", repr=False)
+    media_type: str = ""
+    metadata: MediaMetadata | None = None
+    source: MediaSource | None = field(default=None, kw_only=True)
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"type": "image", "data": self.data, "media_type": self.media_type}
+    def __post_init__(self):
+        if isinstance(self.data, MediaSource):
+            if self.source is not None:
+                raise ValueError("duplicate media source")
+            object.__setattr__(self, "source", self.data)
+            object.__setattr__(self, "data", "")
+        if self.source is None and self.metadata is None and self.type != "video":
+            # Historical flat records are validated at the adapter boundary.
+            if not isinstance(self.data, str) or not isinstance(self.media_type, str):
+                raise ValueError("invalid historical media")
+            return
+        if not isinstance(self.source, MediaSource) or not isinstance(self.metadata, MediaMetadata):
+            raise ValueError("media requires source and metadata")
+        check_mime(self.media_type, self.type)
+        meta = self.metadata
+        if self.data != "":
+            raise ValueError("duplicate media data")
+        if isinstance(self.source, InlineMediaSource):
+            if self.source.size_bytes != meta.size_bytes:
+                raise ValueError("media size mismatch")
+            if self.type == "image" and meta.size_bytes > 10 * 1024**2:
+                raise ValueError("image exceeds 10 MiB")
+            object.__setattr__(self, "data", self.source.data)
+        if self.type != "video" and meta.has_audio is not None:
+            raise ValueError("has_audio requires video")
+        if self.type == "audio" and (meta.width or meta.height):
+            raise ValueError("audio cannot have dimensions")
+        if self.type == "image" and (meta.duration_seconds or meta.sample_rate or meta.channels):
+            raise ValueError("invalid image metadata")
+
+    def to_dict(self):
+        record = {"type": self.type, "media_type": self.media_type}
+        if self.source is None:
+            return dict(record, data=self.data)
+        return dict(record, source=asdict(self.source), metadata=asdict(self.metadata))
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "ImageBlock":
-        return cls(
-            data=str(d.get("data") or ""),
-            media_type=str(d.get("media_type") or ""),
-        )
+    def from_dict(cls, d):
+        if set(d) == {"type", "media_type", "data"} and cls is not VideoBlock:
+            return cls(d["data"], d["media_type"])
+        if set(d) != {"type", "media_type", "source", "metadata"}:
+            raise ValueError("invalid media record")
+        source = d["source"]
+        if not isinstance(source, dict) or source.get("kind") not in ("inline", "resource"):
+            raise ValueError("invalid media source")
+        factory = InlineMediaSource if source["kind"] == "inline" else ResourceMediaSource
+        try:
+            return cls(source=factory(**source), media_type=d["media_type"], metadata=MediaMetadata(**d["metadata"]))
+        except TypeError:
+            raise ValueError("invalid media fields") from None
 
 
-ContentBlock = TextBlock | ThinkingBlock | ToolCallBlock | ImageBlock
+@dataclass(frozen=True)
+class ImageBlock(_Media):
+    type: Literal["image"] = field(default="image", init=False)
+
+
+@dataclass(frozen=True)
+class AudioBlock(_Media):
+    media_type: str = "audio/wav"
+    type: Literal["audio"] = field(default="audio", init=False)
+
+
+@dataclass(frozen=True)
+class VideoBlock(_Media):
+    type: Literal["video"] = field(default="video", init=False)
+
+
+MediaBlock = ImageBlock | AudioBlock | VideoBlock
+InputBlock = TextBlock | MediaBlock
+ContentBlock = InputBlock | ThinkingBlock | ToolCallBlock
 
 
 def block_from_dict(d: dict[str, Any]) -> ContentBlock:
@@ -91,8 +152,14 @@ def block_from_dict(d: dict[str, Any]) -> ContentBlock:
         return ThinkingBlock.from_dict(d)
     if t == "toolCall":
         return ToolCallBlock.from_dict(d)
+    if t == "audio":
+        return AudioBlock.from_dict(d)
+    if t == "video":
+        return VideoBlock.from_dict(d)
     if t == "image":
         return ImageBlock.from_dict(d)
+    if "source" in d or "data" in d or "metadata" in d:
+        raise ValueError("unrecognized media record")
     return TextBlock(text=str(d))
 
 
@@ -155,9 +222,13 @@ CUSTOM_KIND_BRANCH = "branchSummary"
 
 @dataclass(frozen=True)
 class UserMessage:
-    content: str | list[TextBlock | ImageBlock]
+    content: str | list[InputBlock]
     timestamp: float = 0.0
     role: str = "user"
+
+    def __post_init__(self):
+        if not isinstance(self.content, str) and any(not isinstance(b, InputBlock) for b in self.content):
+            raise ValueError("invalid user content")
 
     def to_dict(self) -> dict[str, Any]:
         if isinstance(self.content, str):
@@ -172,10 +243,9 @@ class UserMessage:
         if isinstance(content, str):
             return cls(content=content, timestamp=float(d.get("timestamp") or 0))
         blocks = [block_from_dict(b) for b in (content or []) if isinstance(b, dict)]
-        kept: list[TextBlock | ImageBlock] = []
-        for b in blocks:
-            if isinstance(b, (TextBlock, ImageBlock)):
-                kept.append(b)
+        if any(not isinstance(b, InputBlock) for b in blocks):
+            raise ValueError("invalid user content")
+        kept = [b for b in blocks if isinstance(b, InputBlock)]
         return cls(content=kept, timestamp=float(d.get("timestamp") or 0))
 
 
@@ -190,6 +260,8 @@ class AssistantMessage:
     continue_turn: bool = False
 
     def __post_init__(self) -> None:
+        if any(isinstance(b, MediaBlock) for b in self.content):
+            raise ValueError("assistant cannot supply media")
         if type(self.continue_turn) is not bool:
             raise ValueError('continue_turn must be boolean')
         if self.provider_state is not None:
@@ -229,6 +301,8 @@ class AssistantMessage:
         kept: list[TextBlock | ThinkingBlock | ToolCallBlock] = [
             b for b in content if isinstance(b, (TextBlock, ThinkingBlock, ToolCallBlock))
         ]
+        if len(kept) != len(content):
+            raise ValueError("invalid assistant content")
         sr = str(d.get("stopReason") or "pending")
         if sr not in ("pending", "stop", "length", "toolUse", "error", "aborted"):
             sr = "stop"
@@ -246,11 +320,15 @@ class AssistantMessage:
 @dataclass(frozen=True)
 class ToolResultMessage:
     tool_call_id: str
-    content: list[TextBlock | ImageBlock] = field(default_factory=list)
+    content: list[InputBlock] = field(default_factory=list)
     is_error: bool = False
     terminate: bool = False
     timestamp: float = 0.0
     role: str = "toolResult"
+
+    def __post_init__(self):
+        if any(not isinstance(b, InputBlock) for b in self.content):
+            raise ValueError("invalid tool content")
 
     @property
     def text(self) -> str:
@@ -269,8 +347,10 @@ class ToolResultMessage:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "ToolResultMessage":
         content = [block_from_dict(b) for b in (d.get("content") or []) if isinstance(b, dict)]
-        kept: list[TextBlock | ImageBlock] = [
-            b for b in content if isinstance(b, (TextBlock, ImageBlock))
+        if any(not isinstance(b, InputBlock) for b in content):
+            raise ValueError("invalid tool content")
+        kept: list[InputBlock] = [
+            b for b in content if isinstance(b, InputBlock)
         ]
         return cls(
             tool_call_id=str(d.get("toolCallId") or ""),
@@ -325,10 +405,14 @@ def message_from_dict(d: dict[str, Any]) -> AgentMessage:
 
 @dataclass(frozen=True)
 class AgentToolResult:
-    content: list[TextBlock | ImageBlock] = field(default_factory=list)
+    content: list[InputBlock] = field(default_factory=list)
     details: dict[str, Any] = field(default_factory=dict)
     terminate: bool = False
     is_error: bool = False
+
+    def __post_init__(self):
+        if any(not isinstance(b, InputBlock) for b in self.content):
+            raise ValueError("invalid tool content")
 
     @classmethod
     def error(cls, message: str, *, terminate: bool = False) -> "AgentToolResult":
@@ -376,6 +460,10 @@ __all__ = [
     "ThinkingBlock",
     "ToolCallBlock",
     "ImageBlock",
+    "AudioBlock",
+    "VideoBlock",
+    "MediaBlock",
+    "InputBlock",
     "ContentBlock",
     "block_from_dict",
     "StopReason",

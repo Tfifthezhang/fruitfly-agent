@@ -15,7 +15,9 @@ from .registry import ProviderRegistry, default_registry
 CAPABILITY_OPTIONS = (
     ("tools", "Model tool calls; required by this harness", True),
     ("parallel_tool_calls", "Multiple tool calls in a single model response", False),
-    ("vision", "Image input supported by the model and endpoint", False),
+    ("input_modalities.image", "Image input supported by the model and endpoint", False),
+    ("input_modalities.audio", "Audio input with Chat Completions for timed file reads", False),
+    ("input_modalities.video", "Video input via Chat video_url on compatible endpoints", False),
     ("reasoning", "Reasoning capability; this declaration does not enable or disable model thinking", False),
     ("streaming", "Streaming responses; required by this harness", True),
 )
@@ -120,15 +122,22 @@ def model_entry(option_id: str, values, *, registry: ProviderRegistry | None = N
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key_env):
         raise ValueError("api_key_env must be a valid environment variable name")
     defaults = ModelCapabilities()
+    allowed = {"capabilities." + name for name, _, _ in CAPABILITY_OPTIONS}
+    if any(key.startswith("capabilities.") and key not in allowed for key in values):
+        raise ValueError("unsupported capability field")
     capabilities = {}
     for name, description, required in CAPABILITY_OPTIONS:
-        value = values.get(f"capabilities.{name}", str(initial.get(f"capabilities.{name}", getattr(defaults, name))).lower())
+        value = values.get(f"capabilities.{name}", str(initial.get(f"capabilities.{name}", getattr(defaults, name, False))).lower())
         if value not in ("true", "false"):
             raise ValueError(f"capabilities.{name} must be true or false")
         capabilities[name] = value == "true"
+    capabilities["input_modalities"] = ["text"] + [kind for kind in ("image", "audio", "video")
+        if capabilities.pop("input_modalities." + kind)]
     entry = dict(sdk=sdk, protocol=protocol, model=model, api_key_env=key_env,
                  context_window=context, max_output_tokens=output,
                  capabilities=capabilities, **setup_defaults(option_id, values))
+    if "video" in capabilities["input_modalities"]:
+        entry["media"] = {"video": {"encoding": "video_url"}}
     if url:
         entry["base_url"] = url
     ModelSpec.from_dict(profile, entry).require(tools=True, streaming=True)

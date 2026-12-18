@@ -35,8 +35,8 @@ def render_history_message(
                 parts.append(markdown.render(text))
             else:
                 parts.append(text.rstrip("\n") + "\n")
-        elif block.kind == "image":
-            parts.append(f"[Image attachment · {text}]\n")
+        elif block.kind in ("image", "audio", "video"):
+            parts.append(f"[{block.kind.capitalize()} attachment · {text}]\n")
         elif block.kind == "thinking":
             parts.append("[Reasoning omitted]\n")
         elif block.kind == "tool_call":

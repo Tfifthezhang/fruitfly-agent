@@ -1,8 +1,9 @@
 """Reconcile explicit claims without assigning meaning to free-form prose."""
 import re
+from ...transitions import ITEM_ID
 
 
-CLAIM = re.compile(r'\[\[(completed|verified|accepted):([A-Za-z][A-Za-z0-9_-]{0,47})\]\]')
+CLAIM = re.compile(rf'\[\[(completed|verified|accepted):({ITEM_ID})\]\]')
 CITATION = re.compile(r'(?<![\w/])session:[0-9]+\b')
 
 

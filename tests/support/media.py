@@ -22,7 +22,7 @@ def write_models(root, *, vision=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('models:\n  offline:\n    sdk: openai\n    protocol: chat-completions\n'
                     '    model: offline-model\n    api_key_env: TEST_KEY\n    context_window: 16000\n'
-                    '    max_output_tokens: 1024\n    capabilities:\n      vision: ' + str(vision).lower() + '\n')
+                    '    max_output_tokens: 1024\n    capabilities:\n      input_modalities: ' + ('[text, image]' if vision else '[text]') + '\n')
 
 
 class MediaHostFixture:

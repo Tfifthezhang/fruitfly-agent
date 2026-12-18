@@ -88,7 +88,7 @@ and original fields. Unsupported resources are not fetched automatically.
 Results are labelled as untrusted target data, not installed instructions.
 
 Artifacts can contain sensitive target data. Their size budget is checked after
-SDK decoding, so it is not a transport-memory or disk-quota guarantee. Images are
+SDK decoding, so it is not a transport-memory or disk-quota guarantee. PCM WAV audio up to 60 seconds can be supplied as a shared audio block. Other audio encodings and video extensions remain in the retained reply. Images are
 bounded by the reply byte budget, not the text display limit. The reader's issued
 reference set is transient; recovery does not restore access through that reader
 to prior-runtime results. Existing artifact files remain available to their owner.

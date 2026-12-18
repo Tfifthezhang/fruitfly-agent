@@ -24,8 +24,7 @@ See [Configuration](../../CONFIGURATION.md) and [Providers](../../fruitfly_agent
 
 With the [media extra](../../fruitfly_agent/lab/tools/media/README.md) installed,
 run `.venv/bin/python -m unittest tests.integration.media_readers` to check
-generated variable-delay GIFs, image regions, PDF page order and text-only
-fallback. These checks run offline without credentials or a model.
+generated variable-delay GIFs, image regions, M4A clips and rejection of document selectors. These checks run offline without credentials or a model.
 
 # Local model relay transport
 

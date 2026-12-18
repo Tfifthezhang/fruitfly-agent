@@ -84,7 +84,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
 
     def test_capabilities_checkboxes_persist_booleans_and_yaml_field_names(self):
         frontend = self.workspace.frontend("1", "1", "", "local", "offline-model", "", "8192", "1024", "",
-                                 "1", "5", "2", "3", "4", "2", "6", "", "2", "1")
+                                 "1", "7", "2", "3", "6", "2", "8", "", "2", "1")
         self.assertTrue(frontend.run().saved)
         spec = load_model_specs(self.workspace.root / ".fruitfly/models.yaml")["local"]
         self.assertTrue(spec.capabilities.tools)
@@ -98,7 +98,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('sdk: openai', rendered)
         self.assertIn('protocol: responses', rendered)
         self.assertIn("capabilities.parallel_tool_calls: false", rendered)
-        self.assertIn("capabilities.vision: true", rendered)
+        self.assertIn("capabilities.input_modalities.image: true", rendered)
         self.assertIn("streaming is required", rendered)
         self.assertNotIn("offline-placeholder", rendered)
 
@@ -270,7 +270,7 @@ class ModelSetupTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(spec.parameters, default_parameters(protocol))
                         import yaml
                         raw = yaml.safe_load((self.workspace.root / '.fruitfly/models.yaml').read_text())['models'][alias]
-                        self.assertEqual(tuple(raw), MODEL_FIELD_ORDER)
+                        self.assertEqual(tuple(raw), tuple(k for k in MODEL_FIELD_ORDER if k != "media"))
                         rendered = self.workspace.output.getvalue()
                         self.assertLess(rendered.index('Choose API protocol'), rendered.index('models.<name>'))
                         self.assertNotIn('Add model · sdk', rendered)

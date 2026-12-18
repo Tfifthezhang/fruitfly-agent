@@ -2,26 +2,25 @@
 
 [Up: Terminal features](../README.md)
 
-`Composer` owns selected frozen images and their ranges in an editable prompt.
+`Composer` owns selected frozen attachments and their ranges in an editable prompt.
 `transform` resolves explicit `@"path"` references or a standalone dropped path;
 `paste` handles quoted or shell-escaped multi-file drops; `paste_image` consumes an
 injected clipboard capability. `prepare` produces the existing UserContent blocks
-in prompt order. Literal marker text cannot reconstruct image selections.
+in prompt order. Literal marker text cannot reconstruct media selections.
 
 | Operation | Behavior |
 |---|---|
 | Ctrl+V | Read a clipboard image and insert a numbered marker |
-| Drop image paths | Validate files and insert markers at the cursor |
+| Drop media paths | Validate files and insert markers at the cursor |
 | Backspace/Delete | Remove an entire selected marker |
 | Left/Right | Move across a marker as one item |
-| Enter | Submit text/images; image-only prompts work |
+| Enter | Submit text and media in order, including attachment-only prompts |
 | Failed preflight | Keep the draft for editing or retry |
 | Successful submission, session switch, Ctrl+C | Clear pending input |
 
 The [I/O editor](../../io/README.md#adapt-structured-input) consumes generic atomic
 ranges and injected callbacks. It knows no image policy. Run supplies bounded
-[clipboard access](../../../../run/runtime/clipboard.py); the host's existing image
-reader resolves local paths and validates format, size and vision support.
+[clipboard access](../../../../run/runtime/clipboard.py); the host reader resolves local paths and validates format, size and input support.
 Platform clipboard support is optional; plain/readline input accepts paths.
 
 Selections are transient frontend state until ordinary Application submission.

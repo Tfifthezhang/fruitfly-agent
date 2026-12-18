@@ -1,6 +1,8 @@
 """Pure projection transforms. Original messages and tool effects stay intact."""
 from dataclasses import replace
-from fruitfly_agent.core.data_model import AssistantMessage, ToolResultMessage, UserMessage, TextBlock, ImageBlock
+from fruitfly_agent.core.data_model.messages import MediaBlock
+from fruitfly_agent.core.data_model import ResourceMediaSource
+from fruitfly_agent.core.data_model import AssistantMessage, ToolResultMessage, UserMessage, TextBlock
 from ....resources import public_message
 from .state import digest
 
@@ -36,9 +38,18 @@ def shrink_results(messages, items, prefix, config, *, force=False):
     changed = []
     for message in result:
         reference = originals.get(message.tool_call_id) if isinstance(message, ToolResultMessage) else None
+        if reference and message.tool_call_id not in protected and "resource://" in message.text:
+            media = [b for b in message.content if isinstance(b, MediaBlock)]
+            if media and all(isinstance(b.source, ResourceMediaSource) and b.source.resource_id[7:] in message.text
+                             for b in media):
+                archived = [TextBlock(f"[Archived {b.type} for call {message.tool_call_id}. "
+                                      "Use read with the supplied scoped reference to inspect it again.]")
+                            if isinstance(b, MediaBlock) else b for b in message.content]
+                changed.append(replace(message, content=archived))
+                continue
         if (reference and (force or message.tool_call_id not in protected)
                 and len(message.text) > max(config.tool_result_min_chars, config.preview_chars + 256)
-                and not any(isinstance(block, ImageBlock) for block in message.content)
+                and not any(isinstance(block, MediaBlock) for block in message.content)
                 and '[Archived tool result;' not in message.text):
             half = config.preview_chars // 2
             text = ('[Archived tool result; ' + ('failed' if message.is_error else 'succeeded') + ']\n'

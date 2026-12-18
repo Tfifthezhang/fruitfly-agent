@@ -1,6 +1,9 @@
 """Preserve complete MCP replies and expose bounded, attributed model content."""
 import json
-from fruitfly_agent.core.data_model import AgentToolResult, TextBlock, ImageBlock
+import base64
+import io
+import wave
+from fruitfly_agent.core.data_model import AgentToolResult, TextBlock, ImageBlock, InputBlock, AudioBlock, InlineMediaSource, MediaMetadata
 
 
 class ResultStore:
@@ -14,7 +17,7 @@ class ResultStore:
             return AgentToolResult.error('MCP result exceeds the configured byte budget; request a smaller result. Effects may have occurred.')
         reference = self.write_artifact(encoded)
         self.references.add(reference)
-        blocks: list[TextBlock | ImageBlock] = []
+        blocks: list[InputBlock] = []
         text: list[str] = []
         structured = reply.get('structuredContent')
         for block in reply.get('content', []):
@@ -28,6 +31,18 @@ class ResultStore:
                     except (ValueError, TypeError):
                         pass
                 text.append(value)
+            elif kind == "audio" and block.get("mimeType") == "audio/wav":
+                try:
+                    source = InlineMediaSource(block.get("data"))
+                    with wave.open(io.BytesIO(base64.b64decode(source.data, validate=True)), "rb") as wav:
+                        count, rate = wav.getnframes(), wav.getframerate()
+                        channels = wav.getnchannels()
+                        if not 0 < count <= rate * 60 or len(wav.readframes(count)) != count * channels * wav.getsampwidth():
+                            raise ValueError("invalid WAV")
+                        metadata = MediaMetadata(source.size_bytes, count/rate, sample_rate=rate, channels=channels)
+                    blocks.append(AudioBlock(source=source, media_type="audio/wav", metadata=metadata))
+                except (ValueError, EOFError, wave.Error):
+                    text.append("Invalid or oversized audio retained in the complete reply. No audio supplied.")
             elif kind == 'image':
                 blocks.append(ImageBlock(data=block['data'], media_type=block['mimeType']))
             else:

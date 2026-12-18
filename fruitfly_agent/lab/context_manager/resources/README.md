@@ -5,7 +5,7 @@
 Each selected reduction method owns one `SessionHistory` per runtime. Core Session retains
 canonical messages; the resource view exposes public text and immutable context
 artifacts through the existing `read` tool. Private thinking and Provider replay
-state are excluded. Images require their original image reader.
+state are excluded. Text history omits binary media. Use the original file reader for images, audio or video.
 
 | File | Responsibility |
 |---|---|

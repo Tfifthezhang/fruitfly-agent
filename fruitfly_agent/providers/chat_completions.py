@@ -6,12 +6,13 @@ import json
 from typing import Any, AsyncIterator
 import asyncio
 
-from fruitfly_agent.core.data_model import AgentMessage, AssistantMessage, ProviderView, TextBlock, ThinkingBlock, ToolCallBlock, Usage
+from fruitfly_agent.core.data_model import MediaCapabilities, AgentMessage, AssistantMessage, ProviderView, TextBlock, ThinkingBlock, ToolCallBlock, Usage
 from fruitfly_agent.core.errors import FatalError, TaggedError
 from fruitfly_agent.core.model_stream import StreamEvent, StreamDone, TextDelta, ThinkingDelta, ToolCallStart, ToolCallDelta
 from .openai import OpenAIProvider, classify_error
 from .chat_codec import convert_to_chat, chat_input_messages, ChatReasoning
-from .media import project_images
+from .media import project_media
+from fruitfly_agent.core.data_model.media import MAX_MEDIA_BYTES
 from .replay import wire_value
 from .transport import AttemptDeadline, close_transport, retry_details
 
@@ -20,15 +21,37 @@ class ChatCompletionsProvider(OpenAIProvider):
     protocol = 'chat-completions'
     continuation_namespace = 'openai-chat'
 
+    def __init__(self, *, audio: bool = False, audio_data_url: bool = False,
+                 media_capabilities: MediaCapabilities | None = None, resolve_media=None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.media_capabilities = media_capabilities
+        self.resolve_media = resolve_media
+        if media_capabilities is not None:
+            self.vision = media_capabilities.supports("image")
+            audio = media_capabilities.supports("audio")
+            if media_capabilities.video_types - {"video/mp4"}:
+                raise ValueError("unsupported video_url type")
+            if not audio_data_url and media_capabilities.audio_types - {"audio/wav", "audio/mpeg"}:
+                raise ValueError("unsupported input_audio type")
+        self.audio = audio
+        self.audio_data_url = audio_data_url
+
+    def input_measurement_scope(self) -> str:
+        return json.dumps([super().input_measurement_scope(), self.audio, self.audio_data_url,
+                           vars(self.media_capabilities) if self.media_capabilities else None], default=sorted, sort_keys=True)
+
     def input_estimation_messages(self, view: ProviderView) -> list[AgentMessage]:
-        return chat_input_messages(project_images(view.messages, self.vision))
+        return chat_input_messages(project_media(view.messages, self.vision, audio=self.audio,
+            capabilities=self.media_capabilities, resolve=self.resolve_media, measure=True))
 
     def _prepare_payload(self, view: ProviderView) -> tuple[dict[str, Any], ProviderView, list[dict[str, Any]], list[dict[str, Any]]]:
         effective = replace(view, model=view.model or self.model)
         self._service.validate(self.protocol, effective.model, self.request_options)
         tools = [{'type': 'function', 'function': {'name': t.name, 'description': t.description,
                   'parameters': t.parameters}} for t in view.tools if not t.hide_from_model]
-        prefix = convert_to_chat(project_images(view.messages, self.vision), replay=self._replay.reader(effective, tools))
+        prefix = convert_to_chat(project_media(view.messages, self.vision, audio=self.audio,
+                                 capabilities=self.media_capabilities, resolve=self.resolve_media),
+                                 audio_data_url=self.audio_data_url, replay=self._replay.reader(effective, tools))
         token_field = self._service.chat_token_field
         request: dict[str, Any] = {**self.request_options, 'model': effective.model,
             'messages': [{'role': 'system', 'content': view.system_prompt}, *prefix],
@@ -41,6 +64,15 @@ class ChatCompletionsProvider(OpenAIProvider):
                 request['parallel_tool_calls'] = self.parallel_tool_calls
         if self.request_policy is not None:
             request = self.request_policy.prepare(request, self.connection_session)
+        # Include the actual Chat envelope and any continuation fields. Stream the
+        # encoder chunks to avoid building a second copy of the complete request.
+        if any(isinstance(item.get("content"), list) for item in prefix):
+            ceiling = 4 * ((MAX_MEDIA_BYTES + 2) // 3) + 1024**2
+            size = 0
+            for chunk in json.JSONEncoder(ensure_ascii=False, separators=(",", ":")).iterencode(request):
+                size += len(chunk.encode("utf-8"))
+                if size > ceiling:
+                    raise FatalError("Encoded media request exceeds byte limit", details={"kind": "media_too_large"})
         return request, effective, tools, prefix
 
     async def _stream_once(self, view: ProviderView, signal: asyncio.Event | None,

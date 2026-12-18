@@ -119,10 +119,9 @@ input and redirected streams, use `@"local/image.png"`; a complete standalone
 image path is also accepted. Ordinary prose mentioning `file.png` and fenced code
 are not image selections.
 
-The input shows numbered image markers. Left/Right treats each selected marker as
-one item; Backspace/Delete removes it. Markers are backed by frozen image bytes;
-manually typing a marker does not attach a file. Enter submits text and images,
-including an image-only message. Rejected input stays editable for retry. Successful
+The input shows numbered attachment markers. Left/Right treats each selected marker as
+one item; Backspace/Delete removes it. Markers are backed by frozen file content;
+manually typing a marker does not attach a file. Enter submits text and media, including attachment-only messages. Rejected input stays editable for retry. Successful
 submission clears the draft; switching sessions or Ctrl+C clears pending input.
 
 Paths resolve in the local workspace even when tools execute over SSH. Clipboard
@@ -131,9 +130,10 @@ cannot read the client computer's clipboard. macOS uses osascript; Linux uses an
 available wl-paste or xclip. Missing clipboard support retains path input; no
 system tools are installed automatically. Plain/readline input uses paths.
 
-The host validates the active model's vision declaration and existing limits:
-eight images, 10 MiB each, 32 MiB combined; PNG, JPEG, GIF and WebP. Audio/video
-input is not implemented. See [Composer](features/composer/README.md) and
+The host validates declared modalities and accepts up to eight images,
+10 MiB per image and 32 MiB total media. Use `@"meeting recording.m4a"` or
+`@demo.mp4` for local audio or video. Long recordings can use
+[timed reads](../../lab/tools/media/README.md). See [Composer](features/composer/README.md) and
 [Run image input](../../run/README.md#submit-images). The CLI `--image` option
 remains available for one-shot tasks.
 

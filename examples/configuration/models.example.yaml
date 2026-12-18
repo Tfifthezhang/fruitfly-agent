@@ -19,7 +19,7 @@ models:
     capabilities:
       tools: true
       parallel_tool_calls: false
-      vision: false
+      input_modalities: [text]
       reasoning: true
       streaming: true
     parameters:
@@ -50,7 +50,7 @@ models:
     capabilities:
       tools: true
       parallel_tool_calls: false
-      vision: false
+      input_modalities: [text]
       reasoning: true
       streaming: true
     parameters:
