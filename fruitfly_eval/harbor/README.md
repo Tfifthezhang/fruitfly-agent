@@ -165,6 +165,13 @@ run the [installed-package check](../../examples/packaging/README.md); CI also
 executes its frozen-runtime check outside the checkout. A passing import does
 not establish model connectivity or verifier completion.
 
+At trial installation, the [Harbor bridge](../harbor_agent.py) copies
+`config.yaml`, `models.yaml` and `snapshot.json` to
+`/installed-agent/fruitfly/runtime`. It copies only the network policy and
+content-addressed artifacts listed in the snapshot. Missing inputs fail before
+the container probe. The native CLI checks the installed files against the
+snapshot before starting the Agent.
+
 ## Prepare verifier dependencies separately
 
 Dependency assets accept credential-free HTTPS or local `file:` URLs and require

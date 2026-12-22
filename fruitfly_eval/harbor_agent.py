@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import tempfile
 import uuid
@@ -35,6 +36,28 @@ try:
     from harbor.agents.capabilities import AgentCapabilities
 except ImportError:
     AgentCapabilities = None  # type: ignore[assignment,misc]
+
+
+def _bundle_files(config: Path, models: Path) -> list[tuple[Path, str]]:
+    """Select only the frozen inputs produced by prepare_runtime."""
+    root = config.parent
+    snapshot = root / "snapshot.json"
+    files = [(config, "config.yaml"), (models, "models.yaml"), (snapshot, "snapshot.json")]
+    for path, _ in files:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"installation runtime file is missing or invalid: {path}")
+    record = json.loads(snapshot.read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or record.get("schema_version") != 1:
+        raise ValueError("invalid installation snapshot")
+    for entry in record.get("resources", []):
+        name = entry.get("path") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"network\.yaml|artifacts/[0-9a-f]{64}", name):
+            raise ValueError("invalid installation resource path")
+        path = root / name
+        if path.resolve() != root.resolve() / name or not path.is_file():
+            raise ValueError(f"installation resource is missing or invalid: {name}")
+        files.append((path, name))
+    return files
 
 
 class FruitFlyHarborAgent(BaseInstalledAgent):  # type: ignore[misc]
@@ -78,21 +101,18 @@ class FruitFlyHarborAgent(BaseInstalledAgent):  # type: ignore[misc]
         runtime = self.preparation["runtime"]
         self.runtime_python = runtime["python"]
         self.runtime_environment = runtime["environment"]
-        for path in (self.config_path, self.model_catalog_path):
-            if not path.is_file():
-                raise ValueError(f"installation runtime file is missing: {path}")
+        files = _bundle_files(self.config_path, self.model_catalog_path)
         await self.exec_as_agent(environment, command=shlex.join(probe_command(self.runtime_python)),
                                  env=self.runtime_environment, timeout_sec=60)
-        await self.exec_as_root(environment, command="mkdir -p /installed-agent/fruitfly/runtime")
-        for source, target in ((self.config_path, "config.yaml"), (self.model_catalog_path, "models.yaml")):
-            await environment.upload_file(source, "/installed-agent/fruitfly/runtime/" + target)
+        destination = "/installed-agent/fruitfly/runtime"
+        directory = destination + "/artifacts" if any(name.startswith("artifacts/") for _, name in files) else destination
+        await self.exec_as_root(environment, command=f"mkdir -p {directory}")
+        for source, target in files:
+            await environment.upload_file(source, f"{destination}/{target}")
         receipt = self.config_path.parent / "runtime.json"
         if receipt.is_file():
-            await environment.upload_file(receipt, "/installed-agent/fruitfly/runtime/runtime.json")
+            await environment.upload_file(receipt, f"{destination}/runtime.json")
             await environment.upload_file(receipt, "/logs/agent/runtime.json")
-        artifacts = self.config_path.parent / "artifacts"
-        if artifacts.is_dir():
-            await environment.upload_dir(artifacts, "/installed-agent/fruitfly/runtime/artifacts")
         with tempfile.TemporaryDirectory(prefix="fruitfly-identity-") as directory:
             identity = Path(directory) / "installation.json"
             identity.write_text(json.dumps(runtime["installation"], indent=2) + "\n", encoding="utf-8")

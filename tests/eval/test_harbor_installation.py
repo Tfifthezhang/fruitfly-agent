@@ -1,12 +1,16 @@
 """Harbor installation behavior and failure contracts."""
 from __future__ import annotations
 import asyncio
+import hashlib
+import json
+import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import zipfile
 from unittest.mock import AsyncMock, patch
+from fruitfly_agent.run.configuration.bundle import validate_system_bundle
 from fruitfly_eval.benchmarks.swe_bench import SWEBenchAdapter
 from fruitfly_eval.installation import resolve_installation, validate_installation
 from tests.support.evaluation import request_payload
@@ -21,6 +25,7 @@ class HarborAdapterTests(unittest.TestCase):
         agent = FruitFlyHarborAgent.__new__(FruitFlyHarborAgent)
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         installed_agent_inputs(agent, root)
+        (root / "snapshot.json").write_text(json.dumps({"schema_version": 1, "resources": []}))
         agent.exec_as_agent = AsyncMock()
         agent.exec_as_root = AsyncMock()
         environment = SimpleNamespace(upload_dir=AsyncMock(), upload_file=AsyncMock())
@@ -31,6 +36,64 @@ class HarborAdapterTests(unittest.TestCase):
         self.assertFalse(any(word in command for command in commands for word in ("pip install", "venv", "apt", "curl")))
         environment.upload_dir.assert_not_called()
         self.assertTrue(all("/source/" not in call.args[1] for call in environment.upload_file.await_args_list))
+
+    def test_install_delivers_a_valid_native_bundle_and_only_declared_resources(self) -> None:
+        from fruitfly_eval.runtime import prepare_runtime
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = FruitFlyHarborAgent.__new__(FruitFlyHarborAgent)
+        installed_agent_inputs(agent, root)
+        state = root / ".fruitfly"
+        state.mkdir()
+        (state / "default-config.yaml").write_text(
+            "network: {file: routes.yaml}\n"
+            "models: {file: models.yaml}\n"
+            "default_profile: test\n"
+            "profiles: {test: {models: {roles: {executor: main}}, H: {local-env: {default: true}}}}\n")
+        (state / "routes.yaml").write_text("default: {mode: direct}\n")
+        (state / "models.yaml").write_text(
+            "models: {main: {sdk: openai, protocol: responses, model: fixture, context_window: 8192}}\n")
+        prepare_runtime(runtime={"working_directory": str(root)}, output_dir=root)
+        snapshot = root / "snapshot.json"
+        record = json.loads(snapshot.read_text())
+        digest = hashlib.sha256(b"example").hexdigest()
+        (root / "artifacts").mkdir(exist_ok=True)
+        (root / "artifacts" / digest).write_bytes(b"example")
+        (root / "artifacts/unselected").write_text("unrelated")
+        record["resources"].append({"path": "artifacts/" + digest, "sha256": digest})
+        snapshot.write_text(json.dumps(record))
+        container = root / "container"
+
+        async def upload(source, destination):
+            target = container / destination.lstrip("/")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+
+        agent.exec_as_agent = AsyncMock()
+        agent.exec_as_root = AsyncMock()
+        environment = SimpleNamespace(upload_file=upload, upload_dir=AsyncMock())
+        asyncio.run(agent.install(environment))
+        bundle = container / "installed-agent/fruitfly/runtime"
+        self.assertEqual(validate_system_bundle(bundle), bundle / "config.yaml")
+        self.assertEqual((bundle / "snapshot.json").read_bytes(), snapshot.read_bytes())
+        self.assertEqual((bundle / "network.yaml").read_bytes(), (state / "routes.yaml").read_bytes())
+        self.assertEqual((bundle / "artifacts" / digest).read_bytes(), b"example")
+        environment.upload_dir.assert_not_called()
+        self.assertFalse((bundle / "artifacts/unselected").exists())
+
+    def test_incomplete_bundle_fails_before_container_access(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        agent = FruitFlyHarborAgent.__new__(FruitFlyHarborAgent)
+        installed_agent_inputs(agent, root)
+        agent.exec_as_agent = AsyncMock()
+        for missing in ("snapshot.json", "network.yaml", "../outside"):
+            with self.subTest(missing=missing):
+                if missing != "snapshot.json":
+                    (root / "snapshot.json").write_text(json.dumps({
+                        "schema_version": 1, "resources": [{"path": missing}]}))
+                with self.assertRaisesRegex(ValueError, "missing|invalid"):
+                    asyncio.run(agent.install(object()))
+                agent.exec_as_agent.assert_not_called()
 
     def test_missing_preparation_fails_before_container_access(self) -> None:
         agent = FruitFlyHarborAgent.__new__(FruitFlyHarborAgent)
