@@ -95,8 +95,11 @@ The optional media extra is required for MP4 and compressed audio. Use
 
 Run stores selected images and image tool outputs as immutable resources in
 `.fruitfly/artifacts/`, with Session grants recording their IDs, origin, type and
-size. Original inline image messages remain readable. Recovery validates granted
-resource hashes before startup. `write(path, resource_id=...)` saves a granted resource ID
+size. The directory is `state_root/artifacts` when an explicit state root is given,
+then `FRUITFLY_ARTIFACT_DIR`, then an `artifacts/` directory beside the selected
+configured file, and otherwise `.fruitfly/artifacts/`. Original inline image
+messages remain readable. Recovery validates granted resource hashes before
+startup. `write(path, resource_id=...)` saves a granted resource ID
 to the selected local or SSH environment through normal file-write permissions;
 enable it in `/config`. See [Tools](../lab/tools/README.md#save-a-media-resource).
 

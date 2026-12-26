@@ -114,9 +114,19 @@ class RunApplicationFactory:
         self.catalog.require_optimization()
         self.provider_registry = provider_registry
         self.data_artifact_bindings = dict(data_artifact_bindings or {})
-        legacy_artifacts = self.cwd / '.fruitfly' / 'artifacts'
-        self.artifact_store = (DataArtifactStore(self.state_root / 'artifacts')
-                               if self.state_root is not None else DataArtifactStore(legacy_artifacts))
+        legacy_artifacts = self.cwd / ".fruitfly" / "artifacts"
+        env_artifacts = self.environment.get("FRUITFLY_ARTIFACT_DIR")
+        bundle_artifacts = (Path(config_path).expanduser().parent / "artifacts"
+                            if config_path is not None else None)
+        if self.state_root is not None:
+            artifact_root = self.state_root / "artifacts"
+        elif env_artifacts:
+            artifact_root = Path(env_artifacts).expanduser()
+        elif bundle_artifacts is not None and bundle_artifacts.is_dir():
+            artifact_root = bundle_artifacts
+        else:
+            artifact_root = legacy_artifacts
+        self.artifact_store = DataArtifactStore(artifact_root)
         candidate_root = (self.cwd / ".fruitfly" / "improvement" / "candidates").resolve()
         try:
             candidate_root.relative_to(self.cwd)

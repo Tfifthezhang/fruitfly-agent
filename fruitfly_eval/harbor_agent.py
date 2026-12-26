@@ -193,10 +193,11 @@ class FruitFlyHarborAgent(BaseInstalledAgent):  # type: ignore[misc]
                 *NativeInvocation(self.runtime_python, self.profile, instruction).argv(),
             ]
         )
+        artifact_dir = "/logs/agent/fruitfly-state/artifacts"
         command = (
             "if [ -d /installed-agent/fruitfly/runtime/artifacts ]; then "
-            "mkdir -p .fruitfly/artifacts && "
-            "cp -n /installed-agent/fruitfly/runtime/artifacts/* .fruitfly/artifacts/; "
+            f"mkdir -p {artifact_dir} && "
+            f"cp -n /installed-agent/fruitfly/runtime/artifacts/* {artifact_dir}/; "
             "fi && " + command
         )
         # Supervise the real CLI rather than just the docker-exec client. An
@@ -206,6 +207,7 @@ class FruitFlyHarborAgent(BaseInstalledAgent):  # type: ignore[misc]
         if model_access_file is not None:
             env['FRUITFLY_MODEL_ACCESS_FILE'] = model_access_file
         env['FRUITFLY_MODEL_USAGE_PATH'] = '/logs/agent/model-usage.json'
+        env['FRUITFLY_ARTIFACT_DIR'] = artifact_dir
         try:
             await self.exec_as_agent(environment, command=command, env=env)
         except BaseException as primary:
