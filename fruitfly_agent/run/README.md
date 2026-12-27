@@ -58,10 +58,27 @@ Interactive recovery displays original saved conversation through the same histo
 The interactive and single-task CLI read `AGENTS.md` from the actual local
 working directory before constructing the runtime. With `--cwd`, this is the
 selected directory. The filename matches exactly, including case. Empty files
-are ignored. Present files must be regular UTF-8 files of at most 32 KiB.
-FruitFlyAgent includes their contents in the request and stores the source
-hash in the runtime manifest. An explicit resume reads the current file.
+are ignored. Use a regular UTF-8 file. Local and SSH source capture allow
+up to 10 MiB per file. Invalid UTF-8 anywhere in the file fails capture.
+
+By default the prompt includes up to 32 KiB (32,768 bytes) of source text.
+Longer guidance allows startup with a warning. The excerpt ends at a paragraph
+break, falling back to a line break or complete UTF-8 character. The CLI and
+model receive the included and omitted byte counts. The model also receives
+the zero-based character offset to continue with `read` when permitted.
+This reads the current workspace file. Put essential instructions near the beginning.
+
+| Launch option | Effect |
+|---|---|
+| `--project-instructions-bytes 65536` | Allow 64 KiB of source text for this launch. The range is 1 to 10,485,760 bytes. The truncation notice is additional. |
+| `--strict-project-instructions` | Stop before model use if the full text exceeds the selected budget. |
+
+The options apply to daily launches, including `--resume`. They do not enable
+workspace discovery for `--system-bundle`. The artifact store retains the full
+source. The runtime manifest records its hash and, for a truncated prompt,
+the notice and prompt hash. Explicit resume reads the current file.
 Runtime replacement within the same conversation reuses the captured source.
+Keep secrets out of the entire file, including content beyond the budget.
 
 ## Submit images
 

@@ -25,7 +25,7 @@ from .recovery import (new_session_path, check_session_manifest, record_session_
                        session_manifests)
 from .media import attach_resource, load_attachment
 from fruitfly_agent.run.configuration.project_instructions import (load_project_instructions,
-    decode_project_instructions, PROJECT_INSTRUCTIONS_FILENAME)
+    decode_project_instructions, PROJECT_INSTRUCTIONS_FILENAME, ProjectInstructionPolicy)
 from fruitfly_agent.lab.catalog import EXECUTION_ENVIRONMENT_CHECK, EXECUTION_ENVIRONMENT_RESPONSE, EXECUTION_WORKSPACE_RESOLVER
 
 
@@ -40,7 +40,8 @@ class PreparedRuntime:
 class RuntimePreparer:
     def __init__(self, *, workspace, catalog, environment, artifacts, provider_registry,
                  pinned_bindings, task_pack_sources, permission_policy, build, describe, describe_environment,
-                 describe_services=None, approve_start=None, adapt_operations=None, retained_store=None, prepare_retained_profile=None, adapt_retained=None, adapt_subagents=None, use_project_instructions=False, state_root=None, personal_libraries=None, project_source_files=None):
+                 describe_services=None, approve_start=None, adapt_operations=None, retained_store=None, prepare_retained_profile=None, adapt_retained=None, adapt_subagents=None, use_project_instructions=False, state_root=None, personal_libraries=None, project_source_files=None,
+                 instruction_policy=ProjectInstructionPolicy()):
         self.cwd = workspace
         self.catalog = catalog
         self.environment = environment
@@ -61,6 +62,7 @@ class RuntimePreparer:
         self.prepare_retained_profile = prepare_retained_profile
         self.adapt_retained = adapt_retained
         self.use_project_instructions = use_project_instructions
+        self.instruction_policy = instruction_policy
         self.project_source_files = project_source_files
         self.state_root = state_root
         self.personal_libraries = personal_libraries
@@ -123,6 +125,7 @@ class RuntimePreparer:
                                 raise ValueError('external tool declaration artifact differs from recorded identity')
                 if resume and not messages and not lease.shared:
                     raise ValueError("nothing to resume")
+                guidance = self.instruction_policy.prepare(project_instructions)
                 artifact_bindings = {**selection.profile.artifact_bindings, **self.data_artifact_bindings}
                 profile = selection.profile
                 from .network import runtime_routes
@@ -161,7 +164,7 @@ class RuntimePreparer:
                     permission_policy=self.permission_policy,
                     tool_providers=prepared_tools,
                     model_specs=model_specs,
-                    project_instructions=project_instructions,
+                    project_instructions=guidance,
                     personal_documents=personal,
                     host_actions={'request-skill-install': request_skill_install}
                         if self.retained_store is not None and (not isolated or resume) else {},

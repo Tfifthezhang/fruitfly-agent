@@ -26,6 +26,7 @@ from fruitfly_agent.lab.catalog import (
     assemble_lab,
 )
 from fruitfly_agent.run.configuration import HarnessProfile
+from fruitfly_agent.run.configuration.project_instructions import ProjectInstructions, PROJECT_INSTRUCTIONS_FILENAME
 from fruitfly_agent.providers.registry import ProviderRegistry, default_registry
 from fruitfly_agent.providers.specs import ModelSpec
 
@@ -97,7 +98,7 @@ def build_prepared_runtime(
     model_specs: Mapping[str, ModelSpec] | None = None,
     shared_authorization: Any = None,
     work_product_store: Any = None,
-    project_instructions: str = "",
+    project_instructions: ProjectInstructions | None = None,
     personal_documents: Mapping[str, str] | None = None,
     host_actions: Mapping[str, Any] | None = None,
 ) -> RuntimeAssembly:
@@ -123,10 +124,14 @@ def build_prepared_runtime(
             raise ValueError('configured artifact content identity differs')
     prompt_text, prompt_identity = resolve_base_prompt(profile.prompt, store)
     project_source = {}
-    if project_instructions:
-        reference = store.put_text(project_instructions).artifact_id
-        project_source = {'project_instructions': {'path': 'AGENTS.md', 'content_hash': reference}}
-        prompt_text += '\n\n## Workspace guidance (AGENTS.md)\n\n' + project_instructions
+    if project_instructions is not None:
+        reference = store.put_text(project_instructions.source).artifact_id
+        guidance = {'path': PROJECT_INSTRUCTIONS_FILENAME, 'content_hash': reference}
+        if project_instructions.notice:
+            guidance['notice'] = project_instructions.notice
+            guidance['prompt_hash'] = 'sha256:' + hashlib.sha256(project_instructions.prompt.encode()).hexdigest()
+        project_source = {'project_instructions': guidance}
+        prompt_text += '\n\n## Workspace guidance (AGENTS.md)\n\n' + project_instructions.prompt
     models, selected_model_profile, main_spec = resolve_profile_models(
         profile,
         config_path,

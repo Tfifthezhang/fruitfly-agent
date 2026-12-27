@@ -172,7 +172,9 @@ These operations create no Providers or Sessions and make no requests. Inspectio
 shows catalog aliases separately from API model IDs and does not print credentials.
 Export writes a new directory and refuses existing destinations. `--profile`
 selects a profile; omitted selects the source default. `--cwd` supplies the source
-workspace for persisted artifact lookup when needed. External environment paths,
+workspace for persisted artifact lookup when needed. Export includes the complete
+nonempty [project instructions](../README.md#use-local-project-instructions)
+even if the daily prompt only includes an excerpt. External environment paths,
 stateful sources and services retain their owner's requirements; export does not
 create a portable container or restore a Session.
 

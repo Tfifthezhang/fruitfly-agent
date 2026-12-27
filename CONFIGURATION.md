@@ -37,7 +37,8 @@ not discover model settings or secrets there.
    them. Credentials come from `secrets.env` beside the selected config.
    Process variables win, including explicitly empty values.
 4. The project root's `.env` and `models.yaml` are outside automatic discovery.
-   See [local project instructions](fruitfly_agent/run/README.md#use-local-project-instructions).
+   See [project instruction limits and launch options](fruitfly_agent/run/README.md#use-local-project-instructions)
+   to change the 32 KiB prompt budget or require complete guidance.
 
 ## Configure a model
 

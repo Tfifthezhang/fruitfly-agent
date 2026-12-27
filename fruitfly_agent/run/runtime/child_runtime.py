@@ -9,7 +9,7 @@ from fruitfly_agent.lab.catalog import PreparedAgentRuntime, RoleProvider, Agent
 
 class ChildRuntimeFactory:
     def __init__(self, *, build, profile, config_path, catalog, environment, cwd,
-                 provider_registry, artifacts, permission_policy, model_specs, authorization, parent_path, work_products=None, project_instructions="", personal_documents=None, host_actions=None):
+                 provider_registry, artifacts, permission_policy, model_specs, authorization, parent_path, work_products=None, project_instructions=None, personal_documents=None, host_actions=None):
         self.build, self.profile = build, profile
         self.config_path, self.catalog, self.environment = config_path, catalog, environment
         self.cwd, self.registry, self.artifacts = cwd, provider_registry, artifacts

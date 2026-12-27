@@ -22,6 +22,7 @@ from fruitfly_agent.interactive.terminal.io.controls import InputEnded
 from fruitfly_agent.run.startup import describe_startup
 from fruitfly_agent.providers.config import load_env
 from fruitfly_agent.run.configuration.paths import DailyConfigurationPaths
+from fruitfly_agent.run.configuration.project_instructions import DEFAULT_INSTRUCTION_BYTES, ProjectInstructionPolicy
 
 from fruitfly_agent.run.extensions import load_extensions
 from fruitfly_agent.run.application import RunApplicationFactory, resolve_session_path as _resolve_path
@@ -82,11 +83,20 @@ def _workspace_factory(args, cwd, config_override, *, single_task, unrestricted,
         extensions=extensions if extensions.registrations else None,
         retained_state_enabled=not single_task,
         use_project_instructions=not frozen,
+        instruction_policy=ProjectInstructionPolicy(
+            getattr(args, 'project_instructions_bytes', DEFAULT_INSTRUCTION_BYTES),
+            getattr(args, 'strict_project_instructions', False)),
         daily_paths=paths if not frozen else None,
         user_root=paths.workspace_memory_host if not frozen else None,
         execution_workspace=execution_workspace,
     )
     return factory, extensions, paths
+
+
+def _report_project_instructions(application: AgentApplication) -> None:
+    guidance = application.runtime_manifest.get('harness', {}).get('project_instructions', {})
+    if notice := guidance.get('notice'):
+        print(f'warning: {notice} Use --project-instructions-bytes to increase the budget.', file=sys.stderr)
 
 
 async def run_cli(args: argparse.Namespace) -> int:
@@ -139,6 +149,7 @@ async def run_cli(args: argparse.Namespace) -> int:
             application.set_authorization_handler(approve_tool)
         if single_task:
             await application.start(resume=bool(args.resume), session_path=session_path)
+        _report_project_instructions(application)
         if args.resume and single_task:
             print(
                 f"[resumed {application.status.message_count} messages "
@@ -188,6 +199,7 @@ async def run_cli(args: argparse.Namespace) -> int:
             publish_commands = frontend.commands.prepare_group('extensions', entries)
             await application.replace_factory(new_factory, preserve_session=False)
             publish_commands()
+            _report_project_instructions(application)
 
         async def change_directory(path):
             status = application.status
@@ -447,6 +459,10 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--unrestricted", action="store_true",
                         help="disable application tool permission checks for a fresh task in an externally isolated environment")
     parser.add_argument("--cwd", default=None, help="working directory")
+    parser.add_argument('--project-instructions-bytes', type=int, default=DEFAULT_INSTRUCTION_BYTES,
+                        metavar='N', help='AGENTS.md prompt budget in UTF-8 bytes (default %(default)s)')
+    parser.add_argument('--strict-project-instructions', action='store_true',
+                        help='reject AGENTS.md above the prompt budget instead of truncating it')
     class AttachmentAction(argparse.Action):
         def __call__(self, parser, namespace, values, option_string=None):
             namespace.attachments = [*namespace.attachments, (option_string, values)]

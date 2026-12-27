@@ -20,6 +20,7 @@ from .configuration.resolution import HarnessSelection, resolve_harness_selectio
 from .configuration.model_setup import RunModelSetup
 from .configuration.credentials import CredentialDraft
 from .configuration.paths import DailyConfigurationPaths
+from .configuration.project_instructions import ProjectInstructionPolicy
 from .configuration.mechanism_setup import RunMechanismSetup
 from .configuration.profile import HarnessProfile
 from .storage.artifacts import DataArtifactStore
@@ -74,6 +75,7 @@ class RunApplicationFactory:
         connection_service=None,
         user_root: Path | None = None,
         use_project_instructions: bool = False,
+        instruction_policy: ProjectInstructionPolicy = ProjectInstructionPolicy(),
         daily_paths: DailyConfigurationPaths | None = None,
         execution_workspace=None,
     ) -> None:
@@ -83,6 +85,7 @@ class RunApplicationFactory:
         self.connection_service = connection_service or ConnectionService(store=getattr(provider_registry, 'credential_store', None))
         self.retained_state_enabled = retained_state_enabled
         self.use_project_instructions = use_project_instructions
+        self.instruction_policy = instruction_policy
         self.daily_paths = daily_paths
         self.execution_workspace = execution_workspace
         self.refresh_requires_idle_maintenance = daily_paths is None
@@ -180,6 +183,7 @@ class RunApplicationFactory:
             pinned_bindings=self.data_artifact_bindings, task_pack_sources=self.task_pack_sources,
             permission_policy=self.permission_policy,
             use_project_instructions=use_project_instructions,
+            instruction_policy=instruction_policy,
             state_root=self.state_root,
             project_source_files=execution_workspace.source_files if execution_workspace is not None else None,
             personal_libraries=self.personal_libraries,
@@ -345,6 +349,7 @@ class RunApplicationFactory:
             tool_service_startup_approval=self.tool_service_startup_approval, extensions=extensions,
             retained_state_enabled=self.retained_state_enabled, connection_service=self.connection_service,
             user_root=self.user_root, use_project_instructions=self.use_project_instructions,
+            instruction_policy=self.instruction_policy,
             daily_paths=self.daily_paths, execution_workspace=self.execution_workspace)
         replacement._preparer.sessions = self._preparer.sessions
         return replacement

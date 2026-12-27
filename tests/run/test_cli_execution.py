@@ -25,6 +25,57 @@ class CliRunTest(unittest.IsolatedAsyncioTestCase):
         _write_catalog(home / '.fruitfly/models.yaml', {'offline': 'offline-model'})
         self.enterContext(patch.object(Path, 'home', return_value=home))
 
+    async def test_large_project_instructions_warn_and_preserve_full_source_across_resume(self):
+        from hashlib import sha256
+        root = self.home / 'project'
+        root.mkdir()
+        source = root / 'AGENTS.md'
+        path = root / 'session.jsonl'
+        catalog = self.home / '.fruitfly/models.yaml'
+        catalog.write_text(catalog.read_text().replace('16000', '100000'))
+        prefix = 'Follow these rules.\r\n\r\n'
+        contents = prefix + 'x' * (32768 - len(prefix)) + 'A'
+        provider = FauxProvider()
+        registry = Mock()
+        registry.create.return_value = provider
+        self.enterContext(patch("fruitfly_agent.run.runtime.assembly.default_registry", return_value=registry))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+        async def launch(*options):
+            errors = io.StringIO()
+            args = cli.create_parser().parse_args(['--cwd', str(root), '--session', str(path), *options, 'test'])
+            with contextlib.redirect_stderr(errors):
+                code = await cli.run_cli(args)
+            return code, errors.getvalue()
+
+        source.write_bytes(contents.encode())
+        code, warning = await launch('--strict-project-instructions')
+        self.assertEqual(2, code)
+        self.assertIn('strict mode', warning)
+        registry.create.assert_not_called()
+        for index, text in enumerate((contents, contents[:-1] + 'B')):
+            source.write_bytes(text.encode())
+            provider.respond_text('Done.')
+            code, warning = await launch(*(['--resume'] if index else []))
+            self.assertEqual(0, code, warning)
+            self.assertIn(f'Included {len(prefix)} of 32769 bytes', warning)
+            prompt = provider.calls[-1]['system_prompt']
+            self.assertIn(prefix, prompt)
+            self.assertIn('AGENTS.md truncated', prompt)
+            self.assertNotIn('x' * 100, prompt)
+            with Session(path) as session:
+                manifest = [entry.payload['manifest'] for entry in session.read_all()
+                            if entry.payload.get('kind') == 'runtimeManifest'][-1]
+            identity = manifest['harness']['project_instructions']
+            self.assertEqual('sha256:' + sha256(text.encode()).hexdigest(), identity['content_hash'])
+            self.assertIn(identity['notice'], warning)
+            self.assertEqual(text.encode(), source.read_bytes())
+        provider.respond_text('Done.')
+        code, warning = await launch('--resume', '--strict-project-instructions', '--project-instructions-bytes', '32769')
+        self.assertEqual(0, code, warning)
+        self.assertNotIn('truncated', warning)
+        self.assertIn(contents[:-1] + 'B', provider.calls[-1]['system_prompt'])
+
     async def test_headless_commands_require_explicit_tool_approval(self):
         for approved in (False, True):
             with self.subTest(approved=approved), tempfile.TemporaryDirectory() as tmp:

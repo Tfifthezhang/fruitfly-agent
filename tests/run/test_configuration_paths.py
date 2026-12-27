@@ -22,6 +22,35 @@ class ConfigurationPathsTest(unittest.IsolatedAsyncioTestCase):
         self.paths = WorkspacePaths(self.root)
         self.paths.models.parent.mkdir()
 
+    def test_instruction_budget_preserves_utf8_and_validates_the_entire_source(self):
+        from fruitfly_agent.run.configuration.project_instructions import (
+            ProjectInstructionPolicy, decode_project_instructions, load_project_instructions)
+
+        policy = ProjectInstructionPolicy()
+        exact = 'a' * 32768
+        self.assertEqual(exact, policy.prepare(exact).prompt)
+        for text, expected in [('Ａ' * 10923, 'Ａ' * 10922),
+                               ('first\n' + exact, 'first\n'),
+                               ('first\n\nsecond\n' + exact, 'first\n\n')]:
+            with self.subTest(expected_length=len(expected)):
+                result = policy.prepare(decode_project_instructions(text.encode()))
+                self.assertEqual(text, result.source)
+                self.assertEqual(expected, result.excerpt)
+                self.assertIn('AGENTS.md truncated', result.prompt)
+                self.assertIn(f'character_offset={len(expected)}', result.prompt)
+        path = self.root / 'AGENTS.md'
+        path.write_bytes(exact.encode() + b'\xff')
+        with self.assertRaisesRegex(ValueError, 'UTF-8'):
+            load_project_instructions(self.root)
+        path.write_bytes(b' ' * 32769)
+        self.assertEqual('', load_project_instructions(self.root))
+        with self.assertRaisesRegex(ValueError, 'budget'):
+            ProjectInstructionPolicy(0)
+        with path.open('wb') as stream:
+            stream.truncate(10 * 1024 * 1024 + 1)
+        with self.assertRaisesRegex(ValueError, 'capture limit'):
+            load_project_instructions(self.root)
+
     async def test_cli_reads_only_canonical_secrets_and_process_values_win(self):
         (self.root / '.env').write_text('OLD_ONLY=fixture\nFAKE_KEY=old-fixture\n')
         personal_secrets = self.root / 'isolated-home/.fruitfly/secrets.env'
