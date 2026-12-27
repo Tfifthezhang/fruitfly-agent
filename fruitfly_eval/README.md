@@ -2,9 +2,11 @@
 
 [Up: FruitFlyAgent](../README.md)
 
-Evaluate the native FruitFlyAgent in benchmark task containers. Harbor owns the
-environments, task deadlines and official verifiers. Eval mounts a prepared Agent
-runtime, passes one saved configuration and collects outcomes, trajectories and reports.
+Evaluate one native FruitFlyAgent configuration. Choose Harbor task containers,
+[τ²-bench](tau2/README.md) text simulations or [AppWorld](appworld/README.md)
+code tasks. Each backend owns environment preparation and official scoring.
+The interaction engines use independently installed SDKs and private Agent
+processes. The container instructions below apply to Harbor-backed datasets.
 Interactive improvement remains independent of Eval.
 
 The independent [experiment CLI](../fruitfly_agent/experiments/README.md) provides
@@ -24,7 +26,7 @@ smoke-to-full workflow, use the [Server Evaluation Guide](SERVER_GUIDE.md).
 
 ## Install and inspect
 
-Use Python 3.12+, Docker Engine and Compose v2:
+For Harbor use Python 3.12+, Docker Engine and Compose v2:
 
 ```bash
 .venv/bin/python -m pip install -e '.[benchmarks]'
@@ -36,7 +38,7 @@ docker compose version
 | Item | Support |
 |---|---|
 | Datasets | Terminal-Bench 2.1, Terminal-Bench 4.0.0, SWE-bench Verified, WorkBuddy Code v1.0; see [task selections](benchmarks/TASKS.md) |
-| Backend | Harbor `0.23.0` for all adapters |
+| Backend | Harbor `0.23.0` for the four container datasets |
 | Selection | `smoke`, tasks without GPU requirements (`no_gpu`), or all tasks (`full`) |
 | Formats | Requests and host files have one format without version markers; results/reports and preparation receipts retain their record versions |
 | Output | `.fruitfly/eval/<evaluation-id>/` |

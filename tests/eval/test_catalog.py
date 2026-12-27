@@ -47,11 +47,13 @@ class BenchmarkCatalogTests(unittest.TestCase):
         self.assertNotIn("modes", payload)
         self.assertEqual(
             [item["id"] for item in payload["benchmarks"]],
-            ["swe-bench", "terminal-bench", "terminal-bench-4", "workbuddy-code"],
+            ["appworld-dev", "appworld-test-challenge", "appworld-test-normal", "appworld-train",
+             "swe-bench", "tau2-airline", "tau2-retail", "tau2-telecom",
+             "terminal-bench", "terminal-bench-4", "workbuddy-code"],
         )
         for item in payload["benchmarks"]:
             self.assertEqual([v["id"] for v in item["variants"]], ["smoke", "no_gpu", "full"])
-        swe_bench = payload["benchmarks"][0]
+        swe_bench = next(row for row in payload["benchmarks"] if row["id"] == "swe-bench")
         self.assertEqual(swe_bench["version"], "Verified")
         self.assertEqual(
             [item["id"] for item in swe_bench["variants"]],

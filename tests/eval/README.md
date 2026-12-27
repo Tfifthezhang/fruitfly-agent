@@ -64,3 +64,10 @@ uploads, cancellation and scoped file retirement.
 `test_controller_identity.py` checks interpreter installation scope independently
 of checkout metadata. Actual optional SDK admission is covered by the explicitly
 selected [WorkBuddy contract check](../integration/README.md#workbuddy-sdk-contracts).
+
+## Check private process engines
+
+Run `python -m unittest tests.eval.test_process_backend tests.eval.test_interaction_bridge tests.eval.tau2.test_agent tests.eval.appworld.test_environment`.
+These checks use a private socket, scripted Provider, fake environments and
+isolated temporary source snapshots. The [official integration check](../integration/README.md#check-an-interaction-engine)
+is separate.

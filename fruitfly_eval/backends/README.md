@@ -53,3 +53,16 @@ Common machine settings may reference an owner document with `backend: {file: ..
 The common parser validates the reference only; backend fields remain with their
 owner. Derived hosts preserve the absolute reference. The built-in Harbor backend
 rejects an unused backend document instead of silently ignoring it.
+
+## Prepare private process backends
+
+[Prepared material](prepared.py) inspects a local SDK in a separate Python
+environment and binds its inventory, interpreter, upstream data and configuration.
+The full receipt includes a frozen source or wheel. A tasks-only receipt cannot
+authorize execution. The standalone check verifies this receipt and stages a
+temporary copy of the selected API profile without reading credential values.
+It leaves model access unverified. [Scheduling](scheduling.py) runs private peers with a shared
+job deadline. [Process control](process.py) grants only selected credential
+variables and stops the processes owned by the job. [Archive access](archive.py)
+selects permitted Session evidence via the registered adapter. These paths are
+independent of the Harbor controller and support standalone Eval only.

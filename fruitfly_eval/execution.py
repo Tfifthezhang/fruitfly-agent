@@ -60,7 +60,10 @@ def execute_request(
     except (OSError, RuntimeError, TypeError, ValueError, KeyboardInterrupt) as exc:
         result = {"status": "failed", "errors": {"runner": str(exc)}}
         harbor = store.artifacts / "harbor"
-        if harbor.is_dir():
+        archive = getattr(adapter, 'archive', None)
+        if archive is not None and archive.directory(store.path).is_dir():
+            result['artifacts'] = [{'kind': 'engine_diagnostics', 'path': str(archive.directory(store.path))}]
+        elif harbor.is_dir():
             result["artifacts"] = [{"kind": "harbor_diagnostics", "path": str(harbor)}]
     benchmark = {"benchmark": descriptor.benchmark_id, "version": descriptor.version,
                  "variant": variant, "adapter_version": descriptor.adapter_version, "dataset": descriptor.dataset}

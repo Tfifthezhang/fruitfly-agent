@@ -3,7 +3,7 @@
 [Up: Eval](../README.md)
 
 Declare task sets and consume official benchmark results. Agent execution remains
-native; Harbor owns task environments and verification.
+native. Each engine owns its task environment and verification.
 
 | File | Responsibility |
 |---|---|
@@ -13,6 +13,9 @@ native; Harbor owns task environments and verification.
 | [terminal_bench_4.py](terminal_bench_4.py) | Terminal-Bench 4.0.0 pinned dataset and CPU smoke task |
 | [swe_bench.py](swe_bench.py) | SWE-bench Verified dataset and smoke task |
 | [workbuddy.py](workbuddy.py) | WorkBuddy Code declaration and independently composed backend |
+| [interaction.py](interaction.py) | Shared private-process adapter capabilities |
+| [tau2.py](tau2.py) | Official text domains |
+| [appworld.py](appworld.py) | Official application splits |
 | [TASKS.md](TASKS.md) | Official task format and selection |
 
 ## Add a Harbor dataset

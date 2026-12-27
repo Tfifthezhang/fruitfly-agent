@@ -54,3 +54,18 @@ imports, complete generated JobConfig, named-source metric initialization and
 read-only relay admission. It starts no Docker environment, downloads or model
 requests. Installing its prerequisites can require network access. Container
 permissions, host routing and real scoring remain separate integration checks.
+
+## Check an interaction engine
+
+Use a local [Tau2](../../examples/experiments/tau2/README.md) or
+[AppWorld](../../examples/experiments/appworld/README.md) environment and an
+exact one-attempt smoke request. From the checkout, substitute the matching
+workspace and host file paths. This command prepares and checks installed
+material without model calls.
+
+```bash
+python -m tests.integration.interaction_smoke --request /path/to/request.json --host-config /path/to/host.yaml
+```
+
+Only add `--run` to explicitly start the official smoke, including model calls
+and possible charges. A task can score zero on a successful integration.

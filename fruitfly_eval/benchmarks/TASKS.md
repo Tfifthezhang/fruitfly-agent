@@ -21,6 +21,12 @@ dataset layout and native bridge through the same preparation/execution ports.
 | `swe-bench` | `swe-bench/swe-bench-verified` | `swe-bench/psf__requests-1142` |
 | `workbuddy-code` | `wb-bench-code-v1.0` | `api_contract-hard-openapi_params` |
 
+For [τ²-bench](../tau2/README.md) and [AppWorld](../appworld/README.md)
+set an exact string ID in the owner file's `smoke_task`. The selection is
+checked against the SDK inventory and enters preparation identity.
+Use a full tasks-only preparation to inspect IDs. For these CPU worlds,
+`no_gpu` and `full` cover the selected domain or split.
+
 ## Choose one of three selections
 
 | Variant | Meaning |

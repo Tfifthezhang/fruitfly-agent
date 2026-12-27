@@ -1,0 +1,5 @@
+{
+  "runtime": {"working_directory": "."},
+  "benchmark": {"id": "appworld-dev", "variant": "smoke"},
+  "execution": {"attempts": 1, "concurrency": 1, "timeout_seconds": 1800}
+}

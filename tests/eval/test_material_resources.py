@@ -98,6 +98,17 @@ assert Path(sys.modules[RunnerSettings.__module__].__file__).is_relative_to(root
 inputs = WorkBuddyCodeAdapter().initial_files()
 assert 'workbuddy-runner.yaml' in inputs
 assert 'backend:' in inputs['eval-host.yaml']
+from fruitfly_eval.catalog import builtin_catalog as benchmark_catalog
+import fruitfly_agent.run.interaction_host.session as peer
+import fruitfly_eval.appworld.container as sandbox_entry
+import fruitfly_eval.tau2.worker as simulator
+for module in (peer, sandbox_entry, simulator):
+    assert Path(module.__file__).is_relative_to(root)
+for identifier, name in [('tau2-retail', 'tau2'), ('appworld-dev', 'appworld')]:
+    settings = benchmark_catalog().get(identifier).initial_files()
+    assert 'backend:' in settings['eval-host.yaml']
+    assert 'smoke_task:' in settings[name + '.yaml']
+assert 'appworld' not in sys.modules and 'tau2' not in sys.modules
 import fruitfly_eval.harbor.access_files as access_files
 assert Path(access_files.__file__).is_relative_to(root)
 access_files._operate('identity', '0' * 32)

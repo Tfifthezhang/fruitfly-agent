@@ -17,6 +17,8 @@ See the [field guide](../../fruitfly_agent/experiments/CONFIGURATION.md) and
 | [Explicit prompt grant](benchmark.example.yaml) | Fixed projection with a prepared collection |
 | [Multiple collections](multi-task.example.yaml) | Prepared [request/host references](tasks/multi.yaml) |
 | [TB4 request](tb4-smoke-request.example.json) | [Linux setup](TB4_SERVER.md) |
+| [Tau2 text](tau2/README.md) | Standalone Eval simulation and user model |
+| [AppWorld](appworld/README.md) | Standalone Eval with a private code execution container |
 | [WorkBuddy Code](workbuddy/README.md) | Isolated official controller, complete dataset, API/Go configuration and selected-task comparison |
 
 ## Initialize and prepare

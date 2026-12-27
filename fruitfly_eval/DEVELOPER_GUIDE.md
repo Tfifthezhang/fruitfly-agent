@@ -26,11 +26,16 @@ See [Getting Started](../GETTING_STARTED.md#check-the-agent-offline) and the
 
 ## Prepare the environment
 
+Choose the [Tau2 recipe](../examples/experiments/tau2/README.md) or
+[AppWorld recipe](../examples/experiments/appworld/README.md) for process
+backends. Both consume an explicit host file and a separately installed engine.
+The following machine requirements are for Harbor.
+
 | Requirement | Contract |
 |---|---|
 | Host | macOS/Linux; native Windows unsupported, WSL2 unverified |
 | Python | Harbor requires 3.12+; Agent requires 3.11+ |
-| Harbor | `0.23.0`, pinned by the benchmarks extra for all adapters |
+| Harbor | `0.23.0`, pinned by the benchmarks extra for Harbor adapters |
 | Docker | Reachable Engine and Compose v2 |
 | Model | Saved model catalog/profile and secret environment |
 

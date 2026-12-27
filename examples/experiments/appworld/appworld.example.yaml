@@ -1,0 +1,8 @@
+python: /absolute/path/to/appworld/.venv/bin/python
+root: /absolute/path/to/appworld
+cache_root: /absolute/path/to/cache
+smoke_task: REPLACE_WITH_ONE_EXACT_ID
+sandbox:
+  image: REPLACE_WITH_LOCAL_SHA256_DIGEST
+  cpu_count: 1
+  memory_mb: 2048

@@ -1,0 +1,11 @@
+python: /absolute/path/to/tau2/.venv/bin/python
+source: /absolute/path/to/tau2
+source_sha256: REPLACE_WITH_REVIEWED_SHA256
+cache_root: /absolute/path/to/cache
+smoke_task: REPLACE_WITH_ONE_EXACT_ID
+simulation:
+  user_model: REPLACE_WITH_SIMULATOR_ALIAS
+  max_steps: 100
+  max_errors: 10
+  seed: 42
+  secret_env: [OPENAI_API_KEY]

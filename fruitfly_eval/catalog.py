@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
+from .benchmarks import appworld_adapters, tau2_adapters
 from .benchmarks import BenchmarkAdapter, SWEBenchAdapter, TerminalBenchAdapter, TerminalBench4Adapter, WorkBuddyCodeAdapter
 
 
@@ -56,7 +57,8 @@ class BenchmarkCatalog:
 
 
 def builtin_catalog() -> BenchmarkCatalog:
-    return BenchmarkCatalog((SWEBenchAdapter(), TerminalBenchAdapter(), TerminalBench4Adapter(), WorkBuddyCodeAdapter()))
+    return BenchmarkCatalog((SWEBenchAdapter(), TerminalBenchAdapter(), TerminalBench4Adapter(), WorkBuddyCodeAdapter(),
+                             *tau2_adapters(), *appworld_adapters()))
 
 
 __all__ = ["BenchmarkCatalog", "builtin_catalog"]

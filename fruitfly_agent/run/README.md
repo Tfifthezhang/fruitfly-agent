@@ -112,6 +112,7 @@ read again at execution. No service capability is inferred from the model name.
 | Module | Owns | Limits |
 |---|---|---|
 | [Configuration](configuration/README.md) | YAML, drafts, selection, model setup, and save/reset | No Provider construction or search |
+| [Interaction host](interaction_host/README.md) | One frozen Session with externally owned tools | Private inherited socket only |
 | [Runtime](runtime/README.md) | Assembly, manifest, preparation, recovery, and permission bindings | Application owns lifecycle and switching |
 | [Storage](storage/README.md) | Text artifacts, candidate records, result exports, retention | No quality decisions or activation |
 | [Improvement host](improvement/README.md) | Search jobs, candidate rules, evolution capabilities, startup choices | Lab owns algorithms and the RSI state machine |

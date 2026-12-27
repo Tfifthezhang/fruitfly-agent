@@ -2,6 +2,9 @@
 
 [Up: Eval](../README.md)
 
+The [interaction bridge](interaction/README.md) connects persistent native
+Sessions to externally owned tools. It has a private socket per attempt.
+
 A host bridge adapts its engine's public Agent interface to ordinary FruitFlyAgent
 CLI execution. `native.NativeInvocation` constructs the argument vector from a
 frozen system file, selected profile, instruction and retained Session path.

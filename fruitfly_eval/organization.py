@@ -21,7 +21,12 @@ def organize_run(run, *, output=None, portable=False):
     root = Path(run).resolve(strict=True)
     if not (root / 'artifacts').is_dir():
         raise ValueError('organize requires an evaluation directory containing artifacts/')
-    control = root / 'artifacts/harbor/control.json'
+    from .backends.archive import archive_for
+    archive = archive_for(root)
+    source = archive.directory(root) if archive else root / 'artifacts/harbor'
+    control = source / 'control.json'
+    if control.is_symlink():
+        raise ValueError('linked execution control')
     if control.is_file() and json.loads(control.read_bytes()).get('state') not in {'finished'}:
         raise ValueError('evaluation retirement is unconfirmed; organize only stopped archives')
     raw_target = Path(output).absolute() if output else root / 'evidence'
@@ -41,7 +46,7 @@ def organize_run(run, *, output=None, portable=False):
         *(Path(module.__file__) for module in (decoding, events, coverage_module, indexing))]
     manifest['implementation_files'] = {p.relative_to(Path(__file__).parent.parent).as_posix():
         hashlib.sha256(p.read_bytes()).hexdigest() for p in implementation_files}
-    for trial in trial_directories(root):
+    for trial in (archive.trials(root) if archive else trial_directories(root)):
         key = trial.name + '-' + hashlib.sha256(trial.relative_to(root).as_posix().encode()).hexdigest()[:8]
         destination = target / key
         if destination.is_symlink():
@@ -62,10 +67,11 @@ def organize_run(run, *, output=None, portable=False):
             status = 'cancelled'
             if result.is_file() and not result.is_symlink():
                 official = json.loads(result.read_bytes())
-                status = 'error' if official.get('exception_info') else 'completed'
+                status = archive.status(official) if archive else ('error' if official.get('exception_info') else 'completed')
             record = ExecutionRecord('archive-' + identity[7:23], task.task_id, task.material_id,
                 identity, identity, identity, status, answer['text'][:120000], resources, calls)
-            record = attach_benchmark_facts(record, root, artifacts, interrupted=True, trial=trial)
+            if not archive:
+                record = attach_benchmark_facts(record, root, artifacts, interrupted=True, trial=trial)
             record = organize_evidence(task, record, artifacts)
             source_rows = []
             for resource in record.artifacts:
@@ -98,8 +104,8 @@ def organize_run(run, *, output=None, portable=False):
         if manifest['trials'][-1]['status'] != 'complete':
             manifest['status'] = 'partial'
     if not manifest['trials']:
-        manifest.update(status='unavailable', reason='No retained Harbor trial evidence')
-    preparation = root / 'artifacts/harbor/preparation.json'
+        manifest.update(status='unavailable', reason='No retained trial evidence' if archive else 'No retained Harbor trial evidence')
+    preparation = source / 'preparation.json'
     inventory = []
     if preparation.is_file() and not preparation.is_symlink():
         prepared = json.loads(preparation.read_bytes())

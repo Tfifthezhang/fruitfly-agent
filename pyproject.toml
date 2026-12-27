@@ -70,6 +70,8 @@ include = ["fruitfly_agent*", "fruitfly_eval*"]
 "fruitfly_agent.lab.agents.subagent.methods.managed" = ["defaults.yaml"]
 "fruitfly_agent.providers" = ["services.yaml"]
 "fruitfly_agent.experiments" = ["templates/*.yaml", "templates/tasks/*.yaml"]
+"fruitfly_eval.appworld" = ["templates/*.yaml"]
+"fruitfly_eval.tau2" = ["templates/*.yaml"]
 "fruitfly_eval.workbuddy" = ["templates/*.yaml"]
 "fruitfly_agent.run.configuration" = ["templates/*.yaml"]
 
