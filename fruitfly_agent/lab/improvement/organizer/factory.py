@@ -5,12 +5,13 @@ from typing import Any
 
 from .instructions import OrganizerInstructions
 from .methods.contrastive.algorithm import ContrastiveOrganizer
+from .methods.direct.algorithm import DirectOrganizer
 from .methods.layered.algorithm import LayeredOrganizer
 
 
 def organizer_uses_tools(options: dict[str, Any] | None) -> bool:
     """Return False for single-shot tool-free organizer methods."""
-    return (options or {}).get('method', 'layered') != 'contrastive'
+    return (options or {}).get('method', 'layered') not in {'contrastive', 'direct'}
 
 
 def create_organizer(config, artifacts, *, instructions=None, settings=None, runtime_factory=None, options=None):
@@ -20,6 +21,10 @@ def create_organizer(config, artifacts, *, instructions=None, settings=None, run
         instructions if isinstance(instructions, OrganizerInstructions)
         else OrganizerInstructions(**(instructions or {}))
     )
+    if method == 'direct':
+        return DirectOrganizer(
+            config, artifacts, instructions=resolved_instructions, settings=settings, options=options,
+        )
     if method == 'contrastive':
         return ContrastiveOrganizer(
             config, artifacts, instructions=resolved_instructions, settings=settings, options=options,

@@ -1,0 +1,10 @@
+id: improvement-organizer
+role: I
+implementation: improvement-organizer
+parameters:
+  settings:
+    method: direct
+  instructions:
+    system: Direct lossless passthrough; no LLM organization step is invoked.
+    organize: Pass full chronological execution events directly to the editor.
+    extract: Deterministic lossless extraction only; no model calls.

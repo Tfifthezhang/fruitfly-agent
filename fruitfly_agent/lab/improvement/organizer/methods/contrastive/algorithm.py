@@ -55,8 +55,11 @@ class ContrastiveOrganizer:
     async def _organize(self, request, services):
         workspace, batch = build_workspace(request, self.artifacts, record=services.record)
         packet = reflection_packet(request, workspace, batch, {'findings': []})
+        is_lossless = self.max_events_per_member == 0
         dossier, citation_map = build_contrastive_dossier(
-            request, workspace, self.artifacts, max_events=self.max_events_per_member,
+            request, workspace, self.artifacts,
+            max_events=None if is_lossless else self.max_events_per_member,
+            lossless=is_lossless,
         )
 
         # Build compact prompt payload (with fallback truncation if huge)
@@ -67,14 +70,24 @@ class ContrastiveOrganizer:
             'success_anchors': dossier['success_anchors'],
             'group_context': dossier['group_context'],
         }
+        prompt_cap = 280000 if is_lossless else 48000
         prompt_text = json.dumps(prompt_payload, ensure_ascii=False)
-        if len(prompt_text) > 48000:
-            # Trim long event text while preserving structure and citations.
+        if len(prompt_text) > prompt_cap:
+            # Trim long event text gently while preserving all events, order, and citations.
+            per_ev_cap = 800 if is_lossless else 180
             for bucket in (prompt_payload['failures'], prompt_payload['success_anchors']):
                 for member in bucket:
                     for ev in member['critical_events']:
-                        ev['text'] = ev['text'][:180]
-            prompt_text = json.dumps(prompt_payload, ensure_ascii=False)[:48000]
+                        ev['text'] = ev['text'][:per_ev_cap]
+            prompt_text = json.dumps(prompt_payload, ensure_ascii=False)
+            if not is_lossless:
+                prompt_text = prompt_text[:prompt_cap]
+            elif len(prompt_text) > prompt_cap:
+                for bucket in (prompt_payload['failures'], prompt_payload['success_anchors']):
+                    for member in bucket:
+                        for ev in member['critical_events']:
+                            ev['text'] = ev['text'][:400]
+                prompt_text = json.dumps(prompt_payload, ensure_ascii=False)
 
         accepted: dict[str, Any] | None = None
         source_rows: list[dict[str, Any]] = []
@@ -155,16 +168,21 @@ class ContrastiveOrganizer:
             raise ValueError(f'contrastive organizer failed after 2 attempts: {last_err}')
 
         packet['contrastive_dossier'] = {
+            'lossless': is_lossless,
             'failures': [
                 {k: m[k] for k in ('run_id', 'task_name', 'role', 'primary_stage', 'sub_mechanism',
                                    'outcome_type', 'elapsed_seconds', 'unfinished_calls',
-                                   'harness_signals', 'locators', 'critical_events')}
+                                   'captured_files', 'total_events', 'retained_events', 'lossless',
+                                   'harness_signals', 'locators', 'critical_events')
+                 if k in m}
                 for m in dossier['failures']
             ],
             'success_anchors': [
                 {k: m[k] for k in ('run_id', 'task_name', 'role', 'primary_stage', 'sub_mechanism',
-                                   'outcome_type', 'elapsed_seconds', 'harness_signals',
-                                   'locators', 'critical_events')}
+                                   'outcome_type', 'elapsed_seconds', 'captured_files',
+                                   'total_events', 'retained_events', 'lossless',
+                                   'harness_signals', 'locators', 'critical_events')
+                 if k in m}
                 for m in dossier['success_anchors']
             ],
         }

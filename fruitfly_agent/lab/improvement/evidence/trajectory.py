@@ -81,7 +81,7 @@ def task_display_name(task, record, read) -> str:
     return task.task_id
 
 
-def _format_tool_input(block: dict[str, Any], read) -> tuple[str, str | None]:
+def _format_tool_input(block: dict[str, Any], read, *, full_text: bool = False) -> tuple[str, str | None]:
     raw_args = block.get('arguments')
     if raw_args is None:
         raw_args = block.get('input')
@@ -115,14 +115,23 @@ def _format_tool_input(block: dict[str, Any], read) -> tuple[str, str | None]:
             return prefix + cmd, write_path
         if 'path' in parsed:
             action = parsed.get('action') or ''
-            extra = f' ({len(str(parsed.get("content") or ""))} chars)' if 'content' in parsed else ''
+            if full_text:
+                parts = []
+                for k in ('content', 'old_text', 'new_text', 'old_string', 'new_string'):
+                    if k in parsed and parsed.get(k) is not None:
+                        val = str(parsed.get(k))
+                        snippet = val[:1200] + (f'...[truncated {len(val)} chars]' if len(val) > 1200 else '')
+                        parts.append(f'{k}={snippet}')
+                extra = (' ' + ' | '.join(parts)) if parts else ''
+            else:
+                extra = f' ({len(str(parsed.get("content") or ""))} chars)' if 'content' in parsed else ''
             return f'{action + " " if action else ""}{parsed["path"]}{extra}', write_path
-        return json.dumps(parsed, ensure_ascii=False)[:400], write_path
+        return json.dumps(parsed, ensure_ascii=False)[:(1600 if full_text else 400)], write_path
 
     return str(raw_args or ''), None
 
 
-def extract_trajectory_events(record, read) -> list[dict[str, Any]]:
+def extract_trajectory_events(record, read, *, full_text: bool = False) -> list[dict[str, Any]]:
     """Parse tool calls, results, and assistant turns from reading-trajectory.jsonl or events.json."""
     resource = next((r for r in record.artifacts if r.path == 'agent/0/reading-trajectory.jsonl'), None)
     if resource is not None and read is not None:
@@ -144,10 +153,15 @@ def extract_trajectory_events(record, read) -> list[dict[str, Any]]:
             role = msg.get('role', '')
             content = msg.get('content', [])
             if isinstance(content, str):
-                parsed.append({
+                cap = 1500 if full_text else 300
+                ev = {
                     'step': idx, 'kind': role or 'text', 'tool': None,
-                    'text': content[:300], 'is_error': False, 'call_id': None, 'path': None,
-                })
+                    'text': content[:cap], 'is_error': False, 'call_id': None, 'path': None,
+                }
+                if full_text and len(content) > cap:
+                    ev['truncated'] = True
+                    ev['raw_len'] = len(content)
+                parsed.append(ev)
                 continue
             if not isinstance(content, list):
                 continue
@@ -157,12 +171,17 @@ def extract_trajectory_events(record, read) -> list[dict[str, Any]]:
                 btype = block.get('type', '')
                 if btype in {'toolCall', 'tool_call'}:
                     name = str(block.get('name') or block.get('tool_name') or 'tool')
-                    text, path = _format_tool_input(block, read)
-                    parsed.append({
+                    text, path = _format_tool_input(block, read, full_text=full_text)
+                    cap = 2400 if full_text else 420
+                    ev = {
                         'step': idx, 'kind': 'toolCall', 'tool': name,
-                        'text': text[:420], 'is_error': False,
+                        'text': text[:cap], 'is_error': False,
                         'call_id': block.get('id') or block.get('call_id'), 'path': path,
-                    })
+                    }
+                    if full_text and len(text) > cap:
+                        ev['truncated'] = True
+                        ev['raw_len'] = len(text)
+                    parsed.append(ev)
                 elif btype in {'toolResult', 'tool_result'} or role == 'toolResult':
                     is_err = bool(block.get('isError') or block.get('is_error') or msg.get('isError'))
                     txt = str(block.get('text') or block.get('content') or '')
@@ -171,18 +190,28 @@ def extract_trajectory_events(record, read) -> list[dict[str, Any]]:
                         txt[:500], re.IGNORECASE,
                     ):
                         is_err = True
-                    parsed.append({
+                    cap = 2000 if full_text else 280
+                    ev = {
                         'step': idx, 'kind': 'toolResult', 'tool': str(msg.get('toolName') or ''),
-                        'text': txt[:280], 'is_error': is_err,
+                        'text': txt[:cap], 'is_error': is_err,
                         'call_id': msg.get('toolCallId') or block.get('toolCallId'), 'path': None,
-                    })
+                    }
+                    if full_text and len(txt) > cap:
+                        ev['truncated'] = True
+                        ev['raw_len'] = len(txt)
+                    parsed.append(ev)
                 elif btype == 'text' and role == 'assistant':
                     txt = str(block.get('text') or '').strip()
                     if txt:
-                        parsed.append({
+                        cap = 1500 if full_text else 300
+                        ev = {
                             'step': idx, 'kind': 'assistant', 'tool': None,
-                            'text': txt[:300], 'is_error': False, 'call_id': None, 'path': None,
-                        })
+                            'text': txt[:cap], 'is_error': False, 'call_id': None, 'path': None,
+                        }
+                        if full_text and len(txt) > cap:
+                            ev['truncated'] = True
+                            ev['raw_len'] = len(txt)
+                        parsed.append(ev)
         if parsed:
             return parsed
 
@@ -202,10 +231,12 @@ def extract_trajectory_events(record, read) -> list[dict[str, Any]]:
             try:
                 raw = read(body_id).decode('utf-8', errors='replace')
                 start, end = ev.get('start'), ev.get('end')
+                fb_cap = 2000 if full_text else 350
                 if isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(raw):
-                    text = raw[start:end][:350]
+                    seg = raw[start:end]
                 else:
-                    text = raw[:350]
+                    seg = raw
+                text = seg[:fb_cap]
             except (OSError, ValueError, KeyError, TypeError):
                 text = ''
         fallback.append({

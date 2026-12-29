@@ -67,6 +67,26 @@ from .data_model.messages import (
 logger = logging.getLogger(__name__)
 
 _MAX_CONSECUTIVE_TRUNCATED_RESPONSES = 3
+_MAX_PARTIAL_STREAM_RETRIES = 2
+_PARTIAL_STREAM_RETRY_BACKOFF_SECONDS = (0.5, 1.5)
+
+
+def _is_retryable_partial_delivery(error: Any) -> bool:
+    """Return True for a RetryableError that failed mid-stream before commit."""
+    if not isinstance(error, RetryableError) or not isinstance(error.details, dict):
+        return False
+    if error.details.get("timeout_kind") in {"total_timeout", "cleanup_timeout", "stall_timeout"}:
+        return False
+    failure = error.details.get("failure")
+    if isinstance(failure, dict) and failure.get("retry_disposition") == "partial_delivery":
+        return True
+    diag = error.details.get("diagnostics")
+    attempts_list = diag.get("attempts") if isinstance(diag, dict) else None
+    return (
+        isinstance(attempts_list, list)
+        and bool(attempts_list)
+        and bool(attempts_list[-1].get("content_delivered"))
+    )
 
 _TRUNCATED_TOOL_ERROR = (
     "Tool call {name} was NOT executed: the response hit the output token limit, "
@@ -199,6 +219,7 @@ async def _run(
 
         follow_up_used = False
         first_iteration = True
+        partial_stream_retries = 0
         # Inner loop: tool calls until the model stops calling tools.
         while True:
             if _aborted(signal):
@@ -268,6 +289,12 @@ async def _run(
                     handled = await _handle_failure(assistant, ctx, hooks, context_pipeline)
                 if not preflight:
                     ctx.provider_failure_count += 1
+                retrying_partial = (
+                    not preflight
+                    and handled is not None
+                    and partial_stream_retries < _MAX_PARTIAL_STREAM_RETRIES
+                    and _is_retryable_partial_delivery(assistant.error)
+                )
                 _append_session_record(
                     ctx,
                     "context_preflight_failed" if preflight else "provider_attempt_failed",
@@ -276,11 +303,18 @@ async def _run(
                         "model": ctx.model,
                         "error_kind": type(assistant.error).__name__,
                         "error": _bounded_session_text(str(assistant.error)),
-                        "disposition": "terminal" if handled is not None else "recovered",
+                        "disposition": "partial_retry" if retrying_partial else ("terminal" if handled is not None else "recovered"),
                         **({'diagnostics': assistant.error.details['diagnostics']}
                            if isinstance(assistant.error.details, dict) and 'diagnostics' in assistant.error.details else {}),
                     },
                 )
+                if retrying_partial:
+                    delay = _PARTIAL_STREAM_RETRY_BACKOFF_SECONDS[min(partial_stream_retries, len(_PARTIAL_STREAM_RETRY_BACKOFF_SECONDS) - 1)]
+                    partial_stream_retries += 1
+                    await asyncio.sleep(delay)
+                    if _aborted(signal):
+                        return await _finish(config, ctx, hooks, "aborted", turn_count, tool_call_count)
+                    continue
                 if handled is not None:
                     return await _finish(
                         config, ctx, hooks,
@@ -292,6 +326,7 @@ async def _run(
                     )
                 continue  # ladder handled it: retry this iteration
 
+            partial_stream_retries = 0
             with operation('response.process'):
                 assistant = await _record_response(ctx, hooks, assistant)
 

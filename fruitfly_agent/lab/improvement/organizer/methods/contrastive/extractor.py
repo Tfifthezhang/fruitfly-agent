@@ -54,7 +54,8 @@ def build_contrastive_dossier(
     workspace,
     artifacts,
     *,
-    max_events: int = 16,
+    max_events: int | None = 16,
+    lossless: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Extract per-execution contrastive slices and register attributable citations."""
     tasks = {t.task_id: t for t in request.tasks}
@@ -100,9 +101,10 @@ def build_contrastive_dossier(
         digest = read_or_build_digest(task, rec, read, observations=obs_tuple)
         outcome_type, termination_reason = classify_outcome(pool_shim, rec, read)
         name = task_display_name(task, rec, read)
-        events = extract_trajectory_events(rec, read)
+        is_lossless = bool(lossless) or max_events is None or max_events == 0
+        events = extract_trajectory_events(rec, read, full_text=is_lossless)
         elapsed_s, unfinished, captured_files = extract_timing_and_artifacts(rec, read)
-        critical = _select_critical_events(events, max_events)
+        critical = events if is_lossless else _select_critical_events(events, max_events)
 
         role_meta = roles_by_run.get(rec.run_id) or {}
         role = role_meta.get('role') or ('success_anchor' if outcome_type == 'pass' else 'failure')
@@ -117,23 +119,23 @@ def build_contrastive_dossier(
             'outcome_type': outcome_type,
             'termination_reason': termination_reason,
             'elapsed_seconds': elapsed_s,
-            'instruction_summary': ' '.join((task.instruction or '').split())[:700],
+            'instruction_summary': ' '.join((task.instruction or '').split())[:(2400 if is_lossless else 700)],
             'total_events': len(events),
+            'retained_events': len(critical),
+            'lossless': is_lossless,
             'unfinished_calls': unfinished,
-            'captured_files': captured_files[:8],
+            'captured_files': captured_files[:(32 if is_lossless else 8)],
             'harness_signals': digest['harness_signals'],
             'locators': digest['locators'],
             'critical_events': [
                 {
-                    'step': ev['step'],
-                    'kind': ev['kind'],
-                    'tool': ev['tool'],
-                    'is_error': ev['is_error'],
-                    'text': ev['text'],
+                    k: ev[k]
+                    for k in ('step', 'kind', 'tool', 'is_error', 'text', 'truncated', 'raw_len')
+                    if k in ev
                 }
                 for ev in critical
             ],
-            'final_output_snippet': ' '.join((rec.output or '').split())[:400],
+            'final_output_snippet': ' '.join((rec.output or '').split())[:(1200 if is_lossless else 400)],
         }
         path = f'context/contrastive/{rec.run_id}.json'
         text = canonical_json(member_slice)

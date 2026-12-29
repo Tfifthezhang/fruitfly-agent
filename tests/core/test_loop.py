@@ -454,5 +454,76 @@ class TestLoop(unittest.IsolatedAsyncioTestCase):
         self.assertIn("script exhausted", result.error_details["error"])
 
 
+    async def test_partial_delivery_retryable_error_retries_without_duplicate_tools(self):
+        from dataclasses import replace
+        from fruitfly_agent.core.errors import RetryableError
+        from fruitfly_agent.core.model_stream import AssistantMessageEventStream, ThinkingDelta, StreamDone
+        from fruitfly_agent.core.data_model import AssistantMessage, TextBlock
+
+        calls = 0
+
+        def flaky(ctx, *, signal=None):
+            nonlocal calls
+            calls += 1
+            attempt = calls
+
+            async def gen():
+                if attempt == 1:
+                    yield ThinkingDelta(thinking="hmm")
+                    raise RetryableError(
+                        "stream dropped",
+                        details={
+                            "failure": {
+                                "origin": "provider",
+                                "stage": "stream",
+                                "code": "response_protocol",
+                                "evidence_kind": "exception_type",
+                                "retry_disposition": "partial_delivery",
+                                "effect_state": "unknown",
+                                "exception_type": "RemoteProtocolError",
+                                "causes": [],
+                                "http_status": None,
+                            },
+                            "diagnostics": {"attempts": [{"content_delivered": True}]},
+                        },
+                    )
+                yield StreamDone(AssistantMessage(content=[TextBlock(text="recovered")], stop_reason="stop"))
+
+            return AssistantMessageEventStream(gen())
+
+        config = replace(make_config(self.provider), provider=flaky)
+        result = await run_loop(config, "hi")
+        self.assertFalse(result.is_error)
+        self.assertEqual(calls, 2)
+        self.assertEqual(result.messages[-1].content[0].text, "recovered")
+
+    async def test_partial_delivery_retry_exhausts_after_cap(self):
+        from dataclasses import replace
+        from fruitfly_agent.core.errors import RetryableError
+        from fruitfly_agent.core.model_stream import AssistantMessageEventStream, ThinkingDelta
+
+        calls = 0
+
+        def always_drops(ctx, *, signal=None):
+            nonlocal calls
+            calls += 1
+
+            async def gen():
+                yield ThinkingDelta(thinking="hmm")
+                raise RetryableError(
+                    "stream dropped",
+                    details={"failure": {"origin": "provider", "stage": "stream", "code": "response_protocol",
+                                         "evidence_kind": "exception_type", "retry_disposition": "partial_delivery",
+                                         "effect_state": "unknown", "exception_type": "RemoteProtocolError",
+                                         "causes": [], "http_status": None}},
+                )
+
+            return AssistantMessageEventStream(gen())
+
+        config = replace(make_config(self.provider), provider=always_drops)
+        result = await run_loop(config, "hi")
+        self.assertTrue(result.is_error)
+        self.assertEqual(calls, 3)  # 1 initial + 2 retries
+
 if __name__ == "__main__":
     unittest.main()

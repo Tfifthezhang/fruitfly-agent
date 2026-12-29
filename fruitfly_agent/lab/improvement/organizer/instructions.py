@@ -18,8 +18,8 @@ class OrganizerInstructions:
 
 
 def default_instructions(method: str = 'layered') -> OrganizerInstructions:
-    if method not in {'layered', 'contrastive'}:
-        raise ValueError('organizer method must be layered or contrastive')
+    if method not in {'layered', 'contrastive', 'direct'}:
+        raise ValueError('organizer method must be layered, contrastive, or direct')
     pkg = __package__ + '.methods.' + method
     return OrganizerInstructions(
         system=parameter_default(pkg, 'defaults.yaml', 'instructions.system'),

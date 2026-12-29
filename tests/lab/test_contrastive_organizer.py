@@ -166,5 +166,111 @@ class ContrastiveOrganizerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(trial, ContrastiveOrganizer)
 
 
+
+    async def test_lossless_contrastive_retains_all_events(self):
+        from fruitfly_agent.lab.improvement.editor.methods.gepa_reflection.dataset import dataset as build_gepa_dataset
+        from fruitfly_agent.improvement.contracts.editing import ProposalRequest
+        _, plan, _, _ = proposal_fixture()
+        artifacts = MemoryArtifacts()
+        t_fail = TaskMaterial('t-f-long', 'Long multi-step debugging task')
+        h0, s0, c0 = 'sha256:' + '1' * 64, 'sha256:' + '2' * 64, 'sha256:' + '3' * 64
+        lines = []
+        for idx in range(30):
+            lines.append(json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': f'c{idx}', 'name': 'bash',
+                 'input': json.dumps({'command': f'echo step_{idx}_marker'})},
+            ]}}))
+        f_traj = '\n'.join(lines).encode('utf-8')
+        r_fail = ExecutionRecord('run-long', t_fail.task_id, t_fail.material_id, h0, s0, c0, 'error', 'timeout', (
+            Resource('agent/0/reading-trajectory.jsonl', artifacts.put(f_traj), 'application/x-ndjson', 'trajectory'),
+            Resource('diagnostics/outcome.json', artifacts.put(canonical_json({'agent_elapsed_seconds': 900.0, 'error': {'type': 'AgentTimeoutError', 'timed_out': True}}).encode('utf-8')), 'application/json', 'diagnostic'),
+        ))
+        req = OrganizationRequest((t_fail,), (r_fail,), instruction='Analyze full chronological trajectory.')
+        provider = FauxProvider()
+
+        def reply(view, signal=None):
+            text = view.messages[-1].content
+            self.assertIn('step_15_marker', text)
+            self.assertIn('step_29_marker', text)
+            dossier = json.loads(text.split('Contrastive batch dossier JSON:\n', 1)[1])
+            cmap = {row['role']: {'path': row['path'], 'citation_id': row['citation_id']} for row in dossier['citation_map']}
+            guide = {
+                'schema_version': 2,
+                'sections': [{'title': 'Full sequence', 'summary': 'All 30 events kept.', 'sources': [cmap['dossier']]}],
+                'findings': [],
+            }
+            async def events():
+                yield StreamDone(AssistantMessage([TextBlock(json.dumps(guide))], stop_reason='stop'))
+            return AssistantMessageEventStream(events())
+
+        provider.script.append(reply)
+        cfg = normalize({'settings': {'method': 'contrastive', 'max_events_per_member': 0}})
+        self.assertEqual(cfg['settings'], {'method': 'contrastive', 'max_events_per_member': 0})
+        org = ContrastiveOrganizer(
+            AgentLoopConfig(provider), artifacts,
+            instructions=OrganizerInstructions(**cfg['instructions']),
+            options=cfg['settings'],
+        )
+        async with StageServices(plan) as services:
+            view = await org.organize(req, services)
+        self.assertEqual(len(provider.calls), 1)
+        by_path = {r.path: json.loads(artifacts.read(r.artifact_id)) for r in view.resources}
+        pkt = by_path['organization/reflection-packet.json']
+        self.assertTrue(pkt['contrastive_dossier']['lossless'])
+        self.assertEqual(len(pkt['contrastive_dossier']['failures'][0]['critical_events']), 30)
+
+        # Verify GEPA dataset consumes the lossless packet seamlessly.
+        pkt_res = next(r for r in view.resources if r.path == 'organization/reflection-packet.json')
+        prop_req = SimpleNamespace(plan=plan, tasks=(t_fail,), records=(r_fail,), context=(pkt_res,))
+        _, examples, _ = build_gepa_dataset(prop_req, artifacts)
+        self.assertEqual(len(examples[0]['Generated Outputs']['contrastive_slice']['critical_events']), 30)
+
+    async def test_direct_organizer_zero_llm_and_gepa_dataset(self):
+        from fruitfly_agent.lab.improvement.organizer import DirectOrganizer, create_organizer, organizer_uses_tools
+        from fruitfly_agent.lab.improvement.editor.methods.gepa_reflection.dataset import dataset as build_gepa_dataset
+        from fruitfly_agent.improvement.contracts.editing import ProposalRequest
+        _, plan, _, _ = proposal_fixture()
+        artifacts = MemoryArtifacts()
+        t_fail = TaskMaterial('t-direct', 'Direct passthrough task')
+        h0, s0, c0 = 'sha256:' + '1' * 64, 'sha256:' + '2' * 64, 'sha256:' + '3' * 64
+        lines = [
+            json.dumps({'message': {'role': 'assistant', 'content': [
+                {'type': 'toolCall', 'id': f'c{i}', 'name': 'bash',
+                 'input': json.dumps({'command': f'cmd_{i}_unique'})},
+            ]}})
+            for i in range(25)
+        ]
+        r_fail = ExecutionRecord('run-direct', t_fail.task_id, t_fail.material_id, h0, s0, c0, 'error', 'timeout', (
+            Resource('agent/0/reading-trajectory.jsonl', artifacts.put('\n'.join(lines).encode('utf-8')), 'application/x-ndjson', 'trajectory'),
+            Resource('diagnostics/outcome.json', artifacts.put(canonical_json({'agent_elapsed_seconds': 900.0, 'error': {'type': 'AgentTimeoutError', 'timed_out': True}}).encode('utf-8')), 'application/json', 'diagnostic'),
+        ))
+        cfg = normalize({'settings': {'method': 'direct'}})
+        self.assertEqual(cfg['settings'], {'method': 'direct'})
+        self.assertFalse(organizer_uses_tools(cfg['settings']))
+        with self.assertRaises(ValueError):
+            normalize({'settings': {'method': 'direct', 'max_events_per_member': 12}})
+        provider = FauxProvider()
+        org = create_organizer(
+            AgentLoopConfig(provider), artifacts,
+            instructions=OrganizerInstructions(**cfg['instructions']),
+            options=cfg['settings'],
+        )
+        self.assertIsInstance(org, DirectOrganizer)
+        req = OrganizationRequest((t_fail,), (r_fail,), instruction='Direct mode.')
+        async with StageServices(plan) as services:
+            view = await org.organize(req, services)
+        self.assertEqual(len(provider.calls), 0)
+        by_path = {r.path: json.loads(artifacts.read(r.artifact_id)) for r in view.resources}
+        pkt = by_path['organization/reflection-packet.json']
+        self.assertEqual(pkt['group_findings'], [])
+        self.assertTrue(pkt['contrastive_dossier']['direct_passthrough'])
+        self.assertEqual(len(pkt['contrastive_dossier']['failures'][0]['critical_events']), 25)
+        pkt_res = next(r for r in view.resources if r.path == 'organization/reflection-packet.json')
+        prop_req = SimpleNamespace(plan=plan, tasks=(t_fail,), records=(r_fail,), context=(pkt_res,))
+        _, examples, _ = build_gepa_dataset(prop_req, artifacts)
+        self.assertEqual(examples[0]['Feedback']['organizer_findings'], [])
+        self.assertEqual(len(examples[0]['Generated Outputs']['contrastive_slice']['critical_events']), 25)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -11,8 +11,8 @@ def normalize(parameters):
     value = mapping(parameters.get('instructions', {}), OrganizerInstructions.__dataclass_fields__, 'organizer instructions')
     settings = mapping(parameters.get('settings', {}), {'method', 'events_per_unit', 'extraction_model_requests', 'extraction_policy', 'max_events_per_member'}, 'organizer settings')
     method = settings.get('method', 'layered')
-    if method not in {'layered', 'contrastive'}:
-        raise ValueError('organizer method must be layered or contrastive')
+    if method not in {'layered', 'contrastive', 'direct'}:
+        raise ValueError('organizer method must be layered, contrastive, or direct')
     resource = (__package__ + '.methods.' + method, 'defaults.yaml')
     resolved_instructions = {
         field: value.get(field, parameter_default(*resource, 'instructions.' + field))
@@ -23,10 +23,16 @@ def normalize(parameters):
         if forbidden:
             raise ValueError('contrastive organizer does not accept layered settings: ' + ', '.join(sorted(forbidden)))
         max_events = settings.get('max_events_per_member', parameter_default(*resource, 'settings.max_events_per_member'))
-        if type(max_events) is not int or not 4 <= max_events <= 64:
-            raise ValueError('organizer max_events_per_member must be between 4 and 64')
+        if type(max_events) is not int or not (max_events == 0 or 4 <= max_events <= 256):
+            raise ValueError('organizer max_events_per_member must be 0 (lossless) or between 4 and 256')
         return {'instructions': asdict(OrganizerInstructions(**resolved_instructions)),
                 'settings': {'method': 'contrastive', 'max_events_per_member': max_events}}
+    if method == 'direct':
+        forbidden = set(settings) & {'events_per_unit', 'extraction_model_requests', 'extraction_policy', 'max_events_per_member'}
+        if forbidden:
+            raise ValueError('direct organizer does not accept extra settings: ' + ', '.join(sorted(forbidden)))
+        return {'instructions': asdict(OrganizerInstructions(**resolved_instructions)),
+                'settings': {'method': 'direct'}}
     if 'max_events_per_member' in settings:
         raise ValueError('max_events_per_member requires organizer method contrastive')
     limit = settings.get('events_per_unit', parameter_default(*resource, 'settings.events_per_unit'))

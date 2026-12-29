@@ -225,5 +225,13 @@ class ProviderTests(unittest.TestCase):
             spec.require(tools=True)
 
 
+    def test_no_status_protocol_and_read_errors_are_retryable(self) -> None:
+        from fruitfly_agent.providers.error_classification import classify_provider_error
+        from fruitfly_agent.core.errors import RetryableError
+        for name in ('RemoteProtocolError', 'ReadError', 'WriteError'):
+            with self.subTest(name=name):
+                err = classify_provider_error(type(name, (Exception,), {})('broken stream'))
+                self.assertIsInstance(err, RetryableError)
+
 if __name__ == "__main__":
     unittest.main()
